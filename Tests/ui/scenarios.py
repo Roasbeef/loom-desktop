@@ -1234,6 +1234,17 @@ def inspector_toggles_and_shows_changes(c):
     c.app.press("Changes")
     c.app.see(r"\d+ changed files?", 20)
     c.app.see(r"fetch\.py, [1-9]\d* added", 10)
+    # One control folds every patch and then opens them, and keeps the file rows.
+    c.app.press("Collapse all")
+    c.app.see("Expand all", 5)
+    c.app.see(r"fetch\.py, [1-9]\d* added", 5)
+    # The folds outlive a change of tab and a fresh read of the worktree.
+    c.app.press("Strands")
+    c.app.press("Changes")
+    c.app.press("Refresh changes")
+    c.app.see("Expand all", 5)
+    c.app.press("Expand all")
+    c.app.see("Collapse all", 5)
     c.app.menu("Toggle Inspector")
     wait_for(lambda: not c.app.snap()["showsInspector"], 3, "the inspector to hide")
     # The menu item is rebuilt after the state changes, and a key sent before that finds nothing.
