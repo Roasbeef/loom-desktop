@@ -11,15 +11,18 @@ import SwiftUI
 //
 // Every word a session wrote (a name, a workspace, a card's text, a quote, an ask
 // and its options) is drawn with `Text(verbatim:)`, so it is never read as
-// Markdown, never becomes a link and is never looked up as a localized key. No
-// view is identified by session text: each card, group and line has a position
-// (`slot`) that the rule gave it.
+// Markdown, never becomes a link and is never looked up as a localized key. A view is
+// identified by the daemon's opaque ids (a card's session and card id, a session's
+// id), which are never drawn, so new data cannot move what the reader is using.
+// Nothing a session wrote is an identity, and nothing is identified by its position
+// on the page. Only an ask's options, which have no identity of their own, are
+// identified by their position inside their ask.
 //
 // Nothing here reads a preference, a file or the daemon. The remembered setting for
 // "Open now" arrives as the initial state, and a change leaves as an
 // `InsightsEvent`, so whatever hosts the page decides where it is kept. Marking a
-// card changes the page's state only, and confirming "Mark all caught up" sends one
-// event that carries each session's `mark_to` and `view` as they were received.
+// card changes the page's state and sends one event. Confirming "Mark all caught up"
+// sends one event with the list that was fixed when the confirmation opened.
 //
 // ## Flow
 //
@@ -67,15 +70,19 @@ struct InsightsView: View {
                     ScrollView { page }
                         .onChange(of: state.reveal) { _, reveal in
                             guard let reveal else { return }
-                            withAnimation { proxy.scrollTo(reveal.slot, anchor: .top) }
+                            withAnimation { proxy.scrollTo(reveal.session, anchor: .top) }
                         }
                 }
             case .fullHeight:
                 page
             }
         }
-        .sheet(isPresented: Binding(get: { state.isConfirming }, set: { if !$0 { act(.cancelConfirm) } })) {
-            InsightsConfirmView(marking: board.marking, confirm: { act(.confirm) }, cancel: { act(.cancelConfirm) })
+        .sheet(isPresented: Binding(get: { state.confirmation != nil }, set: { if !$0 { act(.cancelConfirm) } })) {
+            // The list in the sheet is the one fixed when it opened, and only that list
+            // is confirmed, even if newer data has arrived since.
+            if let fixed = state.confirmation {
+                InsightsConfirmView(marking: fixed, confirm: { act(.confirm) }, cancel: { act(.cancelConfirm) })
+            }
         }
     }
 
@@ -86,21 +93,13 @@ struct InsightsView: View {
         if let event = outcome.event { send(event) }
     }
 
-    private var shownCards: [InsightsSessionCard] {
-        guard let filter = state.filter else { return board.cards }
-        return board.cards.filter { $0.session == filter }
-    }
-
-    private var shownOthers: [InsightsOther] {
-        guard let filter = state.filter else { return board.others }
-        return board.others.filter { $0.session == filter }
-    }
-
     private var page: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let openCard = board.openCard(state)
+        let others = board.shownOthers(state)
+        return VStack(alignment: .leading, spacing: 14) {
             header
             controls
-            if state.showsStrip {
+            if board.showsStrip(state) {
                 InsightsOpenNowView(openNow: board.openNow, state: state, act: act)
             }
             if board.isEmpty {
@@ -110,13 +109,13 @@ struct InsightsView: View {
                 // row and then down. A card sits at the top of its cell and does not
                 // stretch to the height of its neighbour.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
-                    ForEach(shownCards) { card in
-                        SessionCardView(card: card, clock: clock, sources: sources, state: state, act: act)
-                            .id(card.slot)
+                    ForEach(board.shownCards(state)) { card in
+                        SessionCardView(card: card, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
+                            .id(card.id)
                     }
                 }
-                if !shownOthers.isEmpty {
-                    OtherSessionsView(others: shownOthers, state: state, act: act)
+                if !others.isEmpty {
+                    OtherSessionsView(others: others, state: state, act: act)
                 }
             }
         }
@@ -130,6 +129,9 @@ struct InsightsView: View {
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             if let words = board.uncountedWords {
+                Text(verbatim: words).font(Theme.body).foregroundStyle(.secondary)
+            }
+            if let words = board.unknownWords {
                 Text(verbatim: words).font(Theme.body).foregroundStyle(.secondary)
             }
         }
@@ -153,22 +155,24 @@ struct InsightsView: View {
         }
     }
 
-    private var filterSlot: Binding<Int> {
+    private var filterChoice: Binding<InsightsFilterID> {
         Binding(
-            get: { board.filterChoices.first { $0.session == state.filter }?.slot ?? 0 },
-            set: { slot in act(.filter(board.filterChoices.first { $0.slot == slot }?.session)) }
+            get: { board.filter(state).map { .session($0) } ?? .all },
+            set: { choice in
+                if case .session(let session) = choice { act(.filter(session)) } else { act(.filter(nil)) }
+            }
         )
     }
 
     private var filterPicker: some View {
-        Picker("Session", selection: filterSlot) {
+        Picker("Session", selection: filterChoice) {
             ForEach(board.filterChoices) { choice in
-                Text(verbatim: choice.title).tag(choice.slot)
+                Text(verbatim: choice.title).tag(choice.id)
             }
         }
         .pickerStyle(.menu)
         .labelsHidden()
-        .frame(maxWidth: 260)
+        .frame(maxWidth: 260, alignment: .leading)
         .accessibilityLabel("Show one session")
     }
 
@@ -218,7 +222,7 @@ struct InsightsOpenNowView: View {
                 lane("May be waiting on you", lines: openNow.waiting, list: .waiting)
                 lane("Open blockers and caveats", lines: openNow.problems, list: .problems)
             }
-            if let words = openNow.leftWords {
+            if let words = openNow.notShownWords {
                 Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
             }
         }
@@ -227,12 +231,6 @@ struct InsightsOpenNowView: View {
         .surface(fill: Theme.tintStrong)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Open now")
-    }
-
-    /// What a screen reader says for a line, built as a `String` so that session text
-    /// is never read as a localized key.
-    private func spoken(_ line: InsightsOpenLine) -> String {
-        "Open the card: " + line.text
     }
 
     /// One list. Loom's records are never cut. A model-written list shows three
@@ -258,7 +256,7 @@ struct InsightsOpenNowView: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(spoken(line))
+                .accessibilityLabel(line.spoken)
             }
             if let list, lines.count > shown.count {
                 Button("Show all \(lines.count)") { act(.showAll(list)) }
@@ -302,6 +300,7 @@ struct SessionCardView: View {
     let clock: InsightsClock
     let sources: [InsightCardRef: [InsightSourceRecord]]
     let state: InsightsPageState
+    let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
 
     var body: some View {
@@ -310,11 +309,11 @@ struct SessionCardView: View {
             ForEach(card.callouts) { callout in
                 CalloutView(callout: callout, act: act)
             }
-            if let words = card.reasonWords {
+            ForEach(card.notes, id: \.self) { words in
                 note(words)
             }
             ForEach(card.groups) { group in
-                GroupView(group: group, clock: clock, sources: sources, state: state, act: act)
+                GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
             }
             if let fold = card.fold {
                 foldView(fold)
@@ -348,12 +347,14 @@ struct SessionCardView: View {
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
-                Text(verbatim: card.countWords)
-                    .font(Theme.caption.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
-                    .fixedSize()
+                if let pill = card.pillWords {
+                    Text(verbatim: pill)
+                        .font(Theme.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+                        .fixedSize()
+                }
             }
             Text(verbatim: headLine)
                 .font(Theme.caption)
@@ -378,10 +379,10 @@ struct SessionCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             Divider()
             DisclosureGroup(isExpanded: Binding(
-                get: { state.openFolds.contains(card.session) }, set: { _ in act(.toggleFold(card.session)) }
+                get: { state.openFolds.contains(card.id) }, set: { _ in act(.toggleFold(card.id)) }
             )) {
                 ForEach(fold.groups) { group in
-                    GroupView(group: group, clock: clock, sources: sources, state: state, act: act)
+                    GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
                 }
             } label: {
                 HStack(spacing: 8) {
@@ -394,15 +395,59 @@ struct SessionCardView: View {
     }
 }
 
+/// Lays its children out in a row and starts a new row only when one will not fit.
+private struct WrapLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(width: bounds.width, subviews: subviews)
+        for (index, origin) in result.origins.enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                proposal: ProposedViewSize(width: bounds.width, height: nil)
+            )
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        var origins: [CGPoint] = []
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            origins.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (CGSize(width: widest, height: y + rowHeight), origins)
+    }
+}
+
 /// What Loom's own records say needs the reader: an ask, an approval, a stuck strand
-/// or a stopped run. Its only control is a link. An ask's options are drawn as text,
-/// because nothing in this feed decides anything.
+/// or a stopped run. Its only control is a link. An ask's options are plain text in a
+/// tinted shape, side by side, and never buttons, because nothing in this feed decides
+/// anything.
 private struct CalloutView: View {
     let callout: InsightsCallout
     let act: (InsightsAction) -> Void
 
     private var tint: Color {
-        callout.kind == .stopped ? Theme.failure : Theme.attention
+        switch callout.tone {
+        case .stopped: return Theme.failure
+        case .needsYou: return Theme.attention
+        }
     }
 
     /// What a screen reader says for an option, built as a `String` so that session
@@ -428,16 +473,21 @@ private struct CalloutView: View {
             Text(verbatim: callout.text)
                 .font(.system(size: 13, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(callout.options) { option in
-                HStack(spacing: 6) {
-                    Text(verbatim: option.label).font(Theme.body)
-                    if option.isRecommended { Text("recommended").font(Theme.caption).foregroundStyle(.secondary) }
+            if !callout.options.isEmpty {
+                WrapLayout(spacing: 6) {
+                    ForEach(callout.options) { option in
+                        HStack(spacing: 6) {
+                            Text(verbatim: option.label).font(Theme.body)
+                            if option.isRecommended { Text("recommended").font(Theme.caption).foregroundStyle(.secondary) }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                        .background(Theme.tintStrong, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(spoken(option))
+                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(spoken(option))
             }
             HStack {
                 Spacer(minLength: 0)
@@ -460,6 +510,7 @@ private struct GroupView: View {
     let clock: InsightsClock
     let sources: [InsightCardRef: [InsightSourceRecord]]
     let state: InsightsPageState
+    let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
 
     var body: some View {
@@ -471,9 +522,9 @@ private struct GroupView: View {
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
                 .accessibilityAddTraits(.isHeader)
-            ForEach(Array(group.cards.enumerated()), id: \.element.slot) { index, card in
-                if index > 0 { Divider().padding(.horizontal, 12) }
-                InsightCardView(card: card, clock: clock, records: sources[card.ref], state: state, act: act)
+            ForEach(group.cards) { card in
+                if card.ref != group.cards.first?.ref { Divider().padding(.horizontal, 12) }
+                InsightCardView(card: card, clock: clock, records: sources[card.ref], state: state, openCard: openCard, act: act)
             }
             if let words = group.leftWords {
                 Text(verbatim: words)
@@ -488,50 +539,100 @@ private struct GroupView: View {
 
 // MARK: One card
 
-/// One card. It is a native disclosure, and one card in the whole feed is open at
-/// a time. U, N and W mark the card that has the keyboard focus, and never with a
-/// modifier held.
+/// A disclosure whose arrow sits on the card's first line and not at the middle of
+/// its text. The arrow is an ordinary button, so it keeps the keyboard and VoiceOver
+/// behaviour of one, and it says whether the card is open.
+private struct InsightDisclosureStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .frame(width: 12)
+                        .accessibilityHidden(true)
+                    configuration.label
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "open" : "closed")
+            if configuration.isExpanded {
+                configuration.content.padding(.leading, 18)
+            }
+        }
+    }
+}
+
+/// One card. It is a disclosure, and one card in the whole feed is open at a time.
+/// On a focused card U, N and W mark it, and Return and Space open and close it. A
+/// held key acts once, and nothing happens with a modifier held.
 struct InsightCardView: View {
     let card: InsightsCardModel
     let clock: InsightsClock
     let records: [InsightSourceRecord]?
     let state: InsightsPageState
+    let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
 
     private var mark: InsightMarkKind? { InsightsRule.mark(of: card, in: state) }
 
     var body: some View {
         DisclosureGroup(isExpanded: Binding(
-            get: { state.openCard == card.ref }, set: { _ in act(.toggleCard(card.ref)) }
+            get: { openCard == card.ref }, set: { _ in act(.toggleCard(card.ref)) }
         )) {
             expanded
         } label: {
             summary
         }
+        .disclosureGroupStyle(InsightDisclosureStyle())
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .focusable()
-        .onKeyPress(characters: CharacterSet(charactersIn: "unwUNW")) { press in
+        .onKeyPress(phases: .down) { press in
             let hasModifier = !press.modifiers.subtracting(.capsLock).isEmpty
-            guard card.isMarkable, InsightsRule.markKey(characters: press.characters, hasModifier: hasModifier) != nil else {
-                return .ignored
-            }
-            act(.markKey(card.ref, characters: press.characters, hasModifier: hasModifier))
+            guard InsightsRule.key(characters: press.characters, hasModifier: hasModifier) != nil else { return .ignored }
+            act(.key(card.ref, characters: press.characters, hasModifier: hasModifier))
             return .handled
         }
+    }
+
+    /// The time, the kind and, when it fits, "Summary", on one line. When it does not
+    /// fit, "Summary" goes on the next.
+    private var firstLine: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                kindAndTime
+                if card.isSummary { summaryTag }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                kindAndTime
+                if card.isSummary { summaryTag }
+            }
+        }
+    }
+
+    private var kindAndTime: some View {
+        HStack(spacing: 8) {
+            if let time = card.timeWords { Text(verbatim: time).font(Theme.caption).foregroundStyle(.secondary) }
+            Text(verbatim: card.kindWords).font(.system(size: 12, weight: .semibold))
+        }
+    }
+
+    private var summaryTag: some View {
+        Text("Summary").font(Theme.caption).foregroundStyle(.secondary)
     }
 
     /// What a closed card shows: its time and kind, its text, its quote, and a mark
     /// when one is set.
     private var summary: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                if let time = card.timeWords { Text(verbatim: time).font(Theme.caption).foregroundStyle(.secondary) }
-                Text(verbatim: card.kindWords).font(.system(size: 12, weight: .semibold))
-            }
-            if card.isSummary {
-                Text("Summary").font(Theme.caption).foregroundStyle(.secondary)
-            }
+            firstLine
             if !card.text.isEmpty {
                 Text(verbatim: card.text)
                     .font(Theme.body)
@@ -557,7 +658,6 @@ struct InsightCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     /// What an open card adds: the records it rests on, and the marks.
@@ -571,7 +671,7 @@ struct InsightCardView: View {
             } else if card.source.hasSources {
                 Text("No sources are loaded").font(Theme.caption).foregroundStyle(.secondary)
             }
-            if card.isMarkable {
+            if card.canMark {
                 HStack(spacing: 8) {
                     markButton(.useful)
                     markButton(.noise)
@@ -627,7 +727,7 @@ struct OtherSessionsView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], alignment: .leading, spacing: 4) {
                 ForEach(others) { other in
                     DisclosureGroup(isExpanded: Binding(
-                        get: { state.openOthers.contains(other.session) }, set: { _ in act(.toggleOther(other.session)) }
+                        get: { state.openOthers.contains(other.id) }, set: { _ in act(.toggleOther(other.id)) }
                     )) {
                         Text(verbatim: other.detailWords.joined(separator: " \u{00B7} "))
                             .font(Theme.caption)
@@ -656,8 +756,9 @@ struct OtherSessionsView: View {
 // MARK: The confirmation
 
 /// What "Mark all caught up" would do, for the reader to confirm: each session and
-/// the point it would move to, and each session it would leave alone and why. It
-/// is shown in a sheet. Confirming sends one event, and this slice stores nothing.
+/// the point it would move to, and each session it would leave alone and why. The
+/// list is the one fixed when the confirmation opened. It is shown in a sheet.
+/// Confirming sends one event, and this slice stores nothing.
 struct InsightsConfirmView: View {
     let marking: InsightsMarking
     let confirm: () -> Void
@@ -670,7 +771,7 @@ struct InsightsConfirmView: View {
                 .font(Theme.body)
                 .fixedSize(horizontal: false, vertical: true)
             if marking.targets.isEmpty {
-                Text("No session has a place to move to.").font(Theme.body).foregroundStyle(.secondary)
+                Text("No session can be marked yet. The reasons are below.").font(Theme.body).foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(marking.targets) { target in
