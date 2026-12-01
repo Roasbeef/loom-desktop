@@ -188,22 +188,41 @@ struct InsightsView: View {
         }
     }
 
+    /// The controls in one row when they fit, else two, else one each. The words that
+    /// say why nothing can be marked are on a line of their own below them, the full
+    /// width of the page, so they never change how the controls lie.
     private var controls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                filterPicker
-                openNowToggle
-                Spacer(minLength: 0)
-                markAll
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                filterPicker
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
+                    filterPicker
+                    openNowToggle
+                    Spacer(minLength: 0)
+                    markAll
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    filterPicker
+                    HStack(spacing: 10) {
+                        openNowToggle
+                        markAll
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    filterPicker
                     openNowToggle
                     markAll
                 }
             }
+            if let reason = board.marking.disabledWords {
+                Text(verbatim: reason)
+                    .font(Theme.caption)
+                    .foregroundStyle(InsightsText.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var filterChoice: Binding<InsightsFilterID> {
@@ -246,24 +265,15 @@ struct InsightsView: View {
 
     private var markAll: some View {
         // With no session to mark, the button is disabled and says why, on a page that
-        // lists sessions and on an empty one alike. The reason is also written beside
-        // the button, where it wraps when it does not fit, and is hidden from a screen
-        // reader because the button's own label already says it.
+        // lists sessions and on an empty one alike. The reason is also written on a line
+        // below the controls (see `controls`), and is hidden from a screen reader there
+        // because the button's own label already says it.
         let reason = board.marking.disabledWords
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Button("Mark all caught up") { act(.askToConfirm) }
-                .buttonStyle(.borderedProminent)
-                .disabled(reason != nil)
-                .help(reason ?? "Shows which sessions would be marked, to confirm.")
-                .accessibilityLabel(reason.map { "Mark all caught up, unavailable. " + $0 } ?? "Mark all caught up")
-            if let reason {
-                Text(verbatim: reason)
-                    .font(Theme.caption)
-                    .foregroundStyle(InsightsText.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityHidden(true)
-            }
-        }
+        return Button("Mark all caught up") { act(.askToConfirm) }
+            .buttonStyle(.borderedProminent)
+            .disabled(reason != nil)
+            .help(reason ?? "Shows which sessions would be marked, to confirm.")
+            .accessibilityLabel(reason.map { "Mark all caught up, unavailable. " + $0 } ?? "Mark all caught up")
     }
 
     private var emptyState: some View {
