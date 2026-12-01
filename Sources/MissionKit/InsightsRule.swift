@@ -1487,6 +1487,40 @@ public enum InsightsRule {
         case .wrong: return "Wrong"
         }
     }
+
+    // MARK: The Open now button
+
+    /// The words of the "Open now" button, in the four cases of its setting (on or
+    /// off) and the filter (one session chosen or not). The title says "hidden by the
+    /// filter" only when the button is on and a filter hides the strip. The help text
+    /// and the label say what the button does in the case it is in. This is the one
+    /// place that words them.
+    public static func openNowButton(board: InsightsBoard, state: InsightsPageState) -> InsightsOpenNowButton {
+        let count = board.openNow.count
+        let filtered = board.filter(state) != nil
+        let help: String
+        switch (state.showsOpenNow, filtered) {
+        case (false, false): help = "Shows what is open now, above the cards."
+        case (true, false): help = "Hides the Open now strip."
+        case (false, true): help = "Open now is off. It shows only for All sessions."
+        case (true, true): help = "A session filter is hiding Open now. Choose All sessions to see it."
+        }
+        let hidden = state.showsOpenNow && filtered
+        return InsightsOpenNowButton(
+            title: hidden ? "Open now \(count), hidden by the filter" : "Open now \(count)",
+            label: "Open now, \(count) lines. " + help, help: help
+        )
+    }
+}
+
+/// What the "Open now" button says. See `InsightsRule.openNowButton`.
+public struct InsightsOpenNowButton: Sendable, Equatable {
+    /// "Open now 9", or "Open now 9, hidden by the filter".
+    public let title: String
+    /// What a screen reader says: the number of lines and what the button does.
+    public let label: String
+    /// The help text.
+    public let help: String
 }
 
 // MARK: The page's own state

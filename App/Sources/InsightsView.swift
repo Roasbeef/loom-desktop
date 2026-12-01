@@ -218,22 +218,16 @@ struct InsightsView: View {
     }
 
     /// The toggle works under a filter and is remembered as usual, but the strip it
-    /// turns on stays hidden, so the button, its help and its label all say so.
+    /// turns on stays hidden. `InsightsRule.openNowButton` words the button, its help
+    /// and its label for each of the four cases.
     private var openNowToggle: some View {
-        let count = board.openNow.count
-        let isFiltered = board.filter(state) != nil
+        let words = InsightsRule.openNowButton(board: board, state: state)
         return Toggle(isOn: Binding(get: { state.showsOpenNow }, set: { act(.setOpenNow($0)) })) {
-            Text(isFiltered ? "Open now \(count), hidden by the filter" : "Open now \(count)")
+            Text(verbatim: words.title)
         }
         .toggleStyle(.button)
-        .accessibilityLabel(
-            isFiltered ? "Open now, \(count) lines, hidden while one session is chosen" : "Open now, \(count) lines"
-        )
-        .help(
-            isFiltered
-                ? "A session filter is hiding Open now. Choose All sessions to see it. The button still turns it on or off."
-                : "Open now is hidden while one session is chosen."
-        )
+        .accessibilityLabel(words.label)
+        .help(words.help)
     }
 
     private var markAll: some View {
