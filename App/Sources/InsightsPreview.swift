@@ -16,8 +16,8 @@ import SwiftUI
 //
 //     Loom --insights-preview <state> <light|dark> <width> <output.png> <sample.json>
 //
-// `state` is one of `feed`, `open-now`, `card-open`, `marked`, `filtered`, `confirm`,
-// `other-open` and `empty`. The program draws the real `InsightsView` into an
+// `state` is one of `feed`, `open-now`, `card-open`, `marked`, `saving`, `save-failed`,
+// `filtered`, `confirm`, `other-open` and `empty`. The program draws the real `InsightsView` into an
 // off-screen `NSHostingView`, writes one PNG, and exits. It never makes the app's
 // model, a window anyone can see, a socket, a keychain read or a read of the app's
 // settings, and it never overwrites a file.
@@ -27,7 +27,11 @@ import SwiftUI
 // `Request` reads the arguments. `run` reads the sample, decodes it with the real
 // readers, builds the real board, reaches the state by calling the real reducer
 // (`InsightsPage.reduce`), draws, writes and exits. The events the page sends are
-// ignored: nothing is stored.
+// ignored: nothing is stored. The three states about a mark play the host's part.
+// `marked` presses a mark on the board the page had, then reads the sample again with
+// that mark in its `my_mark` through the real reader, as the daemon's reply would
+// hold it, builds the board again and answers "saved". `saving` is the same press
+// with no answer, and `save-failed` answers "failed".
 //
 // ## What is not in the product
 //
@@ -42,13 +46,15 @@ import SwiftUI
 enum InsightsPreview {
     static let flag = "--insights-preview"
 
-    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|filtered|confirm|other-open|empty> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
+    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
 
     enum Name: String {
         case feed
         case openNow = "open-now"
         case cardOpen = "card-open"
         case marked
+        case saving
+        case saveFailed = "save-failed"
         case filtered
         case confirm
         case otherOpen = "other-open"
@@ -106,15 +112,19 @@ enum InsightsPreview {
 
         let clock = InsightsClock(now: sample?["now"]?.int ?? 0, zone: .gmt)
         let sources = sourceRecords(sample)
-        let board = InsightsRule.board(
-            sessions: sample.map(sessions) ?? [],
-            heads: sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? [],
-            rows: sample?["cards"].map { InsightsFeedReader.cards($0).rows } ?? [],
 
-            // The preview reads no daemon, so no read of cards has failed.
-            failedReads: [],
-            clock: clock
-        )
+        // The board for a reply of cards. The preview reads no daemon, so no read of
+        // cards has failed.
+        func makeBoard(cards: JSONValue?) -> InsightsBoard {
+            InsightsRule.board(
+                sessions: sample.map(sessions) ?? [],
+                heads: sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? [],
+                rows: cards.map { InsightsFeedReader.cards($0).rows } ?? [],
+                failedReads: [],
+                clock: clock
+            )
+        }
+        var board = makeBoard(cards: sample?["cards"])
 
         // Each state is reached by the same pure function the page uses.
         var state = InsightsPageState()
@@ -129,7 +139,28 @@ enum InsightsPreview {
         case .cardOpen:
             if let ref = cardToOpen(board, sources: sources) { apply(.toggleCard(ref)) }
         case .marked:
-            if let ref = firstUseful(board) { apply(.mark(ref, .noise)) }
+            // The press is made on the board the page had. The host then puts the saved
+            // mark into the data, which is read again through the real reader, and
+            // answers on the board that data makes.
+            if let ref = firstUseful(board) {
+                apply(.mark(ref, .noise))
+                if let reply = sample?["cards"] {
+                    board = makeBoard(cards: settingMark(reply, word: "noise", on: ref))
+                }
+                apply(.markAnswered(ref, .saved))
+            }
+        case .saving:
+            // The same press with no answer, on an open card, so that the buttons show disabled.
+            if let ref = firstUseful(board) {
+                apply(.pressLine(.card(ref)))
+                apply(.mark(ref, .noise))
+            }
+        case .saveFailed:
+            if let ref = firstUseful(board) {
+                apply(.pressLine(.card(ref)))
+                apply(.mark(ref, .noise))
+                apply(.markAnswered(ref, .failed))
+            }
         case .filtered:
             apply(.filter(InsightSessionID("s-budget")))
         case .confirm:
@@ -212,6 +243,25 @@ enum InsightsPreview {
     /// that mark with Noise through the reducer.
     private static func firstUseful(_ board: InsightsBoard) -> InsightCardRef? {
         everyCard(board).first { $0.storedMark == .useful }?.ref
+    }
+
+    /// The reply of cards with one card's `my_mark` set to a word, as the daemon's
+    /// reply holds it after a save. It is read again by `InsightsFeedReader.cards`, so
+    /// the data the board takes is decoded, and not built by hand.
+    private static func settingMark(_ reply: JSONValue, word: String, on ref: InsightCardRef) -> JSONValue {
+        guard case .object(var top) = reply, case .array(let rows)? = top["rows"] else { return reply }
+        top["rows"] = .array(rows.map { row in
+            guard row["session"]?.string == ref.session.rawValue, case .object(var fields) = row,
+                  case .array(let cards)? = fields["cards"]
+            else { return row }
+            fields["cards"] = .array(cards.map { card in
+                guard card["id"]?.string == ref.id, case .object(var own) = card else { return card }
+                own["my_mark"] = .string(word)
+                return .object(own)
+            })
+            return .object(fields)
+        })
+        return .object(top)
     }
 
     // MARK: The sample's stand-ins for what the app reads elsewhere

@@ -5,7 +5,7 @@ import LoomKit
 // each of the others has none, how a card is grouped and worded, what the page's
 // title counts, what "Open now" lists and who "Mark all caught up" would move. The
 // web draws the same page from the same rules (loom protocol-change/135, and the
-// contract both apps follow, version 4), so the two cannot differ in what they say.
+// contract both apps follow, version 5), so the two cannot differ in what they say.
 //
 // The rule is pure. It reads no clock and no preference, and it draws nothing: the
 // caller hands it the instant and the zone (`InsightsClock`) and a remembered
@@ -1429,31 +1429,50 @@ public enum InsightsRule {
     /// What a key does, in one place: U, N and W mark, and Return and Space open and
     /// close. Nothing happens with a modifier held, which is Shift, Control, Alt or
     /// Meta and never Caps Lock (the view decides that and passes the answer). The
-    /// three mark keys do nothing on a card that cannot be marked: a gap, a count, or
-    /// a card with no `view`. The view sends only the first press of a key, so a held
-    /// key does not repeat.
-    public static func key(characters: String, hasModifier: Bool, card: InsightsCardModel) -> Key? {
+    /// three mark keys do nothing on a card whose controls do not work (see
+    /// `controlsWork`): a gap, a count, a card with no `view`, or a card with a mark
+    /// being saved. The view sends only the first press of a key, so a held key does
+    /// not repeat.
+    public static func key(characters: String, hasModifier: Bool, card: InsightsCardModel, state: InsightsPageState) -> Key? {
         guard !hasModifier else { return nil }
+        let works = controlsWork(card, in: state)
         switch characters {
         case "\r", " ": return .toggle
-        case "u", "U": return card.canMark ? .mark(.useful) : nil
-        case "n", "N": return card.canMark ? .mark(.noise) : nil
-        case "w", "W": return card.canMark ? .mark(.wrong) : nil
+        case "u", "U": return works ? .mark(.useful) : nil
+        case "n", "N": return works ? .mark(.noise) : nil
+        case "w", "W": return works ? .mark(.wrong) : nil
         default: return nil
         }
     }
 
-    /// The mark a card shows: the reader's own change on this page, until new data
-    /// changes the daemon's mark for the card, and the daemon's mark after that. A
-    /// change of the daemon's mark is any difference from the mark the reader's change
-    /// replaced, so new data that leaves the mark as it was keeps the reader's own.
-    /// The view and the reducer both ask this one function.
+    /// The mark a card draws: the mark being saved for it when there is one, and the
+    /// data's own mark when there is not. An answer removes the mark being saved, so
+    /// an old mark can never be drawn again. The view and the reducer both ask this
+    /// one function.
     public static func mark(of card: InsightsCardModel, in state: InsightsPageState) -> InsightMarkKind? {
-        guard let own = state.marks[card.ref], own.daemon == card.storedMark else { return card.storedMark }
-        switch own.choice {
-        case .set(let kind): return kind
-        case .cleared: return nil
+        switch state.saving[card.ref] {
+        case .set(let kind)?: return kind
+        case .clear?: return nil
+        case nil: return card.storedMark
         }
+    }
+
+    /// Whether the card's Useful, Noise and Wrong controls work: the card can be
+    /// marked and has no mark being saved. The view, the keys and the reducer all ask
+    /// this one function, so a second press cannot reach a card that is waiting for
+    /// its answer.
+    public static func controlsWork(_ card: InsightsCardModel, in state: InsightsPageState) -> Bool {
+        card.canMark && state.saving[card.ref] == nil
+    }
+
+    /// What a disabled mark button says, as its help text and in its label, while the
+    /// card's mark is being saved.
+    public static let savingWords = "The mark is being saved."
+
+    /// What a card says after the save of its mark failed, until the next press on
+    /// that card. Nil when the last save of the card did not fail.
+    public static func failureWords(of card: InsightsCardModel, in state: InsightsPageState) -> String? {
+        state.failed.contains(card.ref) ? "The mark was not saved." : nil
     }
 
     /// The words on a mark.
@@ -1473,24 +1492,11 @@ public enum InsightsList: Sendable, Hashable {
     case waiting, problems
 }
 
-/// A mark the reader changed on this page.
-public enum InsightsMarkChoice: Sendable, Equatable {
-    case set(InsightMarkKind)
-    case cleared
-}
-
-/// A mark the reader changed on this page, kept with the daemon's mark it replaced.
-/// `InsightsRule.mark(of:in:)` compares the two, so a change the daemon makes to its
-/// own mark ends the reader's change.
-public struct InsightsOwnMark: Sendable, Equatable {
-    public let choice: InsightsMarkChoice
-    /// The daemon's mark for the card at the time of the change.
-    public let daemon: InsightMarkKind?
-
-    public init(choice: InsightsMarkChoice, daemon: InsightMarkKind?) {
-        self.choice = choice
-        self.daemon = daemon
-    }
+/// How the host answered the event for one card's mark. Whoever sends the event must
+/// answer it exactly once, and no reply at all is `failed`.
+public enum InsightsMarkAnswer: Sendable, Equatable {
+    case saved
+    case failed
 }
 
 /// A request to bring a session's card into view. `count` changes with every
@@ -1511,7 +1517,12 @@ public struct InsightsPageState: Sendable, Equatable {
     public var openCard: InsightCardRef?
     public var showsOpenNow: Bool
     public var showingAll: Set<InsightsList> = []
-    public var marks: [InsightCardRef: InsightsOwnMark] = [:]
+    /// The mark being saved for each card. A card has at most one, so an answer can
+    /// only be for the press that made it. An answer removes it, and new data neither
+    /// ends it nor changes it, even for a card that has left the page.
+    public var saving: [InsightCardRef: InsightsMarkChange] = [:]
+    /// The cards whose last save failed. A card stays here until the next press on it.
+    public var failed: Set<InsightCardRef> = []
     /// Who "Mark all caught up" would move, fixed when the confirmation opened. Nil
     /// when no confirmation is open. Confirming uses only this list.
     public var confirmation: InsightsMarking?
@@ -1532,6 +1543,10 @@ public enum InsightsAction: Sendable, Equatable {
     case showAll(InsightsList)
     case pressLine(InsightsLineTarget)
     case mark(InsightCardRef, InsightMarkKind)
+    /// The host's answer to the event for a card's mark. On `saved`, the host has
+    /// already put the saved mark into the data it gives the page. It does nothing
+    /// when no mark is being saved for the card.
+    case markAnswered(InsightCardRef, InsightsMarkAnswer)
     case key(InsightCardRef, characters: String, hasModifier: Bool)
     case toggleFold(InsightSessionID)
     case toggleOther(InsightSessionID)
@@ -1564,7 +1579,9 @@ public enum InsightsEvent: Sendable, Equatable {
     /// that sends it splits the list for the daemon, which takes at most 24 sessions
     /// a request.
     case markAllCaughtUp([InsightsMarkRequest])
-    /// The reader marked one card, or cleared its mark. In this slice the host stores
+    /// The reader marked one card, or cleared its mark. The host must answer it
+    /// exactly once with `InsightsAction.markAnswered`. On `saved` it first puts the
+    /// saved mark into the data it gives the page. In this slice the host stores
     /// nothing.
     case cardMark(InsightsCardMark)
     /// The reader followed a link.
@@ -1597,9 +1614,14 @@ public enum InsightsPage {
             reveal(target, in: &next, board: board)
         case .mark(let ref, let kind):
             event = apply(kind, to: ref, in: &next, board: board)
+        case .markAnswered(let ref, let answer):
+            // An answer is for the one mark being saved, and it works whether or not
+            // the card is on the board. With nothing waiting it does nothing.
+            guard next.saving.removeValue(forKey: ref) != nil else { break }
+            if answer == .failed { next.failed.insert(ref) }
         case .key(let ref, let characters, let hasModifier):
             guard let card = board.card(ref) else { break }
-            switch InsightsRule.key(characters: characters, hasModifier: hasModifier, card: card) {
+            switch InsightsRule.key(characters: characters, hasModifier: hasModifier, card: card, state: state) {
             case .mark(let kind)?: event = apply(kind, to: ref, in: &next, board: board)
             case .toggle?: toggle(ref, in: &next, board: board)
             case nil: break
@@ -1652,14 +1674,17 @@ public enum InsightsPage {
         state.reveal = InsightsReveal(session: session, count: (state.reveal?.count ?? 0) + 1)
     }
 
-    /// Sets a mark, or clears it when it is the one already set, and returns the event
-    /// for the host. A gap and a count take no mark, and neither does a card with no `view`.
+    /// Draws a mark, or clears it when it is the one already drawn, and returns the one
+    /// event for the host. The press also clears the card's failure words. A card
+    /// whose controls do not work takes no press: a gap, a count, a card with no
+    /// `view`, and a card that is waiting for the answer to an earlier press.
     private static func apply(
         _ kind: InsightMarkKind, to ref: InsightCardRef, in state: inout InsightsPageState, board: InsightsBoard
     ) -> InsightsEvent? {
-        guard let card = board.card(ref), card.canMark, let view = card.view else { return nil }
+        guard let card = board.card(ref), InsightsRule.controlsWork(card, in: state), let view = card.view else { return nil }
         let clears = InsightsRule.mark(of: card, in: state) == kind
-        state.marks[ref] = InsightsOwnMark(choice: clears ? .cleared : .set(kind), daemon: card.storedMark)
+        state.saving[ref] = clears ? .clear : .set(kind)
+        state.failed.remove(ref)
         return .cardMark(InsightsCardMark(session: ref.session, card: ref.id, view: view, change: clears ? .clear : .set(kind)))
     }
 }

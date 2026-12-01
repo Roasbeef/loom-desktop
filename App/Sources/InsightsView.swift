@@ -24,6 +24,12 @@ import SwiftUI
 // card changes the page's state and sends one event. Confirming "Mark all caught up"
 // sends one event with the list that was fixed when the confirmation opened.
 //
+// The answer to a card's mark (`InsightsAction.markAnswered`) has no way into this view
+// yet. The state is the view's own `@State`, so an answer applied from outside the
+// view could be lost when the view is removed and added again, or applied to a state
+// that is not the one that was waiting. Whoever connects the page must own the state
+// where the reducer runs, so that an answer is applied to it exactly once.
+//
 // ## Flow
 //
 // `InsightsView` owns the state and the one `act` function that runs the reducer.
@@ -722,7 +728,7 @@ struct InsightCardView: View {
             // Shift, Control, Option and Command are modifiers. Caps Lock is not, and
             // neither are the flags the system adds to arrow and function keys.
             let hasModifier = !press.modifiers.isDisjoint(with: [.shift, .control, .option, .command])
-            guard let key = InsightsRule.key(characters: press.characters, hasModifier: hasModifier, card: card) else {
+            guard let key = InsightsRule.key(characters: press.characters, hasModifier: hasModifier, card: card, state: state) else {
                 return .ignored
             }
 
@@ -789,6 +795,11 @@ struct InsightCardView: View {
                 Label("Marked \(InsightsRule.markWords(mark).lowercased())", systemImage: "checkmark")
                     .font(Theme.caption.weight(.semibold))
             }
+
+            // After a failed save the card says so, open or closed, in plain text.
+            if let words = InsightsRule.failureWords(of: card, in: state) {
+                Text(verbatim: words).font(Theme.caption.weight(.semibold))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -832,13 +843,20 @@ struct InsightCardView: View {
     private func markButton(_ kind: InsightMarkKind) -> some View {
         let words = InsightsRule.markWords(kind)
         let isSet = mark == kind
+
+        // While the card's mark is being saved the buttons are disabled, and their help
+        // text and label say why.
+        let works = InsightsRule.controlsWork(card, in: state)
+        let label = "Mark as \(words.lowercased())"
         return Button { act(.mark(card.ref, kind)) } label: {
             Text(isSet ? "\u{2713} " + words : words)
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
+        .disabled(!works)
+        .help(works ? "" : InsightsRule.savingWords)
         .focused($buttonFocus, equals: CardButton(kind))
-        .accessibilityLabel("Mark as \(words.lowercased())")
+        .accessibilityLabel(works ? label : label + ", unavailable. " + InsightsRule.savingWords)
         .accessibilityValue(isSet ? "marked" : "not marked")
         .accessibilityAddTraits(isSet ? .isSelected : [])
     }
