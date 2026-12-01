@@ -1,3 +1,4 @@
+import AppKit
 import LoomKit
 import MissionKit
 import SwiftUI
@@ -41,16 +42,29 @@ import SwiftUI
 /// a light background, under the 4.5 to 1 that small text needs, so this page does not
 /// use it.
 ///
-/// `quiet` is `Color.primary` at 0.9. `Color.primary` is the label colour, which is
-/// black (light) or white (dark) at an alpha of about 0.85, and `opacity` multiplies
-/// that alpha, so quiet text is the label colour at about 0.765. Drawn over the
-/// darkest light background (a needs-you tint with an option on it, over a window of
-/// 232 of 255) it is 7.9 to 1. Over the lightest dark background (the same, over a
-/// window of 50 of 255) it is 5.5 to 1. Every other background the page draws on is
-/// better in both themes. The numbers for each background are in the commit that
-/// added this.
+/// `quiet` is quieter than the main text, which is the label colour. The label colour
+/// is black (light) or white (dark) at an alpha of about 0.85 (a card, which is
+/// `Theme.tint` over the window, is 246 of 255 over a window of 255, and 0.04 of 0.85
+/// gives that). Quiet text is black at 0.612 in the light theme and white at 0.714 in
+/// the dark one, which are the label colour at 0.72 and at 0.84. At 0.9, as it was
+/// before, it was 10.9 to 1 on the light window, which is hardly quieter than the
+/// main text.
+///
+/// The contrast worked by hand over each background, from the colours measured in the
+/// pictures (red, green and blue in brackets where they differ), with `Theme`'s
+/// opacities taken at 0.85 of their value. Light theme: the window (255) 6.0 to 1; a
+/// card (246) 5.9; the Open now strip (240) 5.8; a quote or a record on a card (231)
+/// 5.6; the needs-you tint (234, 227, 221) 5.6; the stopped tint (234, 223, 223) 5.5;
+/// an option on the needs-you tint (220, 214, 208) 5.3, which is the lowest. Dark
+/// theme: the window (23) 9.8; a card (31) 9.0; the strip (37) 8.5; a quote or a
+/// record on a card (44) 7.9; the needs-you tint (52, 43, 33) 7.8; the stopped tint
+/// (53, 40, 39) 8.0; an option on the needs-you tint (64, 56, 46) 6.8, which is the
+/// lowest. All are over 5 to 1, and none was measured by a program.
 enum InsightsText {
-    static let quiet = Color.primary.opacity(0.9)
+    static let quiet = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark ? NSColor(white: 1, alpha: 0.714) : NSColor(white: 0, alpha: 0.612)
+    })
 
     /// The newer records that are not covered. `Theme.attention` is 4.6 to 1 or more on
     /// a card in the light theme and 5.8 to 1 in the dark one, so it is used as it is.
