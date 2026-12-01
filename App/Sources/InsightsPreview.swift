@@ -1,0 +1,244 @@
+#if DEBUG
+import AppKit
+import LoomKit
+import MissionKit
+import SwiftUI
+
+// A picture of the Insights feed in one state, for looking at the page before it
+// is connected to anything. It exists only in a debug build: this whole file, and
+// the call that reaches it in `LoomEntry.main`, are inside `#if DEBUG`, so the
+// release bundle (`make app`, which passes no `-DDEBUG`) holds neither the preview
+// nor a word of it.
+//
+// It is started by launch arguments, before the app is built:
+//
+//     Loom --insights-preview <state> <light|dark> <width> <output.png> <sample.json>
+//
+// `state` is one of `feed`, `open-now`, `card-open`, `filtered`, `confirm`,
+// `other-open` and `empty`. The program draws the real `InsightsView` into an
+// off-screen `NSHostingView`, writes one PNG, and exits. It never makes the app's
+// model, a window anyone can see, a socket, a keychain read or a read of the app's
+// settings, and it never overwrites a file.
+//
+// ## Flow
+//
+// `Request` reads the arguments. `run` reads the sample, decodes it with the real
+// readers, builds the real board, reaches the state by calling the real reducer
+// (`InsightsPage.reduce`), draws, writes and exits.
+//
+// ## What is not in the product
+//
+// The sample is a JSON file named on the command line, and no data is built into
+// the program. The sample's `sessions` and `needs` stand in for what the app will
+// read from its own activity and attention reads, so their small decoders live here
+// and not in the product code. A sheet is not drawn off-screen, so `confirm` draws
+// the confirmation's own view instead, beneath a line that nothing was saved.
+
+@MainActor
+enum InsightsPreview {
+    static let flag = "--insights-preview"
+
+    static let usage = "usage: --insights-preview <feed|open-now|card-open|filtered|confirm|other-open|empty> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
+
+    enum Name: String {
+        case feed
+        case openNow = "open-now"
+        case cardOpen = "card-open"
+        case filtered
+        case confirm
+        case otherOpen = "other-open"
+        case empty
+    }
+
+    enum Scheme: String {
+        case light
+        case dark
+    }
+
+    @MainActor
+    struct Request {
+        let name: Name
+        let scheme: Scheme
+        let width: Int
+        let output: URL
+        let sample: URL
+
+        /// Nil when the launch arguments do not ask for the preview. When they do and
+        /// are wrong, the program says so and exits, and never starts the app.
+        init?(arguments: [String]) {
+            guard arguments.count > 1, arguments[1] == InsightsPreview.flag else { return nil }
+            let rest = Array(arguments.dropFirst(2))
+            guard rest.count == 5, let name = Name(rawValue: rest[0]), let scheme = Scheme(rawValue: rest[1]),
+                  let width = Int(rest[2]), (300...3000).contains(width)
+            else { InsightsPreview.fail(InsightsPreview.usage) }
+            self.name = name
+            self.scheme = scheme
+            self.width = width
+            output = URL(fileURLWithPath: rest[3])
+            sample = URL(fileURLWithPath: rest[4])
+        }
+    }
+
+    /// Says why and ends the program with a failure status.
+    static func fail(_ words: String) -> Never {
+        FileHandle.standardError.write(Data((words + "\n").utf8))
+        exit(1)
+    }
+
+    /// Draws the request's state to its output file and ends the program.
+    static func run(_ request: Request) -> Never {
+        if FileManager.default.fileExists(atPath: request.output.path) {
+            fail("insights preview: the output file exists and is not overwritten")
+        }
+
+        var sample: JSONValue?
+        if request.name != .empty {
+            guard let data = try? Data(contentsOf: request.sample), let value = try? JSONValue.parse(data) else {
+                fail("insights preview: the sample could not be read")
+            }
+            sample = value
+        }
+
+        let clock = InsightsClock(now: sample?["now"]?.int ?? 0, zone: .gmt)
+        let sources = sourceRecords(sample)
+        let board = InsightsRule.board(
+            sessions: sample.map(sessions) ?? [],
+            heads: sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? [],
+            rows: sample?["cards"].map { InsightsFeedReader.cards($0).rows } ?? [],
+            clock: clock
+        )
+
+        // Each state is reached by the same pure function the page uses.
+        var state = InsightsPageState()
+        func apply(_ action: InsightsAction) {
+            state = InsightsPage.reduce(state, action, board: board).state
+        }
+        switch request.name {
+        case .feed, .empty:
+            break
+        case .openNow:
+            apply(.setOpenNow(true))
+        case .cardOpen:
+            if let ref = cardToOpen(board, sources: sources) { apply(.toggleCard(ref)) }
+        case .filtered:
+            if let session = board.cards.dropFirst().first?.session ?? board.cards.first?.session { apply(.filter(session)) }
+        case .confirm:
+            apply(.askToConfirm)
+        case .otherOpen:
+            if let session = board.others.first?.session { apply(.toggleOther(session)) }
+        }
+
+        let picture = framed(request, board: board, clock: clock, sources: sources, state: state)
+        guard let png = render(picture, width: request.width, scheme: request.scheme) else {
+            fail("insights preview: the picture could not be drawn")
+        }
+        do {
+            try png.write(to: request.output, options: .withoutOverwriting)
+        } catch {
+            fail("insights preview: the picture could not be written, and no file is overwritten")
+        }
+        exit(0)
+    }
+
+    // MARK: What is drawn
+
+    /// The page under a plain header that says the data is made up. The product view
+    /// never says this. The confirmation's own view stands in for its sheet.
+    private static func framed(
+        _ request: Request, board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]],
+        state: InsightsPageState
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Preview: made-up data")
+                .font(.system(size: 12, weight: .semibold))
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.yellow.opacity(0.3))
+            if request.name == .confirm {
+                InsightsConfirmView(marking: board.marking, confirm: {}, cancel: {})
+                Text("Preview: nothing was saved")
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(8)
+            } else {
+                InsightsView(board: board, clock: clock, sources: sources, initial: state, layout: .fullHeight)
+            }
+        }
+        .frame(width: CGFloat(request.width))
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, request.scheme == .dark ? .dark : .light)
+    }
+
+    /// Draws a view at a width, at the height it needs, and returns it as a PNG.
+    private static func render(_ root: some View, width: Int, scheme: Scheme) -> Data? {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let host = NSHostingView(rootView: root)
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: 800)
+        host.layoutSubtreeIfNeeded()
+        let fitting = host.fittingSize.height
+        guard fitting.isFinite, fitting > 0 else { return nil }
+        host.frame = NSRect(x: 0, y: 0, width: CGFloat(width), height: min(fitting.rounded(.up), 20_000))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    /// The card `card-open` opens: the first one the sample has records for, else
+    /// the first card there is.
+    private static func cardToOpen(_ board: InsightsBoard, sources: [InsightCardRef: [InsightSourceRecord]]) -> InsightCardRef? {
+        let all = board.cards.flatMap { $0.groups + ($0.fold?.groups ?? []) }.flatMap(\.cards).map(\.ref)
+        return all.first { sources[$0] != nil } ?? all.first
+    }
+
+    // MARK: The sample's stand-ins for what the app reads elsewhere
+
+    /// The sessions the app lists and what it knows about each: the sample's
+    /// `sessions` joined to its `needs`. In the app this comes from the activity and
+    /// attention reads, and the product code never decodes `needs`.
+    private static func sessions(_ sample: JSONValue) -> [InsightsSession] {
+        var needsOf: [String: JSONValue] = [:]
+        for item in sample["needs"]?.array ?? [] {
+            if let id = item["session"]?.string { needsOf[id] = item }
+        }
+        return (sample["sessions"]?.array ?? []).compactMap { item -> InsightsSession? in
+            guard let id = item["session"]?.string else { return nil }
+            let need = needsOf[id]
+            let asks = (need?["asks"]?.array ?? []).compactMap { ask -> InsightsAsk? in
+                guard let askID = ask["id"]?.string, let head = ask["head"]?.string else { return nil }
+                return InsightsAsk(
+                    id: askID, at: ask["at"]?.int, head: head,
+                    options: (ask["options"]?.array ?? []).compactMap(\.string), recommended: ask["recommended"]?.string
+                )
+            }
+            return InsightsSession(
+                session: id, name: item["name"]?.string ?? "", workspace: item["workspace"]?.string ?? "",
+                run: run(need?["state"]?.string), runAt: need?["state_at"]?.int,
+                needs: need?["needs"]?.string == "checked" ? .checked : .notChecked,
+                asks: asks, approvals: max(0, need?["approvals"]?.int ?? 0), stuck: max(0, need?["stuck"]?.int ?? 0)
+            )
+        }
+    }
+
+    private static func run(_ word: String?) -> InsightsRun {
+        switch word ?? "" {
+        case "running": return .running
+        case "idle": return .idle
+        case "stopped": return .stopped
+        case "saved": return .saved
+        default: return .unknown
+        }
+    }
+
+    /// The records the sample holds for cards, by card.
+    private static func sourceRecords(_ sample: JSONValue?) -> [InsightCardRef: [InsightSourceRecord]] {
+        var found: [InsightCardRef: [InsightSourceRecord]] = [:]
+        for item in sample?["sources"]?.array ?? [] {
+            guard let session = item["session"]?.string, let id = item["id"]?.string else { continue }
+            found[InsightCardRef(session: session, id: id)] = InsightsFeedReader.sourceRecords(item["records"]).records
+        }
+        return found
+    }
+}
+#endif

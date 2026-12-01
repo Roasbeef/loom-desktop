@@ -3,7 +3,24 @@ import MissionKit
 import SwiftUI
 import UserNotifications
 
+/// The program's entry point. It makes nothing before it hands over to `LoomApp`,
+/// whose stored properties (the model) are created only when SwiftUI builds the app.
+/// A debug build first looks for the Insights preview's launch arguments, which draw
+/// one picture and exit without building the app (`InsightsPreview.swift`). A release
+/// build has no such code and goes straight to the app.
 @main
+@MainActor
+enum LoomEntry {
+    static func main() {
+        #if DEBUG
+        if let request = InsightsPreview.Request(arguments: CommandLine.arguments) {
+            InsightsPreview.run(request)
+        }
+        #endif
+        LoomApp.main()
+    }
+}
+
 struct LoomApp: App {
     @State private var model = AppModel()
     @Environment(\.openWindow) private var openWindow
