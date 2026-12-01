@@ -97,13 +97,16 @@ struct InsightsView: View {
     /// The records behind a card, for the cards the host has read them for.
     let sources: [InsightCardRef: [InsightSourceRecord]]
     let layout: Layout
+
+    /// Takes each event the page sends. It has no default, because a mark whose event
+    /// is never answered would keep that card's buttons disabled.
     let send: (InsightsEvent) -> Void
     @State private var state: InsightsPageState
 
     init(
         board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]] = [:],
         initial: InsightsPageState = InsightsPageState(), layout: Layout = .scrolling,
-        send: @escaping (InsightsEvent) -> Void = { _ in }
+        send: @escaping (InsightsEvent) -> Void
     ) {
         self.board = board
         self.clock = clock
@@ -598,7 +601,10 @@ private struct HeadLineLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let result = arrange(width: bounds.width, subviews: subviews)
+        // `bounds` has the width of the widest line, which can be rounded down. The
+        // width proposed is the one the height was worked out for, so no part moves to
+        // a line that the height has no room for.
+        let result = arrange(width: max(bounds.width, proposal.width ?? bounds.width), subviews: subviews)
         for (index, subview) in subviews.enumerated() {
             guard let frame = result.frames[index] else {
                 subview.place(at: bounds.origin, proposal: .zero)
@@ -941,6 +947,15 @@ struct InsightCardView: View {
                     markButton(.useful)
                     markButton(.noise)
                     markButton(.wrong)
+                }
+
+                // The disabled buttons alone do not say that a save is going on. A
+                // screen reader hears it from their labels.
+                if state.saving[card.ref] != nil {
+                    Text("Saving\u{2026}")
+                        .font(Theme.caption)
+                        .foregroundStyle(InsightsText.quiet)
+                        .accessibilityHidden(true)
                 }
             }
         }

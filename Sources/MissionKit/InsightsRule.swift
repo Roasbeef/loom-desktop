@@ -1654,9 +1654,11 @@ public enum InsightsPage {
             event = apply(kind, to: ref, in: &next, board: board)
         case .markAnswered(let ref, let answer):
             // An answer is for the one mark being saved, and it works whether or not
-            // the card is on the board. With nothing waiting it does nothing.
+            // the card is on the board. With nothing waiting it does nothing. A failure
+            // is said only on a card that is still on the board, because a later card
+            // can have the same id.
             guard next.saving.removeValue(forKey: ref) != nil else { break }
-            if answer == .failed { next.failed.insert(ref) }
+            if answer == .failed, board.card(ref) != nil { next.failed.insert(ref) }
         case .key(let ref, let characters, let hasModifier):
             guard let card = board.card(ref) else { break }
             switch InsightsRule.key(characters: characters, hasModifier: hasModifier, card: card, state: state) {

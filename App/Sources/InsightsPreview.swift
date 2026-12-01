@@ -202,7 +202,9 @@ enum InsightsPreview {
                     .font(.system(size: 12, weight: .semibold))
                     .padding(8)
             } else {
-                InsightsView(board: board, clock: clock, sources: sources, initial: state, layout: .fullHeight)
+                InsightsView(
+                    board: board, clock: clock, sources: sources, initial: state, layout: .fullHeight, send: { _ in }
+                )
             }
         }
         .frame(width: CGFloat(request.width))
