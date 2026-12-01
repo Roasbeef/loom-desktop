@@ -180,24 +180,45 @@ struct InsightsView: View {
         .accessibilityLabel("Show one session")
     }
 
+    /// The toggle works under a filter and is remembered as usual, but the strip it
+    /// turns on stays hidden, so the button, its help and its label all say so.
     private var openNowToggle: some View {
-        Toggle(isOn: Binding(get: { state.showsOpenNow }, set: { act(.setOpenNow($0)) })) {
-            Text("Open now \(board.openNow.count)")
+        let count = board.openNow.count
+        let isFiltered = board.filter(state) != nil
+        return Toggle(isOn: Binding(get: { state.showsOpenNow }, set: { act(.setOpenNow($0)) })) {
+            Text(isFiltered ? "Open now \(count), hidden by the filter" : "Open now \(count)")
         }
         .toggleStyle(.button)
-        .accessibilityLabel("Open now, \(board.openNow.count) lines")
-        .help("Open now is hidden while one session is chosen.")
+        .accessibilityLabel(
+            isFiltered ? "Open now, \(count) lines, hidden while one session is chosen" : "Open now, \(count) lines"
+        )
+        .help(
+            isFiltered
+                ? "A session filter is hiding Open now. Choose All sessions to see it. The button still turns it on or off."
+                : "Open now is hidden while one session is chosen."
+        )
     }
 
     private var markAll: some View {
         // With no session to mark, the button is disabled and says why, on a page that
-        // lists sessions and on an empty one alike.
+        // lists sessions and on an empty one alike. The reason is also written beside
+        // the button, where it wraps when it does not fit, and is hidden from a screen
+        // reader because the button's own label already says it.
         let reason = board.marking.disabledWords
-        return Button("Mark all caught up") { act(.askToConfirm) }
-            .buttonStyle(.borderedProminent)
-            .disabled(reason != nil)
-            .help(reason ?? "Shows which sessions would be marked, to confirm.")
-            .accessibilityLabel(reason.map { "Mark all caught up, unavailable. " + $0 } ?? "Mark all caught up")
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Button("Mark all caught up") { act(.askToConfirm) }
+                .buttonStyle(.borderedProminent)
+                .disabled(reason != nil)
+                .help(reason ?? "Shows which sessions would be marked, to confirm.")
+                .accessibilityLabel(reason.map { "Mark all caught up, unavailable. " + $0 } ?? "Mark all caught up")
+            if let reason {
+                Text(verbatim: reason)
+                    .font(Theme.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     private var emptyState: some View {
@@ -230,9 +251,6 @@ struct InsightsOpenNowView: View {
                 lane("Loom's records", lines: openNow.records, list: nil)
                 lane("May be waiting on you", lines: openNow.waiting, list: .waiting)
                 lane("Open blockers and caveats", lines: openNow.problems, list: .problems)
-            }
-            if let words = openNow.notShownWords {
-                Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
             }
         }
         .padding(12)
@@ -271,6 +289,11 @@ struct InsightsOpenNowView: View {
                 Button("Show all \(lines.count)") { act(.showAll(list)) }
                     .buttonStyle(.link)
                     .accessibilityLabel("Show all \(lines.count) lines of \(title)")
+            }
+
+            // The open problems that are not shown are said under the list they belong to.
+            if list == .problems, let words = openNow.notShownWords {
+                Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -548,10 +571,28 @@ private struct GroupView: View {
 
 // MARK: One card
 
+/// The buttons inside a card that can hold keyboard focus. A card records which one
+/// does in a `FocusState`, so that it can leave Return and Space to that button. The
+/// value is nil when focus is on the card itself or is outside it.
+private enum CardButton: Hashable {
+    case toggle, useful, noise, wrong
+
+    init(_ kind: InsightMarkKind) {
+        switch kind {
+        case .useful: self = .useful
+        case .noise: self = .noise
+        case .wrong: self = .wrong
+        }
+    }
+}
+
 /// A disclosure whose arrow sits on the card's first line and not at the middle of
 /// its text. The arrow is an ordinary button, so it keeps the keyboard and VoiceOver
 /// behaviour of one, and it says whether the card is open.
 private struct InsightDisclosureStyle: DisclosureGroupStyle {
+    /// Which button of the card holds focus, written by this arrow and read by the card.
+    let focus: FocusState<CardButton?>.Binding
+
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -570,6 +611,7 @@ private struct InsightDisclosureStyle: DisclosureGroupStyle {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .focused(focus, equals: .toggle)
             .accessibilityValue(configuration.isExpanded ? "open" : "closed")
             if configuration.isExpanded {
                 configuration.content.padding(.leading, 18)
@@ -581,6 +623,12 @@ private struct InsightDisclosureStyle: DisclosureGroupStyle {
 /// One card. It is a disclosure, and one card in the whole feed is open at a time.
 /// On a focused card U, N and W mark it, and Return and Space open and close it. A
 /// held key acts once, and nothing happens with a modifier held.
+///
+/// A key acts once. With focus on the card itself, its handler is the only thing that
+/// can act on Return and Space. With focus on a button inside it (the arrow, Useful,
+/// Noise or Wrong), `buttonFocus` is not nil and the handler leaves Return and Space
+/// alone, so only that button acts on them. U, N and W are no button's key, so the
+/// handler acts on them wherever focus is inside the card.
 struct InsightCardView: View {
     let card: InsightsCardModel
     let clock: InsightsClock
@@ -588,6 +636,10 @@ struct InsightCardView: View {
     let state: InsightsPageState
     let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
+
+    /// The button inside the card that has focus, or nil when none has. Each button
+    /// sets it with `focused(_:equals:)`, so it is never set by the card's own focus.
+    @FocusState private var buttonFocus: CardButton?
 
     private var mark: InsightMarkKind? { InsightsRule.mark(of: card, in: state) }
 
@@ -599,7 +651,7 @@ struct InsightCardView: View {
         } label: {
             summary
         }
-        .disclosureGroupStyle(InsightDisclosureStyle())
+        .disclosureGroupStyle(InsightDisclosureStyle(focus: $buttonFocus))
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .focusable()
@@ -607,9 +659,13 @@ struct InsightCardView: View {
             // Shift, Control, Option and Command are modifiers. Caps Lock is not, and
             // neither are the flags the system adds to arrow and function keys.
             let hasModifier = !press.modifiers.isDisjoint(with: [.shift, .control, .option, .command])
-            guard InsightsRule.key(characters: press.characters, hasModifier: hasModifier, card: card) != nil else {
+            guard let key = InsightsRule.key(characters: press.characters, hasModifier: hasModifier, card: card) else {
                 return .ignored
             }
+
+            // A button with focus handles Return and Space itself, so the card must not
+            // act on them as well. Returning `.ignored` hands the key on to that button.
+            if buttonFocus != nil, key == .toggle { return .ignored }
             act(.key(card.ref, characters: press.characters, hasModifier: hasModifier))
             return .handled
         }
@@ -718,6 +774,7 @@ struct InsightCardView: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
+        .focused($buttonFocus, equals: CardButton(kind))
         .accessibilityLabel("Mark as \(words.lowercased())")
         .accessibilityValue(isSet ? "marked" : "not marked")
         .accessibilityAddTraits(isSet ? .isSelected : [])
