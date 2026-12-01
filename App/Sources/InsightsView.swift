@@ -430,20 +430,22 @@ struct SessionCardView: View {
     }
 
     /// The head line. A line breaks between its parts and never inside one, so "at
-    /// least 14 newer records" stays whole when it can. The dots between parts are
-    /// hidden from a screen reader, which reads the parts as one line.
+    /// least 14 newer records" stays whole when it can. Each part but the first is
+    /// preceded by a dot that is a subview of its own, and `HeadLineLayout` draws it
+    /// only when the part is on the same line as the part before, so a dot never ends
+    /// a line. The dots are hidden from a screen reader, which reads the parts as one
+    /// line.
     private var headLine: some View {
         let parts = headParts
-        return WrapLayout(spacing: 4) {
+        return HeadLineLayout(spacing: 4) {
             ForEach(Array(parts.enumerated()), id: \.offset) { position, part in
-                HStack(spacing: 4) {
-                    Text(verbatim: part.words)
-                        .font(part.role == .state ? Theme.caption.weight(.medium) : Theme.caption)
-                        .foregroundStyle(part.role == .uncovered ? InsightsText.uncovered : InsightsText.quiet)
-                    if position < parts.count - 1 {
-                        Text("\u{00B7}").font(Theme.caption).foregroundStyle(InsightsText.quiet).accessibilityHidden(true)
-                    }
+                if position > 0 {
+                    HeadLineDot().layoutValue(key: HeadLineRoleKey.self, value: .dot)
                 }
+                Text(verbatim: part.words)
+                    .font(part.role == .state ? Theme.caption.weight(.medium) : Theme.caption)
+                    .foregroundStyle(part.role == .uncovered ? InsightsText.uncovered : InsightsText.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -541,6 +543,107 @@ private struct WrapLayout: Layout {
             widest = max(widest, x - spacing)
         }
         return (CGSize(width: widest, height: y + rowHeight), origins)
+    }
+}
+
+/// What a subview of a head line is: a part, or the dot that goes before a part.
+private enum HeadLineRole {
+    case part, dot
+}
+
+/// How `HeadLineLayout` tells a dot from a part, by what the subview says and not by
+/// its position.
+private struct HeadLineRoleKey: LayoutValueKey {
+    static let defaultValue = HeadLineRole.part
+}
+
+/// The separator before a part of the head line. It is a subview of its own, so the
+/// layout can leave it out where a line would end with it. Inside a frame of no size
+/// it draws nothing, which is how the layout leaves it out.
+private struct HeadLineDot: View {
+    var body: some View {
+        Text("\u{00B7}")
+            .font(Theme.caption)
+            .foregroundStyle(InsightsText.quiet)
+            .fixedSize()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .accessibilityHidden(true)
+    }
+}
+
+/// Lays out a session's head line: its parts from left to right, and a new line when
+/// the next part will not fit. A dot goes before a part only when the part is on the
+/// same line as the part before it, so no line ends with a dot and none begins with
+/// one.
+///
+/// A part is not broken unless it alone is wider than the line, and then it wraps.
+/// Every subview is placed. A dot that is not needed is placed with a proposal of no
+/// size, and it draws nothing there, so it cannot be drawn over another subview.
+private struct HeadLineLayout: Layout {
+    var spacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = arrange(width: bounds.width, subviews: subviews)
+        for (index, subview) in subviews.enumerated() {
+            guard let frame = result.frames[index] else {
+                subview.place(at: bounds.origin, proposal: .zero)
+                continue
+            }
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    /// A part at its natural width, or wrapped to the line when it is wider than that.
+    private func fitted(_ part: LayoutSubview, in width: CGFloat) -> CGSize {
+        let natural = part.sizeThatFits(.unspecified)
+        guard width.isFinite, natural.width > width else { return natural }
+        return part.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    /// The frame of each subview, or nil for a dot that is not drawn, and the size of
+    /// the whole line.
+    private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, frames: [CGRect?]) {
+        var frames = [CGRect?](repeating: nil, count: subviews.count)
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        var dot: Int?
+        var isLineStart = true
+        for (index, subview) in subviews.enumerated() {
+            if subview[HeadLineRoleKey.self] == .dot {
+                dot = index
+                continue
+            }
+            let size = fitted(subview, in: width)
+
+            // A part after another on the line follows a dot and the space around it.
+            // If it does not fit there, it starts a new line and the dot is not drawn.
+            if !isLineStart {
+                let dotSize = dot.map { subviews[$0].sizeThatFits(.unspecified) }
+                let gap = dotSize.map { spacing + $0.width + spacing } ?? spacing
+                if x + gap + size.width <= width {
+                    if let dot, let dotSize { frames[dot] = CGRect(origin: CGPoint(x: x + spacing, y: y), size: dotSize) }
+                    x += gap
+                } else {
+                    y += rowHeight + spacing
+                    x = 0
+                    rowHeight = 0
+                }
+            }
+            frames[index] = CGRect(origin: CGPoint(x: x, y: y), size: size)
+            x += size.width
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x)
+            dot = nil
+            isLineStart = false
+        }
+        return (CGSize(width: widest, height: y + rowHeight), frames)
     }
 }
 
