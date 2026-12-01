@@ -353,20 +353,25 @@ public struct InsightCard: Sendable, Equatable {
     public let myMark: InsightMarkKind?
     public let clipped: InsightClipped
 
-    /// A card with no identity or no text field is no card, and neither is one whose
-    /// `by` is present and cannot be read.
+    /// A card with no valid identity or no text field is no card, and neither is one
+    /// whose `group`, `kind`, `source` or `age` is missing or not a string, or whose
+    /// `by` is present and cannot be read. An unknown word is not damage: it reads as
+    /// the value 135 names for it.
     init?(_ value: JSONValue) {
-        guard let id = value["id"]?.string, let text = value["text"]?.string else { return nil }
+        guard let id = value["id"]?.string, InsightsFeedReader.isCardID(id), let text = value["text"]?.string else { return nil }
+        guard let group = value["group"]?.string, let kind = value["kind"]?.string, let age = value["age"]?.string,
+              let source = value["source"]?.string
+        else { return nil }
         let by = InsightsFeedReader.readBy(value["by"])
         guard !by.isDamaged else { return nil }
         self.id = id
         self.text = text
         self.by = by.by
-        group = InsightGroup(word: value["group"]?.string)
-        kind = InsightKind(word: value["kind"]?.string)
+        self.group = InsightGroup(word: group)
+        self.kind = InsightKind(word: kind)
         at = value["at"]?.natural
-        age = InsightAge(word: value["age"]?.string)
-        source = InsightSource(word: value["source"]?.string)
+        self.age = InsightAge(word: age)
+        self.source = InsightSource(word: source)
         quote = value["quote"]?.string
         myMark = InsightMarkKind(word: value["my_mark"]?.string)
         clipped = InsightsFeedReader.readClipped(value["clipped"])
@@ -513,6 +518,18 @@ public enum InsightsFeedReader {
         let list = records?.array ?? []
         let read = list.compactMap(InsightSourceRecord.init)
         return InsightSourcesRead(records: read, skipped: list.count - read.count)
+    }
+
+    /// Whether a card id is 1 to 64 ASCII letters, digits, `.`, `:` or `-`. Any other
+    /// id makes a damaged card. An id is an identity and is never drawn.
+    static func isCardID(_ id: String) -> Bool {
+        guard (1...64).contains(id.utf8.count) else { return false }
+        return id.utf8.allSatisfy { byte in
+            switch byte {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2E, 0x3A, 0x2D: return true
+            default: return false
+            }
+        }
     }
 
     /// DRAFT 1 of the three shapes 135 does not fix yet: who wrote a quote. A card's
