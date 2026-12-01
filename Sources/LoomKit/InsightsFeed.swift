@@ -275,6 +275,13 @@ public struct InsightHead: Sendable, Equatable {
     /// its counts are not trusted, and the session is never "Nothing new" or marked.
     public internal(set) var isRepeated = false
 
+    /// Says that a second head for this session was seen. The reader calls it for two
+    /// heads in one reply, and the board calls it for two heads that arrive in
+    /// different replies, so a repeat means the same thing wherever it is found.
+    public mutating func markRepeated() {
+        isRepeated = true
+    }
+
     init?(_ value: JSONValue) {
         guard let session = value["session"]?.string else { return nil }
         self.session = InsightSessionID(session)
@@ -396,6 +403,13 @@ public struct InsightRow: Sendable, Equatable {
     /// session. An incomplete row says so and cannot be marked caught up.
     public internal(set) var isComplete: Bool
 
+    /// Says that the row cannot be trusted to be whole. The reader calls it for a
+    /// second row in one reply, and the board calls it for rows that arrive in
+    /// different replies.
+    public mutating func markIncomplete() {
+        isComplete = false
+    }
+
     init?(_ value: JSONValue) {
         guard let session = value["session"]?.string else { return nil }
         self.session = InsightSessionID(session)
@@ -485,7 +499,7 @@ public enum InsightsFeedReader {
         for item in list {
             guard let head = InsightHead(item) else { continue }
             if let first = index[head.session] {
-                heads[first].isRepeated = true
+                heads[first].markRepeated()
             } else {
                 index[head.session] = heads.count
                 heads.append(head)
@@ -504,7 +518,7 @@ public enum InsightsFeedReader {
         for item in list {
             guard let row = InsightRow(item) else { continue }
             if let first = index[row.session] {
-                rows[first].isComplete = false
+                rows[first].markIncomplete()
             } else {
                 index[row.session] = rows.count
                 rows.append(row)
@@ -554,12 +568,15 @@ public enum InsightsFeedReader {
     }
 
     /// DRAFT 2 of the three shapes 135 does not fix yet: the cards a row left out. An
-    /// entry is `{group, by, cards, open}`, and `open` above `cards` is damage.
+    /// entry is `{group, by, cards, open}`. `open` above `cards` is damage, and so is a
+    /// `group` that is missing or not a string. An unknown group word is not damage.
     static func readLeft(_ value: JSONValue) -> InsightLeft? {
-        guard let cards = value["cards"]?.natural, let open = value["open"]?.natural, open <= cards else { return nil }
+        guard let group = value["group"]?.string, let cards = value["cards"]?.natural, let open = value["open"]?.natural,
+              open <= cards
+        else { return nil }
         let by = readBy(value["by"])
         guard !by.isDamaged else { return nil }
-        return InsightLeft(group: InsightGroup(word: value["group"]?.string), by: by.by, cards: cards, open: open)
+        return InsightLeft(group: InsightGroup(word: group), by: by.by, cards: cards, open: open)
     }
 
     /// DRAFT 3 of the three shapes 135 does not fix yet: the names of the texts the
