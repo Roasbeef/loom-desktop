@@ -6,8 +6,9 @@ import UserNotifications
 /// The program's entry point. It makes nothing before it hands over to `LoomApp`,
 /// whose stored properties (the model) are created only when SwiftUI builds the app.
 /// A debug build first looks for the Insights preview's launch arguments, which draw
-/// one picture and exit without building the app (`InsightsPreview.swift`). A release
-/// build has no such code and goes straight to the app.
+/// one picture and exit without building the app (`InsightsPreview.swift`). A build
+/// that does not define `DEBUG`, which is what `make app` makes, has no such code and
+/// goes straight to the app. `make uitest` defines it, so its copy of the app has it.
 @main
 @MainActor
 enum LoomEntry {

@@ -5,16 +5,18 @@ import MissionKit
 import SwiftUI
 
 // A picture of the Insights feed in one state, for looking at the page before it
-// is connected to anything. It exists only in a debug build: this whole file, and
-// the call that reaches it in `LoomEntry.main`, are inside `#if DEBUG`, so the
-// release bundle (`make app`, which passes no `-DDEBUG`) holds neither the preview
-// nor a word of it.
+// is connected to anything. It exists only in a build that defines `DEBUG`: this
+// whole file, and the call that reaches it in `LoomEntry.main`, are inside
+// `#if DEBUG`. `make app` passes no `-DDEBUG` and builds a release bundle with
+// neither the preview nor a word of it. `make uitest` does define it, and builds the
+// same `build/Loom.app` with the debug driver, so that copy has the preview, as it
+// has `DebugDriver`.
 //
 // It is started by launch arguments, before the app is built:
 //
 //     Loom --insights-preview <state> <light|dark> <width> <output.png> <sample.json>
 //
-// `state` is one of `feed`, `open-now`, `card-open`, `filtered`, `confirm`,
+// `state` is one of `feed`, `open-now`, `card-open`, `marked`, `filtered`, `confirm`,
 // `other-open` and `empty`. The program draws the real `InsightsView` into an
 // off-screen `NSHostingView`, writes one PNG, and exits. It never makes the app's
 // model, a window anyone can see, a socket, a keychain read or a read of the app's
@@ -24,7 +26,8 @@ import SwiftUI
 //
 // `Request` reads the arguments. `run` reads the sample, decodes it with the real
 // readers, builds the real board, reaches the state by calling the real reducer
-// (`InsightsPage.reduce`), draws, writes and exits.
+// (`InsightsPage.reduce`), draws, writes and exits. The events the page sends are
+// ignored: nothing is stored.
 //
 // ## What is not in the product
 //
@@ -32,18 +35,20 @@ import SwiftUI
 // the program. The sample's `sessions` and `needs` stand in for what the app will
 // read from its own activity and attention reads, so their small decoders live here
 // and not in the product code. A sheet is not drawn off-screen, so `confirm` draws
-// the confirmation's own view instead, beneath a line that nothing was saved.
+// the confirmation's own view, from the list the reducer fixed, beneath a line that
+// nothing was saved.
 
 @MainActor
 enum InsightsPreview {
     static let flag = "--insights-preview"
 
-    static let usage = "usage: --insights-preview <feed|open-now|card-open|filtered|confirm|other-open|empty> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
+    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|filtered|confirm|other-open|empty> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
 
     enum Name: String {
         case feed
         case openNow = "open-now"
         case cardOpen = "card-open"
+        case marked
         case filtered
         case confirm
         case otherOpen = "other-open"
@@ -120,12 +125,14 @@ enum InsightsPreview {
             apply(.setOpenNow(true))
         case .cardOpen:
             if let ref = cardToOpen(board, sources: sources) { apply(.toggleCard(ref)) }
+        case .marked:
+            if let ref = firstUseful(board) { apply(.mark(ref, .noise)) }
         case .filtered:
-            if let session = board.cards.dropFirst().first?.session ?? board.cards.first?.session { apply(.filter(session)) }
+            apply(.filter(InsightSessionID("s-budget")))
         case .confirm:
             apply(.askToConfirm)
         case .otherOpen:
-            if let session = board.others.first?.session { apply(.toggleOther(session)) }
+            if let session = board.others.first?.id { apply(.toggleOther(session)) }
         }
 
         let picture = framed(request, board: board, clock: clock, sources: sources, state: state)
@@ -143,7 +150,8 @@ enum InsightsPreview {
     // MARK: What is drawn
 
     /// The page under a plain header that says the data is made up. The product view
-    /// never says this. The confirmation's own view stands in for its sheet.
+    /// never says this. The confirmation's own view stands in for its sheet, and shows
+    /// the list the reducer fixed.
     private static func framed(
         _ request: Request, board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]],
         state: InsightsPageState
@@ -155,7 +163,7 @@ enum InsightsPreview {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.yellow.opacity(0.3))
             if request.name == .confirm {
-                InsightsConfirmView(marking: board.marking, confirm: {}, cancel: {})
+                InsightsConfirmView(marking: state.confirmation ?? board.marking, confirm: {}, cancel: {})
                 Text("Preview: nothing was saved")
                     .font(.system(size: 12, weight: .semibold))
                     .padding(8)
@@ -185,11 +193,22 @@ enum InsightsPreview {
         return rep.representation(using: .png, properties: [:])
     }
 
+    /// Every card on the page, in the order the page draws them.
+    private static func everyCard(_ board: InsightsBoard) -> [InsightsCardModel] {
+        board.cards.flatMap { $0.groups + ($0.fold?.groups ?? []) }.flatMap(\.cards)
+    }
+
     /// The card `card-open` opens: the first one the sample has records for, else
     /// the first card there is.
     private static func cardToOpen(_ board: InsightsBoard, sources: [InsightCardRef: [InsightSourceRecord]]) -> InsightCardRef? {
-        let all = board.cards.flatMap { $0.groups + ($0.fold?.groups ?? []) }.flatMap(\.cards).map(\.ref)
+        let all = everyCard(board).map(\.ref)
         return all.first { sources[$0] != nil } ?? all.first
+    }
+
+    /// The first card, in the sample's order, that is marked Useful. `marked` replaces
+    /// that mark with Noise through the reducer.
+    private static func firstUseful(_ board: InsightsBoard) -> InsightCardRef? {
+        everyCard(board).first { $0.storedMark == .useful }?.ref
     }
 
     // MARK: The sample's stand-ins for what the app reads elsewhere
@@ -213,7 +232,7 @@ enum InsightsPreview {
                 )
             }
             return InsightsSession(
-                session: id, name: item["name"]?.string ?? "", workspace: item["workspace"]?.string ?? "",
+                session: InsightSessionID(id), name: item["name"]?.string ?? "", workspace: item["workspace"]?.string ?? "",
                 run: run(need?["state"]?.string), runAt: need?["state_at"]?.int,
                 needs: need?["needs"]?.string == "checked" ? .checked : .notChecked,
                 asks: asks, approvals: max(0, need?["approvals"]?.int ?? 0), stuck: max(0, need?["stuck"]?.int ?? 0)
@@ -236,7 +255,7 @@ enum InsightsPreview {
         var found: [InsightCardRef: [InsightSourceRecord]] = [:]
         for item in sample?["sources"]?.array ?? [] {
             guard let session = item["session"]?.string, let id = item["id"]?.string else { continue }
-            found[InsightCardRef(session: session, id: id)] = InsightsFeedReader.sourceRecords(item["records"]).records
+            found[InsightCardRef(session: InsightSessionID(session), id: id)] = InsightsFeedReader.sourceRecords(item["records"]).records
         }
         return found
     }
