@@ -31,6 +31,37 @@ import SwiftUI
 // `SessionCardView` (with `CalloutView`, `GroupView`, `InsightCardView` and the
 // fold), `OtherSessionsView` and, in a sheet, `InsightsConfirmView`.
 
+/// The colours of text on this page. The system's secondary text is about 3.9 to 1 on
+/// a light background, under the 4.5 to 1 that small text needs, so this page does not
+/// use it.
+///
+/// `quiet` is `Color.primary` at 0.9. `Color.primary` is the label colour, which is
+/// black (light) or white (dark) at an alpha of about 0.85, and `opacity` multiplies
+/// that alpha, so quiet text is the label colour at about 0.765. Drawn over the
+/// darkest light background (a needs-you tint with an option on it, over a window of
+/// 232 of 255) it is 7.9 to 1. Over the lightest dark background (the same, over a
+/// window of 50 of 255) it is 5.5 to 1. Every other background the page draws on is
+/// better in both themes. The numbers for each background are in the commit that
+/// added this.
+enum InsightsText {
+    static let quiet = Color.primary.opacity(0.9)
+
+    /// The newer records that are not covered. `Theme.attention` is 4.6 to 1 or more on
+    /// a card in the light theme and 5.8 to 1 in the dark one, so it is used as it is.
+    static let uncovered = Theme.attention
+
+    /// The words of a Loom record, in the colour of its tone. `Theme.attention` and
+    /// `Theme.failure` are fine on the window, but fall under 4.5 to 1 on the tints
+    /// under a record (needs-you in the light theme, stopped in the dark one). These
+    /// are a darker amber for the light theme and a lighter red for the dark one.
+    static func tone(_ tone: InsightsCallout.Tone) -> Color {
+        switch tone {
+        case .needsYou: return Theme.adaptive(light: 0x7A4000, dark: 0xFCB860)
+        case .stopped: return Theme.adaptive(light: 0x800C10, dark: 0xFFA89E)
+        }
+    }
+}
+
 /// The page.
 struct InsightsView: View {
     /// Whether the page scrolls itself, or is laid out at its full height, which is
@@ -129,10 +160,10 @@ struct InsightsView: View {
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             if let words = board.uncountedWords {
-                Text(verbatim: words).font(Theme.body).foregroundStyle(.secondary)
+                Text(verbatim: words).font(Theme.body).foregroundStyle(InsightsText.quiet)
             }
             if let words = board.unknownWords {
-                Text(verbatim: words).font(Theme.body).foregroundStyle(.secondary)
+                Text(verbatim: words).font(Theme.body).foregroundStyle(InsightsText.quiet)
             }
         }
     }
@@ -214,7 +245,7 @@ struct InsightsView: View {
             if let reason {
                 Text(verbatim: reason)
                     .font(Theme.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(InsightsText.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
             }
@@ -224,7 +255,7 @@ struct InsightsView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("No sessions are listed yet.").font(Theme.label)
-            Text("Insights appear here once a session has been read.").font(Theme.body).foregroundStyle(.secondary)
+            Text("Insights appear here once a session has been read.").font(Theme.body).foregroundStyle(InsightsText.quiet)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -245,7 +276,7 @@ struct InsightsOpenNowView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Open now").font(.headline).accessibilityAddTraits(.isHeader)
-                Text("Each line opens its card below").font(Theme.caption).foregroundStyle(.secondary)
+                Text("Each line opens its card below").font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14, alignment: .top)], alignment: .leading, spacing: 12) {
                 lane("Loom's records", lines: openNow.records, list: nil)
@@ -266,17 +297,19 @@ struct InsightsOpenNowView: View {
         let isAll = list.map { state.showingAll.contains($0) } ?? true
         let shown = isAll ? lines : Array(lines.prefix(InsightsRule.shownLines))
         return VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(Theme.label).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text(title).font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
             if lines.isEmpty {
-                Text("Nothing here.").font(Theme.caption).foregroundStyle(.secondary)
+                Text("Nothing here.").font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
             ForEach(shown) { line in
                 Button { act(.pressLine(line.target)) } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: line.text).font(Theme.body).lineLimit(4).multilineTextAlignment(.leading)
                         HStack(spacing: 6) {
-                            if let tag = line.tagWords { Text(tag).font(Theme.label).foregroundStyle(Theme.attention) }
-                            Text(verbatim: line.sessionName).font(Theme.meta).foregroundStyle(.secondary).lineLimit(1)
+                            if let tag = line.tagWords {
+                                Text(tag).font(Theme.label).foregroundStyle(line.tone.map(InsightsText.tone) ?? InsightsText.quiet)
+                            }
+                            Text(verbatim: line.sessionName).font(Theme.meta).foregroundStyle(InsightsText.quiet).lineLimit(1)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -293,7 +326,7 @@ struct InsightsOpenNowView: View {
 
             // The open problems that are not shown are said under the list they belong to.
             if list == .problems, let words = openNow.notShownWords {
-                Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
+                Text(verbatim: words).font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -364,10 +397,43 @@ struct SessionCardView: View {
     /// as a localized key.
     private var spokenName: String { "Session " + card.name }
 
-    private var headLine: String {
-        [card.workspaceWords, card.stateWords, card.coversWords, card.newerWords]
-            .compactMap { $0 }
-            .joined(separator: " \u{00B7} ")
+    /// How a part of the head line is drawn. The state is in medium weight, and a count
+    /// of records the Insights do not cover is in the attention colour. "Covers
+    /// everything" is not coloured.
+    private enum HeadRole {
+        case plain, state, uncovered
+    }
+
+    private var headParts: [(words: String, role: HeadRole)] {
+        var found: [(words: String, role: HeadRole)] = []
+        if let words = card.workspaceWords { found.append((words, .plain)) }
+        found.append((card.stateWords, .state))
+        if let words = card.coversWords { found.append((words, .plain)) }
+        if let note = card.newer {
+            if case .uncovered = note { found.append((note.words, .uncovered)) } else { found.append((note.words, .plain)) }
+        }
+        return found
+    }
+
+    /// The head line. A line breaks between its parts and never inside one, so "at
+    /// least 14 newer records" stays whole when it can. The dots between parts are
+    /// hidden from a screen reader, which reads the parts as one line.
+    private var headLine: some View {
+        let parts = headParts
+        return WrapLayout(spacing: 4) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { position, part in
+                HStack(spacing: 4) {
+                    Text(verbatim: part.words)
+                        .font(part.role == .state ? Theme.caption.weight(.medium) : Theme.caption)
+                        .foregroundStyle(part.role == .uncovered ? InsightsText.uncovered : InsightsText.quiet)
+                    if position < parts.count - 1 {
+                        Text("\u{00B7}").font(Theme.caption).foregroundStyle(InsightsText.quiet).accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var header: some View {
@@ -388,10 +454,7 @@ struct SessionCardView: View {
                         .fixedSize()
                 }
             }
-            Text(verbatim: headLine)
-                .font(Theme.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            headLine
         }
         .padding(12)
     }
@@ -401,7 +464,7 @@ struct SessionCardView: View {
             Divider()
             Text(verbatim: words)
                 .font(Theme.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(InsightsText.quiet)
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -419,7 +482,7 @@ struct SessionCardView: View {
             } label: {
                 HStack(spacing: 8) {
                     Text(verbatim: fold.title).font(Theme.label)
-                    Text(verbatim: fold.detail).font(Theme.caption).foregroundStyle(.secondary)
+                    Text(verbatim: fold.detail).font(Theme.caption).foregroundStyle(InsightsText.quiet)
                 }
             }
             .padding(12)
@@ -493,13 +556,13 @@ private struct CalloutView: View {
             HStack(spacing: 6) {
                 Text(callout.tagWords)
                     .font(Theme.label)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(InsightsText.tone(callout.tone))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(tint, lineWidth: 1))
-                Text("Loom's records").font(Theme.caption).foregroundStyle(.secondary)
+                Text("Loom's records").font(Theme.caption).foregroundStyle(InsightsText.quiet)
                 if let since = callout.sinceWords {
-                    Text(verbatim: since).font(Theme.caption).foregroundStyle(.secondary)
+                    Text(verbatim: since).font(Theme.caption).foregroundStyle(InsightsText.quiet)
                 }
             }
             Text(verbatim: callout.text)
@@ -510,7 +573,7 @@ private struct CalloutView: View {
                     ForEach(callout.options) { option in
                         HStack(spacing: 6) {
                             Text(verbatim: option.label).font(Theme.body)
-                            if option.isRecommended { Text("recommended").font(Theme.caption).foregroundStyle(.secondary) }
+                            if option.isRecommended { Text("recommended").font(Theme.caption).foregroundStyle(InsightsText.quiet) }
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 3)
@@ -550,7 +613,7 @@ private struct GroupView: View {
             Divider()
             Text(verbatim: group.title)
                 .font(Theme.label)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(InsightsText.quiet)
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
                 .accessibilityAddTraits(.isHeader)
@@ -561,7 +624,7 @@ private struct GroupView: View {
             if let words = group.leftWords {
                 Text(verbatim: words)
                     .font(Theme.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(InsightsText.quiet)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
             }
@@ -601,7 +664,7 @@ private struct InsightDisclosureStyle: DisclosureGroupStyle {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(InsightsText.quiet)
                         .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
                         .frame(width: 12)
                         .accessibilityHidden(true)
@@ -688,14 +751,14 @@ struct InsightCardView: View {
 
     private var kindAndTime: some View {
         HStack(spacing: 8) {
-            if let time = card.timeWords { Text(verbatim: time).font(Theme.caption).foregroundStyle(.secondary) }
+            if let time = card.timeWords { Text(verbatim: time).font(Theme.caption).foregroundStyle(InsightsText.quiet) }
             Text(verbatim: card.kindWords).font(.system(size: 12, weight: .semibold))
-            if card.isNew { Text("New").font(Theme.caption).foregroundStyle(.secondary) }
+            if card.isNew { Text("New").font(Theme.caption).foregroundStyle(InsightsText.quiet) }
         }
     }
 
     private var summaryTag: some View {
-        Text("Summary").font(Theme.caption).foregroundStyle(.secondary)
+        Text("Summary").font(Theme.caption).foregroundStyle(InsightsText.quiet)
     }
 
     /// What a closed card shows: its time and kind, its text, its quote, and a mark
@@ -710,7 +773,7 @@ struct InsightCardView: View {
             }
             if let quote = card.quote, let label = card.quoteLabel {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: label).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
+                    Text(verbatim: label).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(InsightsText.quiet)
                     Text(verbatim: "\u{201C}" + quote + "\u{201D}")
                         .font(Theme.body)
                         .fixedSize(horizontal: false, vertical: true)
@@ -720,7 +783,7 @@ struct InsightCardView: View {
                 .surface(fill: Theme.tintStrong, radius: Theme.radiusInner)
             }
             ForEach(card.clippedWords, id: \.self) { words in
-                Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
+                Text(verbatim: words).font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
             if let mark {
                 Label("Marked \(InsightsRule.markWords(mark).lowercased())", systemImage: "checkmark")
@@ -734,12 +797,12 @@ struct InsightCardView: View {
     private var expanded: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let records, !records.isEmpty {
-                Text("Sources").font(Theme.label).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                Text("Sources").font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
                 ForEach(Array(records.enumerated()), id: \.offset) { _, record in
                     recordView(record)
                 }
             } else if card.source.hasSources {
-                Text("No sources are loaded").font(Theme.caption).foregroundStyle(.secondary)
+                Text("No sources are loaded").font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
             if card.canMark {
                 HStack(spacing: 8) {
@@ -756,9 +819,9 @@ struct InsightCardView: View {
     private func recordView(_ record: InsightSourceRecord) -> some View {
         let who = InsightsRule.recordLabel(record, clock: clock)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: who).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
+            Text(verbatim: who).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(InsightsText.quiet)
             Text(verbatim: "\u{201C}" + record.text + "\u{201D}").font(Theme.body).fixedSize(horizontal: false, vertical: true)
-            if record.isClipped { Text("This record was cut short.").font(Theme.caption).foregroundStyle(.secondary) }
+            if record.isClipped { Text("This record was cut short.").font(Theme.caption).foregroundStyle(InsightsText.quiet) }
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -792,7 +855,7 @@ struct OtherSessionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Other sessions").font(Theme.label).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text("Other sessions").font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], alignment: .leading, spacing: 4) {
                 ForEach(others) { other in
                     DisclosureGroup(isExpanded: Binding(
@@ -800,13 +863,13 @@ struct OtherSessionsView: View {
                     )) {
                         Text(verbatim: other.detailWords.joined(separator: " \u{00B7} "))
                             .font(Theme.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(InsightsText.quiet)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 4)
                     } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: other.name).font(.system(size: 13, weight: .semibold))
-                            Text(verbatim: other.reason).font(Theme.caption).foregroundStyle(.secondary)
+                            Text(verbatim: other.reason).font(Theme.caption).foregroundStyle(InsightsText.quiet)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -840,14 +903,14 @@ struct InsightsConfirmView: View {
                 .font(Theme.body)
                 .fixedSize(horizontal: false, vertical: true)
             if marking.targets.isEmpty {
-                Text("No session can be marked yet. The reasons are below.").font(Theme.body).foregroundStyle(.secondary)
+                Text("No session can be marked yet. The reasons are below.").font(Theme.body).foregroundStyle(InsightsText.quiet)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(marking.targets) { target in
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: target.name + " " + target.toWords).font(.system(size: 13, weight: .semibold))
                             if let newer = target.newerWords {
-                                Text(verbatim: newer).font(Theme.caption).foregroundStyle(.secondary)
+                                Text(verbatim: newer).font(Theme.caption).foregroundStyle(InsightsText.quiet)
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -856,7 +919,7 @@ struct InsightsConfirmView: View {
             }
             if !marking.skipped.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Left alone").font(Theme.label).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+                    Text("Left alone").font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
                     ForEach(marking.skipped) { skipped in
                         Text(verbatim: skipped.name + ": " + skipped.reason)
                             .font(Theme.body)

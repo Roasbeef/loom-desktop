@@ -315,7 +315,7 @@ public struct InsightsSessionCard: Sendable, Equatable, Identifiable {
     /// "Covers up to Tue 14:06", or nil when the Insights cover nothing.
     public let coversWords: String?
     /// The newer records, in the words of what `newer` allows.
-    public let newerWords: String?
+    public let newer: InsightsNewerNote?
     /// "5 new" or "Not caught up yet". Nil for a session that is off or not read and
     /// has no cards, which shows only its reason.
     public let pillWords: String?
@@ -326,6 +326,22 @@ public struct InsightsSessionCard: Sendable, Equatable, Identifiable {
     public let groups: [InsightsGroup]
     public let fold: InsightsFold?
     public let incompleteWords: String?
+}
+
+/// What a session's head line says about the records newer than its Insights. The
+/// view colours a count of uncovered records and nothing else.
+public enum InsightsNewerNote: Sendable, Equatable {
+    /// "Covers everything": no record is newer, and it is not coloured.
+    case coversEverything
+    /// "14 newer records not covered" or "at least 14 newer records".
+    case uncovered(String)
+
+    public var words: String {
+        switch self {
+        case .coversEverything: return "Covers everything"
+        case .uncovered(let words): return words
+        }
+    }
 }
 
 /// A session with no card of its own, listed with why.
@@ -370,6 +386,9 @@ public enum InsightsLineID: Sendable, Hashable {
 public struct InsightsOpenLine: Sendable, Equatable, Identifiable {
     public let id: InsightsLineID
     public let tagWords: String?
+    /// What the tag is, so a line is coloured as the record it comes from is. Nil for
+    /// a card, which has no tag.
+    public let tone: InsightsCallout.Tone?
     public let text: String
     public let sessionName: String
     public let target: InsightsLineTarget
@@ -871,13 +890,13 @@ public enum InsightsRule {
         }
         return InsightsSessionCard(
             id: id, name: session.shownName, workspaceWords: session.workspaceWords, stateWords: parts.state, run: session.run,
-            coversWords: parts.covers, newerWords: parts.newer, pillWords: entry.pill, callouts: callouts(session, clock: clock),
+            coversWords: parts.covers, newer: parts.newer, pillWords: entry.pill, callouts: callouts(session, clock: clock),
             notes: entry.notes, groups: shown, fold: fold, incompleteWords: entry.isDamaged ? incompleteWords : nil
         )
     }
 
     /// The state, "Covers up to" and the newer records of a session's head line.
-    static func headParts(_ entry: Entry, clock: InsightsClock) -> (state: String, covers: String?, newer: String?) {
+    static func headParts(_ entry: Entry, clock: InsightsClock) -> (state: String, covers: String?, newer: InsightsNewerNote?) {
         let session = entry.session
         let state: String
         switch session.run {
@@ -887,26 +906,30 @@ public enum InsightsRule {
         case .saved: state = "Saved"
         case .unknown: state = "State not known"
         }
-        return (state, entry.covers.map { "Covers up to \(clock.words($0.at))" }, newerWords(entry))
+        return (state, entry.covers.map { "Covers up to \(clock.words($0.at))" }, newerNote(entry))
+    }
+
+    /// The records newer than the Insights cover, as a number and its noun, in the
+    /// words of what `newer` allows: "14 newer records" for an exact count and "at
+    /// least 14 newer records" for a lower bound. Nil for none or an unreadable count.
+    /// The head line and the confirmation both build on it, so they say the same.
+    private static func newerCount(_ head: InsightHead) -> String? {
+        guard let count = head.newerRecords, count > 0 else { return nil }
+        let noun = count == 1 ? "newer record" : "newer records"
+        return head.newer == .exact ? "\(count) \(noun)" : "at least \(count) \(noun)"
     }
 
     /// "14 newer records not covered" for an exact count and "at least 14 newer
     /// records" for a lower bound. Zero with `exact` is "Covers everything" only for
     /// `current` or `behind` with a `covers_to`, and zero with `at_least` says nothing.
     /// The value that was sent is followed, whatever the session's state.
-    static func newerWords(_ entry: Entry) -> String? {
-        guard let head = entry.head, let count = head.newerRecords else { return nil }
-        switch (head.newer, count) {
-        case (.exact, 0):
-            switch entry.status {
-            case .current, .behind: return entry.covers == nil ? nil : "Covers everything"
-            case .working, .off, .noRoute, .consent, .budget, .limit, .failed, .tooLarge, .notRead: return nil
-            }
-        case (.atLeast, 0): return nil
-        case (.exact, 1): return "1 newer record not covered"
-        case (.exact, _): return "\(count) newer records not covered"
-        case (.atLeast, 1): return "at least 1 newer record"
-        case (.atLeast, _): return "at least \(count) newer records"
+    static func newerNote(_ entry: Entry) -> InsightsNewerNote? {
+        guard let head = entry.head, head.newerRecords != nil else { return nil }
+        if let words = newerCount(head) { return .uncovered(head.newer == .exact ? words + " not covered" : words) }
+        guard head.newer == .exact else { return nil }
+        switch entry.status {
+        case .current, .behind: return entry.covers == nil ? nil : .coversEverything
+        case .working, .off, .noRoute, .consent, .budget, .limit, .failed, .tooLarge, .notRead: return nil
         }
     }
 
@@ -957,7 +980,7 @@ public enum InsightsRule {
         let parts = headParts(entry, clock: clock)
         return InsightsOther(
             id: entry.session.session, name: entry.session.shownName, reason: entry.reason,
-            detailWords: [entry.session.workspaceWords, parts.state, parts.covers, parts.newer].compactMap { $0 }
+            detailWords: [entry.session.workspaceWords, parts.state, parts.covers, parts.newer?.words].compactMap { $0 }
         )
     }
 
@@ -1306,15 +1329,16 @@ public enum InsightsRule {
         for session in cards {
             for callout in session.callouts {
                 records.append(InsightsOpenLine(
-                    id: .record(callout.id), tagWords: callout.tagWords, text: callout.text, sessionName: session.name,
-                    target: .session(session.id)
+                    id: .record(callout.id), tagWords: callout.tagWords, tone: callout.tone, text: callout.text,
+                    sessionName: session.name, target: .session(session.id)
                 ))
             }
             for group in session.groups {
                 for card in group.cards where card.isOpenProblem {
                     let text = card.isWaiting ? card.quote ?? card.kindWords : card.text
                     let line = InsightsOpenLine(
-                        id: .card(card.ref), tagWords: nil, text: cut(text), sessionName: session.name, target: .card(card.ref)
+                        id: .card(card.ref), tagWords: nil, tone: nil, text: cut(text), sessionName: session.name,
+                        target: .card(card.ref)
                     )
                     if card.isWaiting { waiting.append((line, card.at)) } else { problems.append((line, card.at)) }
                 }
@@ -1384,9 +1408,8 @@ public enum InsightsRule {
 
     /// The records that stay new after a mark, which a mark does not move past.
     static func newerStays(_ entry: Entry) -> String? {
-        guard let head = entry.head, let count = head.newerRecords, count > 0 else { return nil }
-        let noun = count == 1 ? "newer record stays" : "newer records stay"
-        return head.newer == .exact ? "\(count) \(noun) new" : "at least \(count) \(noun) new"
+        guard let head = entry.head, let words = newerCount(head) else { return nil }
+        return words + (head.newerRecords == 1 ? " stays new" : " stay new")
     }
 
     /// A sum that stops at the largest number instead of overflowing.
