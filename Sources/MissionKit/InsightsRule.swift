@@ -725,8 +725,12 @@ public enum InsightsRule {
         /// A session has cards when its row has some or left some out. With no row, it
         /// has them when its head's `newest_card_at` is not null, a head count is above
         /// 0, or `may_wait` is "yes". A `not_read` session never has cards, and neither
-        /// does an `off` session with no row. This is the one place that answers it.
+        /// does an `off` session with no row. A session with a repeated head and no row
+        /// has cards whatever its status is, because the head that was dropped may have
+        /// said otherwise. It still draws none of them: its row is missing, and its
+        /// counts are not known. This is the one place that answers it.
         var hasCards: Bool {
+            if row == nil, head?.isRepeated == true { return true }
             if status == .notRead { return false }
             if let row { return !row.cards.isEmpty || row.left.contains { $0.cards > 0 } }
             if status == .off { return false }
