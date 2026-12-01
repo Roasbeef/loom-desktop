@@ -172,7 +172,11 @@ struct InsightsView: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
+
+        // The filter is as wide as its longest name needs, and never wider than 260
+        // points. The frame comes first, so the ideal width it reports is clamped.
         .frame(maxWidth: 260, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityLabel("Show one session")
     }
 
@@ -186,9 +190,14 @@ struct InsightsView: View {
     }
 
     private var markAll: some View {
-        Button("Mark all caught up") { act(.askToConfirm) }
+        // With no session to mark, the button is disabled and says why, on a page that
+        // lists sessions and on an empty one alike.
+        let reason = board.marking.disabledWords
+        return Button("Mark all caught up") { act(.askToConfirm) }
             .buttonStyle(.borderedProminent)
-            .accessibilityLabel("Mark all caught up")
+            .disabled(reason != nil)
+            .help(reason ?? "Shows which sessions would be marked, to confirm.")
+            .accessibilityLabel(reason.map { "Mark all caught up, unavailable. " + $0 } ?? "Mark all caught up")
     }
 
     private var emptyState: some View {
@@ -218,7 +227,7 @@ struct InsightsOpenNowView: View {
                 Text("Each line opens its card below").font(Theme.caption).foregroundStyle(.secondary)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14, alignment: .top)], alignment: .leading, spacing: 12) {
-                lane("From Loom's records", lines: openNow.records, list: nil)
+                lane("Loom's records", lines: openNow.records, list: nil)
                 lane("May be waiting on you", lines: openNow.waiting, list: .waiting)
                 lane("Open blockers and caveats", lines: openNow.problems, list: .problems)
             }
@@ -595,8 +604,12 @@ struct InsightCardView: View {
         .padding(.vertical, 8)
         .focusable()
         .onKeyPress(phases: .down) { press in
-            let hasModifier = !press.modifiers.subtracting(.capsLock).isEmpty
-            guard InsightsRule.key(characters: press.characters, hasModifier: hasModifier) != nil else { return .ignored }
+            // Shift, Control, Option and Command are modifiers. Caps Lock is not, and
+            // neither are the flags the system adds to arrow and function keys.
+            let hasModifier = !press.modifiers.isDisjoint(with: [.shift, .control, .option, .command])
+            guard InsightsRule.key(characters: press.characters, hasModifier: hasModifier, card: card) != nil else {
+                return .ignored
+            }
             act(.key(card.ref, characters: press.characters, hasModifier: hasModifier))
             return .handled
         }
@@ -621,6 +634,7 @@ struct InsightCardView: View {
         HStack(spacing: 8) {
             if let time = card.timeWords { Text(verbatim: time).font(Theme.caption).foregroundStyle(.secondary) }
             Text(verbatim: card.kindWords).font(.system(size: 12, weight: .semibold))
+            if card.isNew { Text("New").font(Theme.caption).foregroundStyle(.secondary) }
         }
     }
 
@@ -684,9 +698,7 @@ struct InsightCardView: View {
     }
 
     private func recordView(_ record: InsightSourceRecord) -> some View {
-        var who = InsightsRule.roleWords(record.by)
-        if let name = record.name, !name.isEmpty { who += ", " + name }
-        if let at = record.at { who += ", " + clock.words(at) }
+        let who = InsightsRule.recordLabel(record, clock: clock)
         return VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: who).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
             Text(verbatim: "\u{201C}" + record.text + "\u{201D}").font(Theme.body).fixedSize(horizontal: false, vertical: true)

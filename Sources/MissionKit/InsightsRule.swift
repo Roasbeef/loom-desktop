@@ -5,7 +5,7 @@ import LoomKit
 // each of the others has none, how a card is grouped and worded, what the page's
 // title counts, what "Open now" lists and who "Mark all caught up" would move. The
 // web draws the same page from the same rules (loom protocol-change/135, and the
-// contract both apps follow, version 2), so the two cannot differ in what they say.
+// contract both apps follow, version 3), so the two cannot differ in what they say.
 //
 // The rule is pure. It reads no clock and no preference, and it draws nothing: the
 // caller hands it the instant and the zone (`InsightsClock`) and a remembered
@@ -61,8 +61,8 @@ public struct InsightsClock: Sendable, Equatable {
     private static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-    /// "Tue 13:40" within a week of now, "3 Nov 13:40" beyond it, and the year as well
-    /// when it is not this year's.
+    /// "Tue 13:40" within the last six days (today included), "3 Nov 13:40" for any
+    /// other time, and the year as well when it is not this year's.
     public func words(_ ms: Int) -> String {
         guard (0...Self.latest).contains(ms) else { return "an unknown time" }
         let local = shifted(ms)
@@ -71,7 +71,7 @@ public struct InsightsClock: Sendable, Equatable {
         let time = Self.pad(minutes / 60) + ":" + Self.pad(minutes % 60)
         guard (0...Self.latest).contains(now) else { return time }
         let today = Self.floorDiv(shifted(now), Self.day)
-        if abs(days - today) <= 6 {
+        if (0...6).contains(today - days) {
             return Self.weekdays[((days % 7) + 7 + 4) % 7] + " " + time
         }
         let date = Self.civil(days: days)
@@ -215,8 +215,16 @@ public struct InsightsCardModel: Sendable, Equatable, Identifiable {
     public let ref: InsightCardRef
     public let kind: InsightKind
     public let kindWords: String
+    /// When the card was written, in Unix milliseconds. Nil for a card that carries none.
+    public let at: Int?
     /// Nil for a count, which has no time, and for a card that carries none.
     public let timeWords: String?
+    /// The card is new since the reader's mark, and says "New".
+    public let isNew: Bool
+    /// A waiting card: its quote is drawn and its model text never is.
+    public let isWaiting: Bool
+    /// An open problem, which is never a gap.
+    public let isOpenProblem: Bool
     /// A line of the brief, which is labelled "Summary".
     public let isSummary: Bool
     /// Empty for a card from a `quote` source, whose model text is never drawn.
@@ -382,8 +390,10 @@ public struct InsightsOpenNow: Sendable, Equatable {
     public let records: [InsightsOpenLine]
     public let waiting: [InsightsOpenLine]
     public let problems: [InsightsOpenLine]
-    /// How many open problems are not shown: the sum of `left[].open`, and the head's
-    /// `open_rows` for a session with no row.
+    /// How many open problems were left out: the sum of `left[].open` of the sessions
+    /// whose cards are drawn, and the head's known `open_rows` for each session whose
+    /// cards are not drawn (one with no row, a `not_read` one, or one in the row of
+    /// others, which counts once and from its head).
     public let notShown: Int
 
     /// The number on the button. It does not depend on what is shown.
@@ -391,7 +401,7 @@ public struct InsightsOpenNow: Sendable, Equatable {
 
     public var notShownWords: String? {
         guard notShown > 0 else { return nil }
-        return notShown == 1 ? "1 more open problem is not shown." : "\(notShown) more open problems are not shown."
+        return notShown == 1 ? "1 open problem was left out" : "\(notShown) open problems were left out"
     }
 }
 
@@ -419,6 +429,17 @@ public struct InsightsSkipped: Sendable, Equatable, Identifiable {
 public struct InsightsMarking: Sendable, Equatable {
     public let targets: [InsightsMarkTarget]
     public let skipped: [InsightsSkipped]
+
+    /// Why "Mark all caught up" is unavailable, or nil when some session can be
+    /// marked. On a page that lists no session it says so, and otherwise it lists
+    /// each reason once, in the order the sessions are listed.
+    public var disabledWords: String? {
+        guard targets.isEmpty else { return nil }
+        guard !skipped.isEmpty else { return "No sessions are listed, so none can be marked caught up." }
+        var reasons: [String] = []
+        for item in skipped where !reasons.contains(item.reason) { reasons.append(item.reason) }
+        return "No session can be marked caught up. " + reasons.joined(separator: ". ") + "."
+    }
 
     /// The event a confirmation sends: each target's `mark_to` and `view` exactly
     /// as they were received.
@@ -526,8 +547,13 @@ public enum InsightsRule {
     /// A head or a row for a session the app does not list is not drawn, since the
     /// app has no name for it. A session listed twice is listed once, the first
     /// listing winning. The order is total: ties end in the session's identity.
+    ///
+    /// `failedReads` names the sessions whose last read of cards failed. It matters
+    /// only for a session with no row: a row that is already there stays after a later
+    /// read fails, so the host keeps passing it in `rows`.
     public static func board(
-        sessions: [InsightsSession], heads: [InsightHead], rows: [InsightRow], clock: InsightsClock
+        sessions: [InsightsSession], heads: [InsightHead], rows: [InsightRow], failedReads: Set<InsightSessionID>,
+        clock: InsightsClock
     ) -> InsightsBoard {
         var seen: Set<InsightSessionID> = []
         let listed = sessions.filter { seen.insert($0.session).inserted }
@@ -536,7 +562,9 @@ public enum InsightsRule {
         var rowOf: [InsightSessionID: InsightRow] = [:]
         for row in rows where rowOf[row.session] == nil { rowOf[row.session] = row }
 
-        let entries = listed.map { Entry(session: $0, head: headOf[$0.session], row: rowOf[$0.session]) }
+        let entries = listed.map {
+            Entry(session: $0, head: headOf[$0.session], row: rowOf[$0.session], readFailed: failedReads.contains($0.session))
+        }
         let carded = entries.filter(\.hasOwnCard).sorted(by: before)
         let others = entries.filter { !$0.hasOwnCard }.sorted { $0.session.session.rawValue < $1.session.session.rawValue }
 
@@ -570,6 +598,10 @@ public enum InsightsRule {
         let head: InsightHead?
         let row: InsightRow?
 
+        /// The page was told the last read of this session's cards failed. It matters
+        /// only when there is no row.
+        let readFailed: Bool
+
         /// The row's mark when there is a row, and the head's when there is not.
         var mark: InsightMark? {
             if let row { return row.mark }
@@ -599,7 +631,7 @@ public enum InsightsRule {
         var newCount: NewCount {
             guard mark != nil else { return .none }
             guard let counted = headNew else { return .unknown }
-            return .known(max(counted, row?.cards.filter { $0.age == .new }.count ?? 0))
+            return .known(max(counted, cards.filter { $0.age == .new }.count))
         }
 
         var knownNew: Int {
@@ -607,13 +639,35 @@ public enum InsightsRule {
             return 0
         }
 
-        var hasCards: Bool { !(row?.cards.isEmpty ?? true) }
+        /// The cards that count. A session whose combined status is `not_read` has
+        /// none, whatever its row holds.
+        var cards: [InsightCard] { status == .notRead ? [] : row?.cards ?? [] }
 
-        /// The head says it has cards: some are new, or the agent may be waiting.
-        var headHasCards: Bool { (headNew ?? 0) > 0 || mayWait == .yes }
+        /// What the row left out, which a `not_read` session does not have either.
+        var left: [InsightLeft] { status == .notRead ? [] : row?.left ?? [] }
+
+        /// A `new` card in the row, whatever the head says.
+        var hasNewCard: Bool { cards.contains { $0.age == .new } }
+
+        /// A waiting card in the row.
+        var hasWaitingCard: Bool {
+            cards.contains { InsightsRule.isWaiting(group: $0.group, kind: $0.kind, source: $0.source) }
+        }
+
+        /// A session has cards when its row has some. With no row, it has them when its
+        /// head's `newest_card_at` is not null, a head count is above 0, or `may_wait`
+        /// is "yes". A `not_read` session never has cards, and neither does an `off`
+        /// session with no row. This is the one place that answers it.
+        var hasCards: Bool {
+            if status == .notRead { return false }
+            if let row { return !row.cards.isEmpty }
+            if status == .off { return false }
+            return head?.newestCardAt != nil || (headNew ?? 0) > 0 || (headOpen ?? 0) > 0 || (headGaps ?? 0) > 0
+                || mayWait == .yes
+        }
 
         /// The agent may be waiting on the reader, by the head or by a waiting card.
-        var waits: Bool { mayWait == .yes || (row?.cards.contains { $0.kind == .waiting } ?? false) }
+        var waits: Bool { mayWait == .yes || hasWaitingCard }
 
         /// Where the Insights cover to, in the head or the row.
         var covers: InsightPlace? { head?.coversTo ?? row?.coversTo }
@@ -622,10 +676,13 @@ public enum InsightsRule {
         var isDamaged: Bool { row?.isComplete == false || head?.isRepeated == true }
 
         /// A session has its own card when it needs the reader, is stopped, may be
-        /// waiting, has new cards, or has cards and no mark. Having cards and
-        /// unchecked needs is not by itself a reason.
+        /// waiting (or has a waiting card), has new cards (or a `new` card in its row),
+        /// or has cards and no mark. A `not_read` session has one only for the first
+        /// two. Having cards and unchecked needs is not by itself a reason.
         var hasOwnCard: Bool {
-            session.needsReader || session.run == .stopped || waits || knownNew > 0 || (hasCards && mark == nil)
+            if session.needsReader || session.run == .stopped { return true }
+            if status == .notRead { return false }
+            return waits || knownNew > 0 || hasNewCard || (hasCards && mark == nil)
         }
 
         /// The order of the cards: the reader's needs, then stopped, may be waiting,
@@ -634,7 +691,7 @@ public enum InsightsRule {
             if session.needsReader { return 0 }
             if session.run == .stopped { return 1 }
             if waits { return 2 }
-            if knownNew > 0 { return 3 }
+            if knownNew > 0 || hasNewCard { return 3 }
             return 4
         }
 
@@ -649,25 +706,26 @@ public enum InsightsRule {
         }
 
         /// What a session's own card says about its Insights: the status reason, "Needs
-        /// not checked" and "Its cards are not loaded", whichever are true.
+        /// not checked", and "The cards could not be read" or "Its cards are not
+        /// loaded" for a session that has cards and no row, whichever are true.
         var notes: [String] {
             var found: [String] = []
             if let words = InsightsRule.statusWords(status) { found.append(words) }
             if session.needs == .notChecked { found.append("Needs not checked") }
-            if row == nil, headHasCards { found.append("Its cards are not loaded") }
+            if row == nil, hasCards { found.append(readFailed ? "The cards could not be read" : "Its cards are not loaded") }
             return found
         }
 
         /// How many open problems the session has: the head's count, or the row's own
         /// open cards and what it left out, whichever is larger.
         var openCount: Int {
-            let inRow = row?.cards.filter { InsightsRule.isOpenProblem(source: $0.source, kind: $0.kind) }.count ?? 0
-            let left = (row?.left ?? []).reduce(0) { InsightsRule.add($0, $1.open) }
-            return max(headOpen ?? 0, InsightsRule.add(inRow, left))
+            let inRow = cards.filter { InsightsRule.isOpenProblem(source: $0.source, kind: $0.kind) }.count
+            let leftOut = left.reduce(0) { InsightsRule.add($0, $1.open) }
+            return max(headOpen ?? 0, InsightsRule.add(inRow, leftOut))
         }
 
         var gapCount: Int {
-            max(headGaps ?? 0, row?.cards.filter { $0.kind == .gap || $0.source == .gap }.count ?? 0)
+            max(headGaps ?? 0, cards.filter { InsightsRule.isGap(source: $0.source, kind: $0.kind) }.count)
         }
 
         /// Why a session has no card of its own, or what is not as it seems. The first
@@ -678,13 +736,14 @@ public enum InsightsRule {
         var reason: String {
             if let words = InsightsRule.statusWords(status) { return words }
             if isDamaged { return InsightsRule.incompleteWords }
+            if row == nil, readFailed { return "The cards could not be read" }
             if session.needs == .notChecked { return "Needs not checked" }
             guard mark != nil else { return "Not caught up yet" }
-            guard case .known(let new) = newCount else { return "New count not known" }
+            guard case .known = newCount else { return "New count not known" }
             let open = openCount
             if open > 0 { return open == 1 ? "No new cards, 1 open problem" : "No new cards, \(open) open problems" }
             if gapCount > 0 { return "No new cards, some records could not be read" }
-            if new > 0 || headOpen == nil || headGaps == nil || mayWait == .unknown { return "Some counts could not be read" }
+            if headOpen == nil || headGaps == nil || mayWait == .unknown { return "Some counts could not be read" }
             return "Nothing new"
         }
     }
@@ -741,10 +800,10 @@ public enum InsightsRule {
         let parts = headParts(entry, clock: clock)
         let id = session.session
 
-        let kept = entry.row?.cards ?? []
+        let kept = entry.cards
         let inGroups = kept.filter { staysInGroup($0) }
         let old = kept.filter { !staysInGroup($0) }
-        let shown = groups(inGroups, left: entry.row?.left ?? [], session: id, view: entry.row?.view, clock: clock)
+        let shown = groups(inGroups, left: entry.left, session: id, view: entry.row?.view, clock: clock)
         var fold: InsightsFold?
         if !old.isEmpty {
             let newest = old.compactMap(\.at).max()
@@ -848,10 +907,26 @@ public enum InsightsRule {
 
     // MARK: Which cards stay in their group
 
+    /// Whether a card is a gap: its source or its kind is `gap`.
+    static func isGap(source: InsightSource, kind: InsightKind) -> Bool {
+        source == .gap || kind == .gap
+    }
+
+    /// Whether a card is a count: its source is `harness` or its kind is `count`.
+    static func isCount(source: InsightSource, kind: InsightKind) -> Bool {
+        source == .harness || kind == .count
+    }
+
+    /// Whether a card is a waiting card: its group or kind is `waiting`, or its source
+    /// is `quote`.
+    static func isWaiting(group: InsightGroup, kind: InsightKind, source: InsightSource) -> Bool {
+        group == .waiting || kind == .waiting || source == .quote
+    }
+
     /// Whether a card is an open problem: from a fact or a quote, or a blocker or a
     /// caveat. A gap is not one. This is the one place that answers it.
     static func isOpenProblem(source: InsightSource, kind: InsightKind) -> Bool {
-        if kind == .gap || source == .gap { return false }
+        if isGap(source: source, kind: kind) { return false }
         return source == .fact || source == .quote || kind == .blocker || kind == .caveat
     }
 
@@ -859,7 +934,8 @@ public enum InsightsRule {
     /// before the reader's mark, an open problem, or a gap. This is the one place
     /// that answers it.
     static func staysInGroup(_ card: InsightCard) -> Bool {
-        card.age != .before || isOpenProblem(source: card.source, kind: card.kind) || card.kind == .gap || card.source == .gap
+        card.age != .before || isOpenProblem(source: card.source, kind: card.kind)
+            || isGap(source: card.source, kind: card.kind)
     }
 
     // MARK: Groups and cards
@@ -965,35 +1041,48 @@ public enum InsightsRule {
             case .principal:
                 let suffix = by?.same.map { " (\($0.number) of \($0.of))" } ?? ""
                 guard let name = by?.name, !name.isEmpty else { return "From another person's messages" + suffix }
-                return "From \(name)'s messages" + suffix
+                return "From \(personName(name))'s messages" + suffix
             }
         case 6: return "Counted by Loom"
         default: return "Other"
         }
     }
 
+    /// "3 cards were left out, 1 of them an open problem.", "1 card was left out, and
+    /// it is an open problem." and the forms without open problems.
     static func leftWords(cards: Int, open: Int) -> String {
-        let count = cards == 1 ? "1 card was left out" : "\(cards) cards were left out"
+        if cards == 1 { return open > 0 ? "1 card was left out, and it is an open problem." : "1 card was left out." }
+        let count = "\(cards) cards were left out"
         guard open > 0 else { return count + "." }
-        return count + (open == 1 ? ", 1 of them open." : ", \(open) of them open.")
+        return count + (open == 1 ? ", 1 of them an open problem." : ", \(open) of them open problems.")
+    }
+
+    /// A name another person goes by. "You" is only for the reader, so a person named
+    /// "You" is told apart. This is the one place that answers it, for group titles,
+    /// quotes and records.
+    static func personName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "you" ? name + " (another person)" : name
     }
 
     static func cardModel(_ card: InsightCard, session: InsightSessionID, view: String?, clock: InsightsClock) -> InsightsCardModel {
+        let waiting = isWaiting(group: card.group, kind: card.kind, source: card.source)
         let showsQuote: Bool
         switch card.source {
         case .fact, .claim, .answer, .quote: showsQuote = true
-        case .brief, .gap, .harness, .unknown: showsQuote = false
+        case .brief, .gap, .harness, .unknown: showsQuote = waiting
         }
         let quote = showsQuote ? card.quote.flatMap { $0.isEmpty ? nil : $0 } : nil
         return InsightsCardModel(
-            ref: InsightCardRef(session: session, id: card.id), kind: card.kind, kindWords: kindWords(card.kind),
-            timeWords: card.kind == .count ? nil : card.at.map { clock.words($0) },
+            ref: InsightCardRef(session: session, id: card.id), kind: card.kind, kindWords: kindWords(card.kind), at: card.at,
+            timeWords: isCount(source: card.source, kind: card.kind) ? nil : card.at.map { clock.words($0) },
+            isNew: card.age == .new, isWaiting: waiting,
+            isOpenProblem: isOpenProblem(source: card.source, kind: card.kind),
             isSummary: card.source == .brief,
 
-            // The text of a card from a `quote` source is never drawn, whatever it holds.
-            text: card.source == .quote ? "" : card.text,
+            // The text of a waiting card is never drawn, whatever it holds.
+            text: waiting ? "" : card.text,
             quote: quote, quoteLabel: quote == nil ? nil : byWords(card.by), clippedWords: clippedWords(card.clipped),
-            isMarkable: card.kind != .gap && card.kind != .count && card.source != .gap && card.source != .harness,
+            isMarkable: !isGap(source: card.source, kind: card.kind) && !isCount(source: card.source, kind: card.kind),
             view: view, storedMark: card.myMark, source: card.source
         )
     }
@@ -1026,14 +1115,16 @@ public enum InsightsRule {
         }
     }
 
-    /// Who wrote a quote. Only the reader is "you". A name or a role never is.
+    /// The words above a quote. Only `from: "reader"` is "You wrote". A name or a role
+    /// never is, so a person named "You" says "You (another person) wrote". A quote
+    /// with no `by` has no author to name and says "Another source".
     static func byWords(_ by: InsightBy?) -> String {
-        guard let by else { return "Quoted text" }
-        if by.from == .reader { return "From your message" }
+        guard let by else { return "Another source" }
+        if by.from == .reader { return "You wrote" }
         switch by.role {
         case .person:
-            if let name = by.name, !name.isEmpty { return "From \(name)'s message" }
-            return "From another person"
+            if let name = by.name, !name.isEmpty { return name + " (another person) wrote" }
+            return "Another person wrote"
         case .agent: return "The agent wrote"
         case .subagent: return "A subagent wrote"
         case .tool: return "A tool wrote"
@@ -1041,6 +1132,16 @@ public enum InsightsRule {
         case .harness: return "Loom's records"
         case .unknown: return "Another source"
         }
+    }
+
+    /// The label of a record under a card: its role, then its name if it has one, then
+    /// its time. A person's name goes through `personName`, so no record calls
+    /// another person "You".
+    public static func recordLabel(_ record: InsightSourceRecord, clock: InsightsClock) -> String {
+        var who = roleWords(record.by)
+        if let name = record.name, !name.isEmpty { who += ", " + (record.by == .person ? personName(name) : name) }
+        if let at = record.at { who += ", " + clock.words(at) }
+        return who
     }
 
     /// Who wrote a record under a card, drawn as the role.
@@ -1067,12 +1168,14 @@ public enum InsightsRule {
     // MARK: The title
 
     /// "<n> new since <time>" only when every session with a mark has one mark time
-    /// and no session with a `covers_to` lacks a mark. Otherwise "<n> new since you
+    /// and every session that has cards has a mark. Otherwise "<n> new since you
     /// last caught up", and "Not caught up yet" when no session has a mark. `n` adds
-    /// each session's new count that is known, and a filter never changes it.
+    /// each session's new count that is known, and a filter never changes it. The
+    /// lines under it say how many sessions with cards were not counted for want of a
+    /// mark, and how many have a mark and no known count.
     static func titleWords(entries: [Entry], clock: InsightsClock) -> (title: String, uncounted: String?, unknown: String?) {
         let marks = entries.compactMap(\.mark)
-        let uncounted = entries.filter { $0.covers != nil && $0.mark == nil }.count
+        let uncounted = entries.filter { $0.hasCards && $0.mark == nil }.count
         let unknown = entries.filter { $0.newCount == .unknown }.count
         var total = 0
         for entry in entries { total = add(total, entry.knownNew) }
@@ -1085,9 +1188,9 @@ public enum InsightsRule {
         }
         var unknownNote: String?
         if unknown == 1 {
-            unknownNote = "1 session's count of new cards is not known."
+            unknownNote = "1 session's new count is not known."
         } else if unknown > 1 {
-            unknownNote = "\(unknown) sessions' counts of new cards are not known."
+            unknownNote = "\(unknown) sessions' new counts are not known."
         }
         guard let first = marks.first else { return ("Not caught up yet", note, unknownNote) }
         if uncounted == 0, marks.allSatisfy({ $0.at == first.at }) {
@@ -1098,14 +1201,41 @@ public enum InsightsRule {
 
     // MARK: Open now
 
-    /// The three lists of "Open now", in the order of the cards. Loom's records are
-    /// each session's callouts. "May be waiting on you" lists the cards from a quote
-    /// source, and the third list the open blockers and caveats, from facts and from
-    /// lines of the brief. A gap is not a line.
+    /// The longest a model-written line of "Open now" is, counted in `Character`s as a
+    /// reader sees them. A longer line is cut, and its last character is "…".
+    static let lineLimit = 120
+
+    /// A line cut to `lineLimit`, ending in "…" when it was cut.
+    static func cut(_ text: String) -> String {
+        guard text.count > lineLimit else { return text }
+        return String(text.prefix(lineLimit - 1)) + "\u{2026}"
+    }
+
+    /// A line of a model-written list with the time of its card, for ordering.
+    private typealias Timed = (line: InsightsOpenLine, at: Int?)
+
+    /// Newest first by `at`, a card with none last, and ties in the order drawn. A
+    /// `seq` is never used, since it can be compared only within one session.
+    private static func newestFirst(_ items: [Timed]) -> [InsightsOpenLine] {
+        items.enumerated().sorted { first, second in
+            switch (first.element.at, second.element.at) {
+            case (let left?, let right?) where left != right: return left > right
+            case (.some, .none): return true
+            case (.none, .some): return false
+            default: return first.offset < second.offset
+            }
+        }.map(\.element.line)
+    }
+
+    /// The three lists of "Open now". Loom's records are each session's callouts, in
+    /// page order and never cut. "May be waiting on you" lists the waiting cards, and
+    /// the third list the other open blockers and caveats, from facts and from lines
+    /// of the brief. Both model-written lists are newest first and cut. A gap is not a
+    /// line.
     static func openNow(cards: [InsightsSessionCard], entries: [Entry]) -> InsightsOpenNow {
         var records: [InsightsOpenLine] = []
-        var waiting: [InsightsOpenLine] = []
-        var problems: [InsightsOpenLine] = []
+        var waiting: [Timed] = []
+        var problems: [Timed] = []
         for session in cards {
             for callout in session.callouts {
                 records.append(InsightsOpenLine(
@@ -1114,32 +1244,30 @@ public enum InsightsRule {
                 ))
             }
             for group in session.groups {
-                for card in group.cards where isOpenProblem(source: card.source, kind: card.kind) {
-                    if card.source == .quote {
-                        waiting.append(InsightsOpenLine(
-                            id: .card(card.ref), tagWords: nil, text: card.quote ?? card.kindWords, sessionName: session.name,
-                            target: .card(card.ref)
-                        ))
-                    } else {
-                        problems.append(InsightsOpenLine(
-                            id: .card(card.ref), tagWords: nil, text: card.text, sessionName: session.name, target: .card(card.ref)
-                        ))
-                    }
+                for card in group.cards where card.isWaiting || card.isOpenProblem {
+                    let text = card.isWaiting ? card.quote ?? card.kindWords : card.text
+                    let line = InsightsOpenLine(
+                        id: .card(card.ref), tagWords: nil, text: cut(text), sessionName: session.name, target: .card(card.ref)
+                    )
+                    if card.isWaiting { waiting.append((line, card.at)) } else { problems.append((line, card.at)) }
                 }
             }
         }
 
-        // What is not shown: the cards a row left out, and for a session with no row the
-        // head's own count.
+        // What was left out: the cards a row left out, for a session whose cards are
+        // drawn, and the head's known `open_rows` for every other session. A session
+        // in the row of others counts once, and from its head.
         var notShown = 0
         for entry in entries {
-            if let row = entry.row {
-                for left in row.left { notShown = add(notShown, left.open) }
+            if entry.hasOwnCard, entry.row != nil, entry.status != .notRead {
+                for left in entry.left { notShown = add(notShown, left.open) }
             } else {
                 notShown = add(notShown, entry.headOpen ?? 0)
             }
         }
-        return InsightsOpenNow(records: records, waiting: waiting, problems: problems, notShown: notShown)
+        return InsightsOpenNow(
+            records: records, waiting: newestFirst(waiting), problems: newestFirst(problems), notShown: notShown
+        )
     }
 
     // MARK: Mark all caught up
@@ -1155,7 +1283,7 @@ public enum InsightsRule {
         var skipped: [InsightsSkipped] = []
         for entry in carded {
             let id = entry.session.session
-            if let row = entry.row, !entry.isDamaged, let view = row.view, let markTo = row.markTo {
+            if let row = entry.row, entry.status != .notRead, !entry.isDamaged, let view = row.view, let markTo = row.markTo {
                 targets.append(InsightsMarkTarget(
                     session: id, name: entry.session.shownName, markTo: markTo, view: view,
                     toWords: "to " + clock.words(markTo.at), newerWords: newerStays(entry)
@@ -1171,11 +1299,13 @@ public enum InsightsRule {
     }
 
     /// Why a session with its own card is not marked: its row or head is damaged, then
-    /// its status reason when it has no cards, then no row, then no `mark_to`.
+    /// its status reason when it has no row (or is `not_read`) and no cards, then
+    /// that the cards could not be read, then that they are not loaded (both for no
+    /// row), then no `mark_to`.
     static func skipReason(_ entry: Entry) -> String {
         if entry.isDamaged { return incompleteWords }
-        if !entry.hasCards, let words = statusWords(entry.status) { return words }
-        if entry.row == nil { return "Its cards are not loaded" }
+        if entry.row == nil || entry.status == .notRead, !entry.hasCards, let words = statusWords(entry.status) { return words }
+        if entry.row == nil { return entry.readFailed ? "The cards could not be read" : "Its cards are not loaded" }
         return "It can't be marked yet"
     }
 
@@ -1201,15 +1331,18 @@ public enum InsightsRule {
     }
 
     /// What a key does, in one place: U, N and W mark, and Return and Space open and
-    /// close. Nothing happens with a modifier held. The view sends only the first
-    /// press of a key, so a held key does not repeat.
-    public static func key(characters: String, hasModifier: Bool) -> Key? {
+    /// close. Nothing happens with a modifier held, which is Shift, Control, Alt or
+    /// Meta and never Caps Lock (the view decides that and passes the answer). The
+    /// three mark keys do nothing on a card that cannot be marked: a gap, a count, or
+    /// a card with no `view`. The view sends only the first press of a key, so a held
+    /// key does not repeat.
+    public static func key(characters: String, hasModifier: Bool, card: InsightsCardModel) -> Key? {
         guard !hasModifier else { return nil }
         switch characters {
         case "\r", " ": return .toggle
-        case "u", "U": return .mark(.useful)
-        case "n", "N": return .mark(.noise)
-        case "w", "W": return .mark(.wrong)
+        case "u", "U": return card.canMark ? .mark(.useful) : nil
+        case "n", "N": return card.canMark ? .mark(.noise) : nil
+        case "w", "W": return card.canMark ? .mark(.wrong) : nil
         default: return nil
         }
     }
@@ -1352,7 +1485,8 @@ public enum InsightsPage {
         case .mark(let ref, let kind):
             event = apply(kind, to: ref, in: &next, board: board)
         case .key(let ref, let characters, let hasModifier):
-            switch InsightsRule.key(characters: characters, hasModifier: hasModifier) {
+            guard let card = board.card(ref) else { break }
+            switch InsightsRule.key(characters: characters, hasModifier: hasModifier, card: card) {
             case .mark(let kind)?: event = apply(kind, to: ref, in: &next, board: board)
             case .toggle?: toggle(ref, in: &next, board: board)
             case nil: break
@@ -1367,6 +1501,8 @@ public enum InsightsPage {
         case .toggleOther(let session):
             if !next.openOthers.insert(session).inserted { next.openOthers.remove(session) }
         case .askToConfirm:
+            // With no session to mark the button is disabled, and the action does nothing.
+            guard !board.marking.targets.isEmpty else { break }
             next.confirmation = board.marking
         case .cancelConfirm:
             next.confirmation = nil

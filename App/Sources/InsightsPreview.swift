@@ -110,6 +110,9 @@ enum InsightsPreview {
             sessions: sample.map(sessions) ?? [],
             heads: sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? [],
             rows: sample?["cards"].map { InsightsFeedReader.cards($0).rows } ?? [],
+
+            // The preview reads no daemon, so no read of cards has failed.
+            failedReads: [],
             clock: clock
         )
 
