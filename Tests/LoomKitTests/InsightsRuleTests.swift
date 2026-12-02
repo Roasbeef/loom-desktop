@@ -268,7 +268,8 @@ final class InsightsRuleTests: XCTestCase {
         }
     }
 
-    /// The words on each of the nineteen kinds, and on a kind no version names. Contract
+    /// The words on each of the nineteen kinds, on `settled`, the twentieth, and on a
+    /// kind no version names. Contract
     /// lines 103-108.
     func testKindTableWords() {
         let table: [(InsightKind, String)] = [
@@ -276,12 +277,12 @@ final class InsightsRuleTests: XCTestCase {
             (.milestone, "Milestone"), (.blocker, "Blocker"), (.caveat, "Caveat"), (.event, "Event"),
             (.progress, "Progress"), (.asked, "Asked"), (.chose, "Chose"), (.approved, "Approved"),
             (.limited, "Limited"), (.ruledOut, "Ruled out"), (.corrected, "Corrected"), (.answered, "Answered"),
-            (.gap, "Could not be read"), (.count, "Counted"), (.waiting, "May be waiting"),
+            (.gap, "Could not be read"), (.count, "Counted"), (.waiting, "May be waiting"), (.settled, "Settled"),
         ]
         for (kind, words) in table {
             XCTAssertEqual(InsightsRule.kindWords(kind), words, "\(kind)")
         }
-        XCTAssertEqual(InsightsRule.kindWords(InsightKind(word: "settled")), "Note")
+        XCTAssertEqual(InsightsRule.kindWords(InsightKind(word: "settled")), "Settled")
         XCTAssertEqual(InsightsRule.kindWords(InsightKind(word: "a-later-kind")), "Note")
     }
 
@@ -407,6 +408,33 @@ final class InsightsRuleTests: XCTestCase {
         let index = try XCTUnwrap(board.sessionCard(InsightsSample.id("s-index")))
         let home = index.groups.first { $0.cards.contains { $0.ref == blocker } }
         XCTAssertEqual(home?.title, "Results and caveats")
+    }
+
+    /// A settled line (135's addendum, rule 4) is a card of kind `settled`, group
+    /// `results` and source `brief`. It reads as "Settled", is never an open problem,
+    /// and from before the mark it goes to the fold. The control is an old caveat from
+    /// the same brief, which is an open problem and stays.
+    func testSettledIsNotAnOpenProblemAndFolds() throws {
+        XCTAssertFalse(InsightsRule.isOpenProblem(group: .results, kind: .settled, source: .brief))
+        XCTAssertTrue(InsightsRule.isOpenProblem(group: .results, kind: .caveat, source: .brief))
+
+        func card(_ kind: String) throws -> InsightCard {
+            try XCTUnwrap(InsightCard(InsightsSample.json(
+                #"{"id":"l1","group":"results","kind":"\#(kind)","age":"before","source":"brief","text":"t"}"#
+            )))
+        }
+        let settled = try card("settled")
+        XCTAssertEqual(settled.kind, .settled)
+        XCTAssertEqual(settled.group, .results)
+        XCTAssertFalse(InsightsRule.staysInGroup(settled))
+        XCTAssertTrue(InsightsRule.staysInGroup(try card("caveat")))
+
+        let groups = InsightsRule.groups(
+            [settled], left: [], session: InsightsSample.id("s-1"), view: nil, clock: InsightsSample.clock
+        )
+        let drawn = try XCTUnwrap(groups.first?.cards.first)
+        XCTAssertEqual(drawn.kindWords, "Settled")
+        XCTAssertFalse(drawn.isOpenProblem)
     }
 
     // MARK: Groups and words
