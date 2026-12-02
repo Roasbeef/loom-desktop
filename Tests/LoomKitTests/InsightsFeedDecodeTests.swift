@@ -27,7 +27,8 @@ final class InsightsFeedDecodeTests: XCTestCase {
         XCTAssertEqual(InsightStatus(word: nil), .notRead)
     }
 
-    /// The nineteen kinds of 135, and the unknown word, which reads as `note`.
+    /// The nineteen kinds of 135, the twentieth that its addendum adds (`settled`),
+    /// and the unknown word, which reads as `note`.
     /// Contract lines 50-52 and 103-108.
     func testKindWordsReadAsTheirCases() {
         let table: [(String, InsightKind)] = [
@@ -42,8 +43,8 @@ final class InsightsFeedDecodeTests: XCTestCase {
             XCTAssertEqual(InsightKind(word: word), kind, word)
         }
 
-        // "settled" is a word that no version of the contract has, so it is a note too.
-        XCTAssertEqual(InsightKind(word: "settled"), .note)
+        // "settled" is the twentieth kind (135's addendum, rule 4), and no longer a note.
+        XCTAssertEqual(InsightKind(word: "settled"), .settled)
         XCTAssertEqual(InsightKind(word: "a-later-kind"), .note)
     }
 
@@ -164,6 +165,40 @@ final class InsightsFeedDecodeTests: XCTestCase {
         let damaged = try readBesideNeighbour(row(cards: [good, card("badby", by: #""x""#)]))
         XCTAssertEqual(damaged.cards.map(\.id), ["good"])
         XCTAssertFalse(damaged.isComplete)
+    }
+
+    /// A `by` that is an object with no text `from`, or no text `role`, is damage to its
+    /// card (135's addendum, rule 1). The control is a `by` with both.
+    func testAByWithNoTextFromOrRoleCostsOnlyItsCard() throws {
+        let bys = [
+            #"{"role":"person","principal":null,"name":null,"same":null}"#,
+            #"{"from":"reader","principal":null,"name":null,"same":null}"#,
+            #"{"from":1,"role":"person"}"#,
+            #"{"from":"reader","role":null}"#,
+            "{}",
+        ]
+        for by in bys {
+            let damaged = try readBesideNeighbour(row(cards: [good, card("badby", by: by)]))
+            XCTAssertEqual(damaged.cards.map(\.id), ["good"], by)
+            XCTAssertFalse(damaged.isComplete, by)
+        }
+
+        let whole = try readBesideNeighbour(row(cards: [good, card("okby", by: #"{"from":"other","role":"agent"}"#)]))
+        XCTAssertEqual(whole.cards.map(\.id), ["good", "okby"])
+        XCTAssertTrue(whole.isComplete)
+    }
+
+    /// An empty `principal` is no principal, and so is one that is null or missing. A
+    /// principal with text is kept (135's addendum, rule 1).
+    func testAnEmptyPrincipalIsNoPrincipal() throws {
+        let read = try readBesideNeighbour(row(cards: [
+            good,
+            card("empty", by: #"{"from":"other","role":"person","principal":""}"#),
+            card("full", by: #"{"from":"other","role":"person","principal":"p-7"}"#),
+        ]))
+        XCTAssertEqual(read.cards.map(\.id), ["good", "empty", "full"])
+        XCTAssertNil(read.cards[1].by?.principal)
+        XCTAssertEqual(read.cards[2].by?.principal, "p-7")
     }
 
     /// Two cards with one id: the first is kept, and the row says it lost one.
