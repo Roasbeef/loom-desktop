@@ -1008,10 +1008,10 @@ public enum InsightsRule {
 
     /// Whether a card is an open problem: from a fact or a quote, a blocker or a
     /// caveat, or any waiting card. A gap is not one, even when it is also a waiting
-    /// card. This is the one place that answers it, for the fold, the open count and
-    /// "Open now".
+    /// card, and a settled line never is (135's addendum, rule 4). This is the one
+    /// place that answers it, for the fold, the open count and "Open now".
     static func isOpenProblem(group: InsightGroup, kind: InsightKind, source: InsightSource) -> Bool {
-        if isGap(source: source, kind: kind) { return false }
+        if isGap(source: source, kind: kind) || kind == .settled { return false }
         return source == .fact || kind == .blocker || kind == .caveat
             || isWaiting(group: group, kind: kind, source: source)
     }
@@ -1182,8 +1182,8 @@ public enum InsightsRule {
     }
 
     /// The words on a card's kind, which are `card.kind_words` in Loom's
-    /// `session_view/insight/card.gleam` (135's nineteen kinds). Unknown kinds are
-    /// "Note".
+    /// `session_view/insight/card.gleam` (135's nineteen kinds and the
+    /// addendum's `settled`). Unknown kinds are "Note".
     static func kindWords(_ kind: InsightKind) -> String {
         switch kind {
         case .status: return "Status"
@@ -1205,6 +1205,7 @@ public enum InsightsRule {
         case .gap: return "Could not be read"
         case .count: return "Counted"
         case .waiting: return "May be waiting"
+        case .settled: return "Settled"
         case .note: return "Note"
         }
     }

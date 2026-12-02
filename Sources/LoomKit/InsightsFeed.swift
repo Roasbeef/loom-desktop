@@ -98,12 +98,12 @@ public enum InsightGroup: Sendable, Equatable {
     }
 }
 
-/// What a card is: all nineteen of 135's kinds, in 135's order. An unknown word
-/// reads as `note`.
+/// What a card is: 135's nineteen kinds and the twentieth, `settled`, that its
+/// 2026-12-01 addendum adds, in 135's order. An unknown word reads as `note`.
 public enum InsightKind: Sendable, Equatable {
     case status, decision, result, change, milestone, blocker, caveat, event, progress
     case asked, chose, approved, limited, ruledOut, corrected, answered
-    case gap, count, waiting
+    case gap, count, waiting, settled
     case note
 
     init(word: String?) {
@@ -127,6 +127,7 @@ public enum InsightKind: Sendable, Equatable {
         case "gap": self = .gap
         case "count": self = .count
         case "waiting": self = .waiting
+        case "settled": self = .settled
         default: self = .note
         }
     }
@@ -546,21 +547,24 @@ public enum InsightsFeedReader {
         }
     }
 
-    /// DRAFT 1 of the three shapes 135 does not fix yet: who wrote a quote. A card's
-    /// `by` is null or `{from, role, principal, name, same}`. An unknown `from` is
-    /// `other` and an unknown role is `unknown`. A value that is present, not null
-    /// and not an object is damage.
+    /// Who wrote a quote, under rule 1 of 135's addendum of 2026-12-01. A card's `by`
+    /// is null or `{from, role, principal, name, same}`. An unknown `from` is `other`
+    /// and an unknown role is `unknown`. A value that is present, not null and not an
+    /// object with a text `from` and a text `role` is damage. An empty `principal` is
+    /// no principal.
     static func readBy(_ value: JSONValue?) -> (by: InsightBy?, isDamaged: Bool) {
         guard let value, value != .null else { return (nil, false) }
-        guard value.members != nil else { return (nil, true) }
+        guard value.members != nil, let from = value["from"]?.string, let role = value["role"]?.string else {
+            return (nil, true)
+        }
         var same: InsightBy.Same?
         if let number = value["same"]?["number"]?.natural, let of = value["same"]?["of"]?.natural {
             same = InsightBy.Same(number: number, of: of)
         }
         let by = InsightBy(
-            from: value["from"]?.string == "reader" ? .reader : .other,
-            role: InsightRole(word: value["role"]?.string),
-            principal: value["principal"]?.string,
+            from: from == "reader" ? .reader : .other,
+            role: InsightRole(word: role),
+            principal: value["principal"]?.string.flatMap { $0.isEmpty ? nil : $0 },
             name: value["name"]?.string,
             same: same
         )
