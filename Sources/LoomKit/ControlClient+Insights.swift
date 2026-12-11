@@ -1,0 +1,330 @@
+import Foundation
+
+// The control commands behind the Insights feed (loom docs/client-protocol.md section
+// 3.34a and protocol-change/135): `sessions.insight_heads`, `sessions.insight_cards`,
+// `insights.mark` and `insights.caught_up`. `insights.source` is not sent, because the
+// daemon does not serve it yet and would answer it as an unknown command.
+//
+// Every command takes the epoch the last `hello` named. The daemon serves them only
+// behind its development flag, and with the flag off it answers each one `unavailable`
+// with "insights are not enabled on this daemon", after it has checked the request and
+// the epoch and before it has read anything. A client therefore treats that answer as
+// "Insights are off", which is a state of the daemon and not a failure. Every other
+// refusal is a typed `InsightsRefusal`, and any other error is `InsightsError.failed`.
+// Nothing here traps on a reply the client does not expect.
+//
+// The two reads share one allowance for the credential: 12 reads in 4,000 ms, taken
+// before the registry is asked anything. `insights.mark` and `insights.caught_up` are
+// not counted. The caller paces the reads, which `InsightsLoad` does for a whole page.
+//
+// ## Flow
+//
+// `InsightsWire` builds each body and holds the bounds of each list. A `ControlClient`
+// method checks its list against those bounds before sending, because the daemon
+// refuses a request whole and an over-long list would cost a read that finds nothing,
+// sends one command, and hands the reply to `InsightsFeedReader` or to the decoders of
+// `InsightsCaughtUpRead`.
+
+// MARK: Refusals
+
+/// Why the daemon refused an Insights command, in the words a page needs.
+public enum InsightsRefusal: Sendable, Equatable {
+    /// Insights are not served: the daemon's flag is off, or the daemon predates the
+    /// commands. The page says Insights are off and shows no error.
+    case off
+    /// The credential's allowance of reads is spent for now.
+    case busy
+    /// The catalogue could not read or store what was asked, with the daemon's words.
+    case unavailable(String)
+    /// The daemon restarted since `hello`.
+    case staleEpoch
+    /// The cards the reader marked from have since been replaced by a newer copy.
+    case staleView
+    /// The session or the card is not one this credential holds.
+    case notFound
+    case forbidden
+    /// The request did not decode. It is a defect of this client, with the daemon's words.
+    case badRequest(String)
+    /// A code this client has no case for.
+    case other(code: String, message: String)
+
+    /// Classifies one `server` refusal. The two `unavailable` answers that mean
+    /// different things share a code, so the daemon's fixed words tell them apart:
+    /// "insights are not enabled on this daemon" and "Insights were read a moment ago;
+    /// try again shortly." (client protocol 3.34a). Words this client does not know
+    /// stay an `unavailable` with those words, which a page treats as a failed read.
+    init(code: String, message: String) {
+        switch code {
+        case "unsupported":
+            self = .off
+        case "bad_request":
+            self = message.contains("unsupported control command") ? .off : .badRequest(message)
+        case "unavailable":
+            if message.contains("not enabled") {
+                self = .off
+            } else if message.hasPrefix("Insights were read") {
+                self = .busy
+            } else {
+                self = .unavailable(message)
+            }
+        case "stale_epoch": self = .staleEpoch
+        case "stale_view": self = .staleView
+        case "not_found": self = .notFound
+        case "forbidden": self = .forbidden
+        default: self = .other(code: code, message: message)
+        }
+    }
+
+    /// One sentence for a person, never a code.
+    public var words: String {
+        switch self {
+        case .off: return "Insights are off on this daemon."
+        case .busy: return "Insights were read a moment ago. They will be read again shortly."
+        case .unavailable(let message): return message.isEmpty ? "The daemon could not read Insights." : message
+        case .staleEpoch: return "The daemon restarted. Insights will be read again."
+        case .staleView: return "These cards changed. They will be read again."
+        case .notFound: return "The daemon has no such session or card."
+        case .forbidden: return "This account cannot do that."
+        case .badRequest(let message): return "The daemon could not read the request: \(message)"
+        case .other(let code, let message): return "\(code): \(message)"
+        }
+    }
+}
+
+/// What went wrong with an Insights command: the daemon refused it, or it never got
+/// a usable answer.
+public enum InsightsError: Error, Sendable, Equatable, LocalizedError {
+    case refused(InsightsRefusal)
+    /// A transport failure, a lost reply or a reply that broke the protocol. A lost
+    /// reply to a mark or a press is an unknown outcome and is never resent.
+    case failed(LoomError)
+
+    /// Sorts any error a command can throw. A caller that holds an `any Error` uses
+    /// it to say what went wrong in the same words as one thrown by this client.
+    public init(_ error: any Error) {
+        if let error = error as? InsightsError {
+            self = error
+        } else if case LoomError.server(let code, let message, _) = error {
+            self = .refused(InsightsRefusal(code: code, message: message))
+        } else if let error = error as? LoomError {
+            self = .failed(error)
+        } else {
+            self = .failed(.closed(error.localizedDescription))
+        }
+    }
+
+    public var errorDescription: String? {
+        switch self {
+        case .refused(let refusal): return refusal.words
+        case .failed(let error): return error.errorDescription
+        }
+    }
+
+    /// The refusal, when the daemon made one.
+    public var refusal: InsightsRefusal? {
+        if case .refused(let refusal) = self { return refusal }
+        return nil
+    }
+}
+
+// MARK: Request bodies
+
+/// The request bodies and the bound of each list, apart from the socket, so a test
+/// states them.
+public enum InsightsWire {
+    /// `sessions.insight_heads` takes 1 to 24 distinct sessions.
+    public static let headsBatch = 24
+    /// `sessions.insight_cards` takes 1 to 8 distinct sessions.
+    public static let cardsBatch = 8
+    /// `insights.caught_up` takes 1 to 24 entries for distinct sessions.
+    public static let caughtUpBatch = 24
+
+    public static func headsBody(sessions: [String], epoch: String) -> JSONValue {
+        ["sessions": .array(sessions.map { .string($0) }), "epoch": .string(epoch)]
+    }
+
+    public static func cardsBody(sessions: [String], epoch: String) -> JSONValue {
+        ["sessions": .array(sessions.map { .string($0) }), "epoch": .string(epoch)]
+    }
+
+    /// `mark` is `useful`, `noise` or `wrong`, and `clear` when `kind` is nil.
+    public static func markBody(session: String, card: String, kind: InsightMarkKind?, view: String, epoch: String) -> JSONValue {
+        [
+            "session": .string(session),
+            "card": .string(card),
+            "mark": .string(kind.map(word) ?? "clear"),
+            "view": .string(view),
+            "epoch": .string(epoch),
+        ]
+    }
+
+    /// Each `mark_to` is sent exactly as the read gave it, with the `view` of the same row.
+    public static func caughtUpBody(_ entries: [InsightCaughtUpEntry], epoch: String) -> JSONValue {
+        let marks: [JSONValue] = entries.map { entry in
+            [
+                "session": .string(entry.session.rawValue),
+                "mark_to": [
+                    "seq": .int(Int64(entry.markTo.seq)),
+                    "brief": .int(Int64(entry.markTo.brief)),
+                    "at": .int(Int64(entry.markTo.at)),
+                ],
+                "view": .string(entry.view),
+            ]
+        }
+        return ["marks": .array(marks), "epoch": .string(epoch)]
+    }
+
+    /// The ids in the order given, each once, split into requests of at most `size`.
+    /// The daemon refuses a repeated id and an over-long list whole, so a caller
+    /// plans with this and never sends a list it built by hand.
+    public static func batches(_ ids: [String], size: Int) -> [[String]] {
+        var seen: Set<String> = []
+        let distinct = ids.filter { seen.insert($0).inserted }
+        return stride(from: 0, to: distinct.count, by: size).map { Array(distinct[$0..<min($0 + size, distinct.count)]) }
+    }
+
+    static func word(_ kind: InsightMarkKind) -> String {
+        switch kind {
+        case .useful: return "useful"
+        case .noise: return "noise"
+        case .wrong: return "wrong"
+        }
+    }
+
+    /// Refuses a list the daemon would refuse, before any read is spent on it.
+    static func check(_ ids: [String], most: Int, name: String) throws {
+        guard !ids.isEmpty, ids.count <= most, Set(ids).count == ids.count else {
+            throw InsightsError.refused(.badRequest("\(name) takes 1 to \(most) distinct sessions"))
+        }
+    }
+}
+
+// MARK: Caught up
+
+/// One session's press of "Mark all caught up": the `mark_to` its row gave and the row's `view`.
+public struct InsightCaughtUpEntry: Sendable, Equatable {
+    public let session: InsightSessionID
+    public let markTo: InsightMark
+    public let view: String
+
+    public init(session: InsightSessionID, markTo: InsightMark, view: String) {
+        self.session = session
+        self.markTo = markTo
+        self.view = view
+    }
+}
+
+/// What `insights.caught_up` answered. A session the credential does not hold is in
+/// neither list, and one failure never fails the rest.
+public struct InsightsCaughtUpRead: Sendable, Equatable {
+    public struct Stored: Sendable, Equatable {
+        public let session: InsightSessionID
+        /// The mark the daemon stored, which may be lower than the one sent.
+        public let mark: InsightMark
+        /// The daemon lowered the mark it was sent (`limited: "yes"`).
+        public let isLimited: Bool
+    }
+
+    public struct Skipped: Sendable, Equatable {
+        public let session: InsightSessionID
+        /// `stale_view`, `no_brief`, `no_change`, `unknown` or `bad_value`, or a later word.
+        public let reason: String
+    }
+
+    public let stored: [Stored]
+    public let skipped: [Skipped]
+    /// Entries that could not be read, which are neither stored nor skipped.
+    public let unreadable: Int
+
+    /// Reads `{"caught_up":{"stored":[...],"skipped":[...]}}`, or nil when the reply
+    /// holds no `caught_up` object. An entry that cannot be read costs only itself.
+    init?(_ body: JSONValue) {
+        guard let inner = body["caught_up"], inner.members != nil else { return nil }
+        let storedList = inner["stored"]?.array ?? []
+        let skippedList = inner["skipped"]?.array ?? []
+        let stored = storedList.compactMap { item -> Stored? in
+            // The stored mark has the members of a mark (`seq`, `brief` and `at`), beside the session.
+            guard let session = item["session"]?.string, let mark = InsightMark(item) else { return nil }
+            return Stored(session: InsightSessionID(session), mark: mark, isLimited: item["limited"]?.string == "yes")
+        }
+        let skipped = skippedList.compactMap { item -> Skipped? in
+            guard let session = item["session"]?.string, let reason = item["reason"]?.string else { return nil }
+            return Skipped(session: InsightSessionID(session), reason: reason)
+        }
+        self.stored = stored
+        self.skipped = skipped
+        unreadable = storedList.count + skippedList.count - stored.count - skipped.count
+    }
+}
+
+// MARK: The commands
+
+extension ControlClient {
+    /// The heads of 1 to 24 distinct sessions, in request order. A session the
+    /// credential does not hold, or that has no saved copy, has no head. One read of
+    /// the allowance. Throws `InsightsError`.
+    public func insightHeads(sessions: [String]) async throws -> InsightHeadsRead {
+        try InsightsWire.check(sessions, most: InsightsWire.headsBatch, name: "sessions.insight_heads")
+        let body = try await insightsRequest("sessions.insight_heads", priority: .background) {
+            InsightsWire.headsBody(sessions: sessions, epoch: $0)
+        }
+        guard body["heads"]?.array != nil else {
+            throw InsightsError.failed(.protocolViolation("sessions.insight_heads returned no heads"))
+        }
+        return InsightsFeedReader.heads(body)
+    }
+
+    /// The cards of 1 to 8 distinct sessions, one row each in request order. One read
+    /// of the allowance. Throws `InsightsError`.
+    public func insightCards(sessions: [String]) async throws -> InsightCardsRead {
+        try InsightsWire.check(sessions, most: InsightsWire.cardsBatch, name: "sessions.insight_cards")
+        let body = try await insightsRequest("sessions.insight_cards", priority: .background) {
+            InsightsWire.cardsBody(sessions: sessions, epoch: $0)
+        }
+        guard body["rows"]?.array != nil else {
+            throw InsightsError.failed(.protocolViolation("sessions.insight_cards returned no rows"))
+        }
+        return InsightsFeedReader.cards(body)
+    }
+
+    /// Marks one card `useful`, `noise` or `wrong`, or clears the mark when `kind` is
+    /// nil. `view` is the token of the row the card came from. The daemon refuses a
+    /// view that is no longer the copy's (`stale_view`), a card the view does not hold
+    /// (`not_found`) and a session the credential does not hold (`not_found`). Throws
+    /// `InsightsError`. A lost reply is `failed(.outcomeUnknown)`: the mark may have
+    /// been saved, and it is never sent again on its own.
+    public func markInsightCard(session: InsightSessionID, card: String, kind: InsightMarkKind?, view: String) async throws {
+        let body = try await insightsRequest("insights.mark", priority: .owner) {
+            InsightsWire.markBody(session: session.rawValue, card: card, kind: kind, view: view, epoch: $0)
+        }
+
+        // The answer names the card it saved, and one that names another is not an answer to this press.
+        guard body["marked"]?["card"]?.string == card else {
+            throw InsightsError.failed(.protocolViolation("insights.mark answered for a different card"))
+        }
+    }
+
+    /// Presses "Mark all caught up" for 1 to 24 sessions. Each entry's `mark_to` is
+    /// sent as the read gave it. The answer lists what was stored and what was skipped,
+    /// and a session that is in neither is not one this credential holds. Throws
+    /// `InsightsError`.
+    public func insightsCaughtUp(_ entries: [InsightCaughtUpEntry]) async throws -> InsightsCaughtUpRead {
+        try InsightsWire.check(entries.map(\.session.rawValue), most: InsightsWire.caughtUpBatch, name: "insights.caught_up")
+        let body = try await insightsRequest("insights.caught_up", priority: .owner) {
+            InsightsWire.caughtUpBody(entries, epoch: $0)
+        }
+        guard let read = InsightsCaughtUpRead(body) else {
+            throw InsightsError.failed(.protocolViolation("insights.caught_up returned no caught_up"))
+        }
+        return read
+    }
+
+    /// One command with the current epoch in its body, whose every failure is an `InsightsError`.
+    private func insightsRequest(_ cmd: String, priority: ControlLane.Priority, body: (String) -> JSONValue) async throws -> JSONValue {
+        do {
+            return try await request(cmd, body: body(try await currentEpoch()), priority: priority)
+        } catch {
+            throw InsightsError(error)
+        }
+    }
+}
