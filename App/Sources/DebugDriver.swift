@@ -149,6 +149,7 @@ enum DebugDriver {
             case "mission": model.destination = .mission
             case "machines": model.destination = .machines
             case "projects": model.destination = .projects
+            case "insights": model.destination = .insights
             case "session" where parts.count > 2: model.destination = .session(parts[2])
             default: break
             }
@@ -628,6 +629,7 @@ enum Snapshot {
         case .mission: destination = "mission"
         case .machines: destination = "machines"
         case .projects: destination = "projects"
+        case .insights: destination = "insights"
         case .session(let id): destination = "session:\(id)"
         case nil: destination = "none"
         }

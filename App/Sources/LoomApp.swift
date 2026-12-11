@@ -137,6 +137,8 @@ private struct LoomCommands: Commands {
                 .keyboardShortcut("2")
             Button("Machines") { model.destination = .machines }
                 .keyboardShortcut("3")
+            Button("Agent Feed") { model.destination = .insights }
+                .keyboardShortcut("4")
             Divider()
             Button("Next Session Needing You") { model.goToNextNeedingYou() }
                 .keyboardShortcut("j")

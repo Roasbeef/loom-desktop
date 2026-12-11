@@ -13,6 +13,8 @@ enum Destination: Hashable {
     case inbox
     case mission
     case machines
+    /// The Agent feed: what each session's Insights say, from `InsightsScreen`.
+    case insights
     /// Project mode: each project with its tickets, router and workers.
     case projects
     case session(String)

@@ -25,11 +25,12 @@ import SwiftUI
 // card changes the page's state and sends one event. Confirming "Mark all caught up"
 // sends one event with the list that was fixed when the confirmation opened.
 //
-// The answer to a card's mark (`InsightsAction.markAnswered`) has no way into this view
-// yet. The state is the view's own `@State`, so an answer applied from outside the
-// view could be lost when the view is removed and added again, or applied to a state
-// that is not the one that was waiting. Whoever connects the page must own the state
-// where the reducer runs, so that an answer is applied to it exactly once.
+// The answer to a card's mark (`InsightsAction.markAnswered`) is applied here, because
+// the state is this view's own `@State` and an answer applied from outside it could be
+// lost when the view is removed and added again, or applied to a state that is not the
+// one that was waiting. The host gives the view `saveMark`, which performs the save and
+// returns the answer, and the view runs the reducer on that answer exactly once. A host
+// that gives none (the preview) receives the mark as an ordinary event.
 //
 // ## Flow
 //
@@ -101,17 +102,23 @@ struct InsightsView: View {
     /// Takes each event the page sends. It has no default, because a mark whose event
     /// is never answered would keep that card's buttons disabled.
     let send: (InsightsEvent) -> Void
+
+    /// Saves one card's mark and says how it went. When it is given, a mark's event is
+    /// not sent: the view saves the mark and applies the answer to its own state.
+    let saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)?
     @State private var state: InsightsPageState
 
     init(
         board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]] = [:],
         initial: InsightsPageState = InsightsPageState(), layout: Layout = .scrolling,
+        saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)? = nil,
         send: @escaping (InsightsEvent) -> Void
     ) {
         self.board = board
         self.clock = clock
         self.sources = sources
         self.layout = layout
+        self.saveMark = saveMark
         self.send = send
         _state = State(initialValue: initial)
     }
@@ -144,7 +151,16 @@ struct InsightsView: View {
     private func act(_ action: InsightsAction) {
         let outcome = InsightsPage.reduce(state, action, board: board)
         state = outcome.state
-        if let event = outcome.event { send(event) }
+        guard let event = outcome.event else { return }
+
+        // The answer comes back through the same reducer, which ignores it unless this
+        // mark is still the one being saved for the card.
+        if case .cardMark(let mark) = event, let saveMark {
+            let ref = InsightCardRef(session: mark.session, id: mark.card)
+            Task { act(.markAnswered(ref, await saveMark(mark))) }
+        } else {
+            send(event)
+        }
     }
 
     private var page: some View {
@@ -1044,7 +1060,7 @@ struct OtherSessionsView: View {
 /// What "Mark all caught up" would do, for the reader to confirm: each session and
 /// the point it would move to, and each session it would leave alone and why. The
 /// list is the one fixed when the confirmation opened. It is shown in a sheet.
-/// Confirming sends one event, and this slice stores nothing.
+/// Confirming sends one event, and the host sends the press to the daemon.
 struct InsightsConfirmView: View {
     let marking: InsightsMarking
     let confirm: () -> Void
