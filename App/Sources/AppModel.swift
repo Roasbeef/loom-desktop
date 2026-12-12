@@ -13,6 +13,8 @@ enum Destination: Hashable {
     case inbox
     case mission
     case machines
+    /// The Agent feed: what each session's Insights say, from `InsightsScreen`.
+    case insights
     /// Project mode: each project with its tickets, router and workers.
     case projects
     case session(String)
@@ -632,6 +634,9 @@ final class AppModel {
 
     /// The one place a background read is started, for every view and model that polls.
     let reads = ReadHost()
+
+    /// The Agent feed's host. It lives here and not in the page, so the debug driver can read what the feed holds.
+    let insights = InsightsHost()
 
     var destination: Destination? = .mission
 

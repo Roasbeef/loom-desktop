@@ -13,8 +13,8 @@ flowchart LR
     subgraph prod["Production"]
         direction LR
         V["SwiftUI views<br/>(App/Sources)"]
-        S["Shell: DaemonHost, ReadHost,<br/>SessionController, AppModel"]
-        C["Core: Lane, Session, Daemon,<br/>Dispatch, AppCore, Readers,<br/>DispatchForm, ControlLane"]
+        S["Shell: DaemonHost, ReadHost,<br/>InsightsHost, SessionController, AppModel"]
+        C["Core: Lane, Session, Daemon,<br/>Dispatch, AppCore, Readers,<br/>InsightsFeed, DispatchForm, ControlLane"]
         W["WebSocket, ContinuousClock,<br/>UserDefaults"]
         V -->|"intents"| S
         S -->|"event(frame), now"| C
@@ -38,13 +38,13 @@ The upper box is what ships. The lower box runs the same core values with the sh
 | Layer | Command | What it proves | Bugs it can catch | What it cannot see |
 | --- | --- | --- | --- | --- |
 | Pure rules (`Tests/LoomKitTests`) | `make test` | Parsing, projection, turn folding, the composer's grammar, panel boards, sidebar rows, markdown, diffs, merge rules, each as a plain function. | A wrong result for a chosen input. | Any ordering or timing, and any input nobody wrote down. |
-| Core simulation (`*ModelTests`) | `make test` (short), `make sim` (long) | Seven models (lane, session, daemon, dispatch, app core, readers, form) hold their rules after every step of seeded schedules of frames, ticks, faults and user intents. Liveness holds after a heal. A seed gives the same final state twice. | Races between a reply, a tick and a push; a lost reply; a duplicated or reordered push; a restart; a rule broken only by one order of events. | Anything in the shell or views. A rule nobody wrote an invariant for. Frames the fake daemon does not produce. |
-| Host tests (`LoomAppTests`, `DaemonHostTests`, `ReadHostTests`) | `make test` | The real `DaemonHost` and `ReadHost` actors, over a fake control socket and a `HostClock` that a test replaces with a virtual clock, report to and obey the core. `SessionController` reports a closed lane exactly once, and `DaemonConnection` keeps a lane when a stop is refused. | Hung or stale callers, holders and tasks, a timer armed wrongly, a call after `stop`, a report about an old lane ending the new one. | Real sockets. Layout and focus. |
+| Core simulation (`*ModelTests`) | `make test` (short), `make sim` (long) | Eight models (lane, session, daemon, dispatch, app core, readers, insights feed, form) hold their rules after every step of seeded schedules of frames, ticks, faults and user intents. Liveness holds after a heal. A seed gives the same final state twice. | Races between a reply, a tick and a push; a lost reply; a duplicated or reordered push; a restart; a rule broken only by one order of events. | Anything in the shell or views. A rule nobody wrote an invariant for. Frames the fake daemon does not produce. |
+| Host tests (`LoomAppTests`, `DaemonHostTests`, `ReadHostTests`, `InsightsHostTests`) | `make test` | The real `DaemonHost`, `ReadHost` and `InsightsHost`, over a fake control socket and a `HostClock` that a test replaces with a virtual clock, report to and obey the core. `SessionController` reports a closed lane exactly once, and `DaemonConnection` keeps a lane when a stop is refused. | Hung or stale callers, holders and tasks, a timer armed wrongly, a call after `stop`, a report about an old lane ending the new one. | Real sockets. Layout and focus. |
 | Recorded traces (`TraceReplayTests`) | `make test` | Frames recorded from a real `loomd` (seven traces) replay through the production `Lane` and `Conversation`, clean and under three push faults (duplicated, swapped, dropped stream deltas), and end with the durable chain and nothing drawn as live. | A frame shape the fake daemon never produces; a decoder that rejects what the real daemon sends. | Behaviors the scripted model did not exercise. A turn that fails before its entry lands is not in the traces. |
 | Conformance vectors | `make test` reads them; `make conformance` regenerates | For each trace, the core draws the same user and assistant text, in the same order, as Loom's own `session_view`. | The two clients disagreeing on what was said. | Tool calls and reasoning, which the two clients draw differently by design and the comparison skips. |
-| Contract test (`ContractTests`) | `make contract LOOMD_BIN=<loomd>` | The shell's real WebSocket code completes the handshake against a real `loomd` it starts itself, runs one session, and completes a transfer. Skipped unless `LOOMD_BIN` is set. | A broken handshake, a broken socket class, a changed endpoint record. | Anything past the first transfer and one `notes` read. |
+| Contract test (`ContractTests`, `InsightsContractTests`) | `make contract LOOMD_BIN=<loomd>` | The shell's real WebSocket code completes the handshake against a real `loomd` it starts itself, runs one session, and completes a transfer. Skipped unless `LOOMD_BIN` is set. | A broken handshake, a broken socket class, a changed endpoint record. | Anything past the first transfer and one `notes` read. |
 | UI scenarios (`Tests/ui`) | `make uitest`, `make uitest-foreground` | The built app, driven through its debug driver against a real orchestrator and executor with a scripted model, does what [parity.md](parity.md) claims, row by row. | Wrong wiring between shell and views; a state the core never saw because the host did not report it; accessibility names; frame and CPU budgets; visual regressions against baselines. | A real model's behavior over a long session. Real VoiceOver. A trackpad. |
-| Blind recall (`scripts/recall.sh`) | `make recall WT=<scratch worktree>` | The simulation is judged by reintroducing 25 fixed bugs, one per patch in `scripts/recall`, into the production core and running the generic swarm. A miss is a harness gap. | A weakened invariant, a fault the harness cannot inject, a model that no longer reaches a state. | A bug no one has fixed yet. |
+| Blind recall (`scripts/recall.sh`) | `make recall WT=<scratch worktree>` | The simulation is judged by reintroducing 30 fixed bugs, one per patch in `scripts/recall`, into the production core and running the generic swarm. A miss is a harness gap. | A weakened invariant, a fault the harness cannot inject, a model that no longer reaches a state. | A bug no one has fixed yet. |
 | Cross-process run (`scripts/cross-process.sh`) | `make sim-nightly` runs it; the script runs alone too | The same seeds, run in two processes with different hash seeds, give the same final-state digests. | Iteration over a dictionary or set in hash order, which two runs inside one process cannot show. | Anything that depends on neither. |
 | Nightly (`make sim-nightly`) | by hand or by a scheduler | A long campaign, then the cross-process run, then recall when a scratch worktree is given. | The same bugs as above, over more schedules. | The repository has no CI, so nothing schedules this. |
 | Planned VM | not working | A macOS guest with its own never-locked screen would run the pixel and foreground scenarios while the owner's desktop stays untouched. [testing.md](testing.md) lists what it needs installed. | n/a | n/a |
@@ -174,7 +174,7 @@ What does not:
 
 ## How a run works
 
-A **model** is one simulated subsystem: a `SimSpec` that builds a world around a production core value, executes one scripted step per seed byte, and checks rules after each step. There are seven: `LaneModel`, `SessionModel`, `DaemonModel`, `DispatchModel`, `AppCoreModel`, `ReadersModel` and `DispatchFormModel`. `Sim.run` (`Sim.swift:117`) drives any of them.
+A **model** is one simulated subsystem: a `SimSpec` that builds a world around a production core value, executes one scripted step per seed byte, and checks rules after each step. There are eight: `LaneModel`, `SessionModel`, `DaemonModel`, `DispatchModel`, `AppCoreModel`, `ReadersModel`, `InsightsFeedModel` and `DispatchFormModel`. `Sim.run` (`Sim.swift:117`) drives any of them.
 
 ### The seed
 
@@ -298,6 +298,19 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | R3 | After the heal, every shown readable surface was read within its period plus the budget's wait. | `ReadersModelTests` |
 | R5 | A surface that becomes shown, with budget to spare, is read at once. | `ReadersModelTests` |
 | R6 | No read starts before the surface's settle time has passed since it became shown. | `ReadersModelTests` |
+| G1 | Never two reads out to one daemon, and two are at least 400 ms apart. | `InsightsFeedModelTests` |
+| G2 | A refused or failed read never removes a head or a row the page was showing. | `InsightsFeedModelTests` |
+| G3 | A mark is reported saved only after the daemon stored it. | `InsightsFeedModelTests` |
+| G4 | A catch-up sends batches of at most 24 distinct sessions and then exactly one re-read. | `InsightsFeedModelTests` |
+| G5 | No read is sent while the page is closed. | `InsightsFeedModelTests` |
+| G6 | The flag being off is never drawn as an error or a note. | `InsightsFeedModelTests` |
+| G7 | No read is refused for the daemon's allowance (12 in 4,000 ms). | `InsightsFeedModelTests`; strictness in `FakeInsights` |
+| G8 | Every list is within the daemon's bound (24 heads, 8 cards, 24 caught-up entries). | `InsightsFeedModelTests`; strictness in `FakeInsights` |
+| G9 | A quiet read comes a minute after the last read ended. | `InsightsFeedModelTests` |
+| G10 | Every mark press gets exactly one result. | `InsightsFeedModelTests` |
+| G11 | Liveness: after the heal, each daemon that is up with the flag on is shown whole and equal to what it holds; one with it off is said to be off. | `InsightsFeedModelTests` |
+| G13 | No command is sent to a daemon that is down. | `InsightsFeedModelTests` |
+| G14 | Once a daemon is up and no read is out the page is never drawn as waiting or reading, and a page whose connected daemons hold no session says so. | `InsightsFeedModelTests` |
 | cleanup | A session made without the worktree the form asked for is not left behind. | `DispatchModelTests` |
 | liveness | After the heal: the session is attached, nothing waits, every draft is settled, and the transcript equals the daemon's chain; the catalogue equals the daemon's; every command and dispatch attempt ends with one outcome. | `SessionModelTests`, `DaemonModelTests`, `DispatchModelTests` |
 
@@ -340,6 +353,14 @@ One bit per class, in the order of each model's `Fault` enum. An op whose class 
 | | 3 | replyChanges | A reply changes under an open session. |
 | `ReadersModel` | 0 | fails | A read fails. |
 | | 1 | slow | A read is slow (3 s). |
+| `InsightsFeedModel` | 0 | refuse | The next read is refused (busy or forbidden). |
+| | 1 | fail | The next read fails in transport. |
+| | 2 | lostMark | A mark is stored and its reply is lost (outcome unknown). |
+| | 3 | lostCaughtUp | A caught-up press is stored and its reply is lost. |
+| | 4 | flagOff | The daemon's flag is turned off (and on again). |
+| | 5 | restart | The daemon restarts: a new epoch, empty allowance books, commands out are lost. |
+| | 6 | rewind | A rebuilt copy carries `mark_reset: "rewind"`. |
+| | 7 | skipUnavailable | A caught-up mark is skipped with the reason `unavailable`. |
 | `DispatchFormModel` | 0 | replyLost | The create reply is lost after the daemon applied it. |
 | | 1 | worktreeIgnored | The daemon ignores the worktree. |
 | | 2 | promptLost | The first prompt is not acknowledged. |
@@ -357,7 +378,7 @@ Times for `make test` are the figures PR #23 measured (debug build). The simulat
 | `make sim-replay MODEL=<class> SEED=<hex>` | One seed, step by step. | not timed |
 | `SIM_BENCH=1 swift test --filter SimBenchTests` | Schedules per second per model. | about 15 s of runs, by the throughput figures |
 | `make coverage` | Line coverage of the core under the simulations alone (PR #23: 93.1% of lines over `Sources/LoomCore` and `ControlLane.swift`). | a few minutes, not timed |
-| `make recall WT=<scratch worktree>` | Blind recall over the 25 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
+| `make recall WT=<scratch worktree>` | Blind recall over the 30 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
 | `make record LOOMD_BIN=<loomd>` | Record traces from a real `loomd` it starts itself (port 17741, never 7440 or `~/.loom`). | not timed |
 | `make conformance LOOM_CHECKOUT=<loom>` | Regenerate `Traces/conformance.json` from Loom's `session_view`. | needs a Gleam build, not timed |
 | `make contract LOOMD_BIN=<loomd>` | The shell's real sockets against a real `loomd` (port 17743, scratch state directory). Skipped without `LOOMD_BIN`. | not timed |

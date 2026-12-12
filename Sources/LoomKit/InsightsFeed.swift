@@ -5,7 +5,9 @@ import Foundation
 // it: `sessions.insight_heads` (one head per session: how far its Insights cover and
 // how many cards are new), `sessions.insight_cards` (the cards of each session, in
 // groups) and `insights.source` (the records one card rests on). The commands
-// themselves are not wired here; this file is the typed values and the decoders.
+// are sent by `ControlClient+Insights.swift`, which hands each reply to a decoder
+// here; `insights.source` is not sent yet, since the daemon does not serve it. This
+// file is the typed values and the decoders.
 //
 // Every decoder here is total. A field that is missing, null or of the wrong type
 // reads as absent, a number that is negative, fractional or too large for a
@@ -283,6 +285,18 @@ public struct InsightHead: Sendable, Equatable {
         isRepeated = true
     }
 
+    /// Whether the session's saved copy can hold cards. A copy that is `off`, `failed`
+    /// or `too_large` holds none by the catalogue's own rule, and a session that was not
+    /// read has no copy, so asking for the cards of those costs a read and finds nothing.
+    /// A repeated head says nothing it can be trusted on, so its cards are asked for.
+    public var mayHaveCards: Bool {
+        if isRepeated { return true }
+        switch status {
+        case .current, .behind, .working, .noRoute, .consent, .budget, .limit: return true
+        case .off, .failed, .tooLarge, .notRead: return false
+        }
+    }
+
     init?(_ value: JSONValue) {
         guard let session = value["session"]?.string else { return nil }
         self.session = InsightSessionID(session)
@@ -358,7 +372,8 @@ public struct InsightCard: Sendable, Equatable {
     public let text: String
     public let quote: String?
     public let by: InsightBy?
-    public let myMark: InsightMarkKind?
+    /// Changed only by `InsightRow.settingMark`, after the daemon saved the reader's mark.
+    public internal(set) var myMark: InsightMarkKind?
     public let clipped: InsightClipped
 
     /// A card with no valid identity or no text field is no card, and neither is one
@@ -396,7 +411,11 @@ public struct InsightRow: Sendable, Equatable {
     public let coversTo: InsightPlace?
     public let mark: InsightMark?
     public let markTo: InsightMark?
-    public let cards: [InsightCard]
+    /// The daemon said the reader's stored mark is of this session's earlier lineage
+    /// (`mark_reset: "rewind"`), so "Not caught up yet" has a reason. Any other word, or
+    /// none, is false: the member is an open set.
+    public let isRewound: Bool
+    public internal(set) var cards: [InsightCard]
     public let left: [InsightLeft]
 
     /// False when a card, a `left` entry, a list, a mark, the `view` or a repeated
@@ -419,6 +438,7 @@ public struct InsightRow: Sendable, Equatable {
         coversTo = InsightPlace(value["covers_to"])
         mark = InsightMark(value["mark"])
         markTo = InsightMark(value["mark_to"])
+        isRewound = value["mark_reset"]?.string == "rewind"
 
         // A mark that is present and unreadable is damage, and it would otherwise
         // read as "not caught up". A null or missing one is not.
@@ -448,6 +468,18 @@ public struct InsightRow: Sendable, Equatable {
         self.cards = cards
         self.left = left
         isComplete = complete
+    }
+}
+
+extension InsightRow {
+    /// This row with the reader's mark on one card changed, once the daemon has
+    /// saved the mark. `nil` is a cleared mark. A card the row does not hold leaves it
+    /// as it was, since the daemon's own answer then refers to a view that moved.
+    public func settingMark(_ kind: InsightMarkKind?, onCard id: String) -> InsightRow {
+        var next = self
+        guard let index = next.cards.firstIndex(where: { $0.id == id }) else { return self }
+        next.cards[index].myMark = kind
+        return next
     }
 }
 

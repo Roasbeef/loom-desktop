@@ -1,0 +1,14 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index 5a26121..dbf5e06 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -344,7 +344,7 @@ public struct InsightsFeed: Sendable, Equatable {
+         guard var daemon = daemons[id], let load = daemon.load else { return }
+         daemon.load = nil
+         daemon.lastEnd = now
+-        if let stopped, stopped.refusal == .off {
++        if let stopped, stopped.refusal == .off, daemon.stance == .unknown {
+             daemon.stance = .off
+             daemon.heads = []
+             daemon.rows = []

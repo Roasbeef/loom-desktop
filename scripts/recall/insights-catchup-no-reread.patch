@@ -1,0 +1,14 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index 5a26121..fe99ebe 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -327,7 +327,7 @@ public struct InsightsFeed: Sendable, Equatable {
+             } else {
+                 daemon.catchUp = nil
+                 daemons[id] = daemon
+-                begin(id, .catchUp, now: now)
++                _ = id
+                 return
+             }
+         }

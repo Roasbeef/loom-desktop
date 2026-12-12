@@ -119,6 +119,16 @@ summarize = ["fake"]
 executors = ["box"]
 EOF
 
+# The Agent feed scenarios need a daemon that serves Insights. The flag is off by default, so
+# a cluster turns it on only when the run asks, and every other scenario sees the same config.
+if [ "${LOOM_CLUSTER_INSIGHTS:-}" = "on" ]; then
+    cat >> "$base/orch/.loom/loom.toml" <<EOF
+
+[insights]
+development = "on"
+EOF
+fi
+
 if ! lsof -nP -iTCP:$provider -sTCP:LISTEN >/dev/null 2>&1; then
     nohup python3 "$here/fake_provider.py" "$provider" > "$base/logs/provider.log" 2>&1 &
 fi

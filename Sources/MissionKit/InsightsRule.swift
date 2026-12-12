@@ -770,12 +770,18 @@ public enum InsightsRule {
             return 4
         }
 
+        /// What a session with no mark says. A row the daemon marked `mark_reset: "rewind"`
+        /// says why: the reader's mark is from a copy that was rewound.
+        var notCaughtUpWords: String {
+            row?.isRewound == true ? "Not caught up yet: this session was rewound" : "Not caught up yet"
+        }
+
         /// The words on the pill: "5 new", "New count not known" or "Not caught up
         /// yet", never 0 for a session with no mark. A session that is off or not read
         /// and has no cards has none, and shows its reason alone.
         var pill: String? {
             if !hasCards, status == .off || status == .notRead { return nil }
-            guard mark != nil else { return "Not caught up yet" }
+            guard mark != nil else { return notCaughtUpWords }
             if case .known(let count) = newCount { return "\(count) new" }
             return "New count not known"
         }
@@ -817,7 +823,7 @@ public enum InsightsRule {
             if isDamaged { return InsightsRule.incompleteWords }
             if row == nil, readFailed { return "The cards could not be read" }
             if session.needs == .notChecked { return "Needs not checked" }
-            guard mark != nil else { return "Not caught up yet" }
+            guard mark != nil else { return notCaughtUpWords }
             guard case .known = newCount else { return "New count not known" }
             let open = openCount
             if open > 0 { return open == 1 ? "No new cards, 1 open problem" : "No new cards, \(open) open problems" }

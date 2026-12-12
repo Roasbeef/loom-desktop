@@ -1,0 +1,16 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index 5a26121..3d872d4 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -355,8 +355,8 @@ public struct InsightsFeed: Sendable, Equatable {
+             daemon.failure = stopped
+ 
+             // The page keeps what it had for every session this read did not reach.
+-            daemon.heads = Self.merging(old: daemon.heads, new: load.heads, key: \.session)
+-            daemon.rows = Self.merging(old: daemon.rows, new: load.rows, key: \.session)
++            daemon.heads = load.heads
++            daemon.rows = load.rows
+             if load.isCards {
+                 daemon.failed = Set(load.batches[min(load.index, load.batches.count)...].joined().map(InsightSessionID.init))
+             }

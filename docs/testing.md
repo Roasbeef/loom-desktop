@@ -86,7 +86,7 @@ Then change the row in `docs/parity.md` to `yes`. Every scenario starts with all
 
 ## Running several at once
 
-`LOOM_UITEST_SLOT=n` offsets every port, path and node name, and names the app copy and its preferences domain, so independent runs share nothing. `tests/ui/run.py --only text` filters by scenario name or parity id, and `--seed n` reproduces a random walk.
+`LOOM_UITEST_SLOT=n` offsets every port, path and node name, and names the app copy and its preferences domain, so independent runs share nothing. `LOOM_CLUSTER_INSIGHTS=on` adds `[insights] development = "on"` to the orchestrator's config, which the Agent feed scenarios need to read heads and rows; unset, the config is unchanged. `tests/ui/run.py --only text` filters by scenario name or parity id, and `--seed n` reproduces a random walk.
 
 ## Visual baselines
 

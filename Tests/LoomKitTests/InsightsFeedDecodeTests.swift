@@ -298,4 +298,64 @@ final class InsightsFeedDecodeTests: XCTestCase {
         XCTAssertEqual(read.heads.first?.newCards, 2)
         XCTAssertEqual(read.skipped, 1)
     }
+
+    // MARK: The author of an open problem (135's addendum of 2026-12-03)
+
+    /// An open problem's card, as the daemon writes it once the copy records an author
+    /// (loom PR 1459): the stored `author` member of the copy is not on the wire, and
+    /// the card's `by` carries it, with `from` `other`, the role of the author and, for
+    /// a person, the name and principal. Each `by` below is what `reply.author_by`
+    /// builds for one author of `session_view/insight/fact.gleam`.
+    func testAnOpenProblemsAuthorIsItsCardsBy() throws {
+        let authors: [(String, String, InsightRole, String?, String?)] = [
+            ("agent", #"{"from":"other","role":"agent","principal":null,"name":null,"same":null}"#, .agent, nil, nil),
+            ("subagent", #"{"from":"other","role":"subagent","principal":null,"name":null,"same":null}"#, .subagent, nil, nil),
+            ("tool", #"{"from":"other","role":"tool","principal":null,"name":null,"same":null}"#, .tool, nil, nil),
+            ("attachment", #"{"from":"other","role":"attachment","principal":null,"name":null,"same":null}"#, .attachment, nil, nil),
+            ("other", #"{"from":"other","role":"harness","principal":null,"name":null,"same":null}"#, .harness, nil, nil),
+            ("person", #"{"from":"other","role":"person","principal":"p-7","name":"Ana","same":null}"#, .person, "p-7", "Ana"),
+        ]
+        for (name, by, role, principal, person) in authors {
+            let open = #"{"id":"f41","group":"results","kind":"caveat","seq":7120,"at":1795518900000,"age":"new","source":"fact","text":"Not run live.","quote":"it passed in the stub","by":\#(by),"refs":[],"changed":"no","my_mark":null,"clipped":[]}"#
+            let read = try readBesideNeighbour(row(cards: [good, open]))
+            let card = try XCTUnwrap(read.cards.first { $0.id == "f41" }, name)
+            XCTAssertTrue(read.isComplete, name)
+            XCTAssertEqual(card.source, .fact, name)
+            XCTAssertEqual(card.quote, "it passed in the stub", name)
+            XCTAssertEqual(card.by?.from, .other, name)
+            XCTAssertEqual(card.by?.role, role, name)
+            XCTAssertEqual(card.by?.principal, principal, name)
+            XCTAssertEqual(card.by?.name, person, name)
+            XCTAssertNil(card.by?.same, name)
+        }
+    }
+
+    /// A daemon older than the addendum sends an open problem with `by` null, which stays
+    /// no author ("Another source"), and a card that holds an `author` member of its own
+    /// (a member no reply names) is read as it was and the member is ignored.
+    func testAnOpenProblemWithNoAuthorOrAStrayAuthorMemberReads() throws {
+        let bare = #"{"id":"f1","group":"results","kind":"caveat","at":1,"age":"new","source":"fact","text":"x","quote":"q","by":null,"my_mark":null,"clipped":[]}"#
+        let stray = #"{"id":"f2","group":"results","kind":"caveat","at":1,"age":"new","source":"fact","text":"x","quote":"q","by":null,"author":{"kind":"tool","tool":"bash"},"my_mark":null,"clipped":[]}"#
+        let read = try readBesideNeighbour(row(cards: [good, bare, stray]))
+        XCTAssertEqual(read.cards.map(\.id), ["good", "f1", "f2"])
+        XCTAssertTrue(read.isComplete)
+        XCTAssertNil(read.cards[1].by)
+        XCTAssertNil(read.cards[2].by)
+    }
+
+    /// `mark_reset: "rewind"` says why a row has no mark. Any other word, a missing member and
+    /// a member no version names are not damage: the row is read whole.
+    func testMarkResetIsAnOpenSet() throws {
+        func read(_ extra: String) throws -> InsightRow {
+            try XCTUnwrap(InsightsSample.rowsRead(
+                #"{"session":"s-t","status":"current","view":"v1","mark":null,"left":[],"cards":[]\#(extra)}"#
+            ).rows.first)
+        }
+        XCTAssertTrue(try read(#","mark_reset":"rewind""#).isRewound)
+        for extra in [#","mark_reset":"later_word""#, #","mark_reset":null"#, #","mark_reset":3"#, "", #","from_a_later_daemon":{"x":1}"#] {
+            let row = try read(extra)
+            XCTAssertFalse(row.isRewound, extra)
+            XCTAssertTrue(row.isComplete, extra)
+        }
+    }
 }
