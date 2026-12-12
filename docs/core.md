@@ -17,6 +17,7 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `Daemon` | `LoomCore/Daemon.swift` | the poll saga, the catalogue, epochs, which sessions need a lane, the periodic reads, the reconnect | `LoomShell/DaemonHost`, beneath `DaemonConnection` and the app's `ControlClient` |
 | `Dispatch` | `LoomCore/Dispatch.swift` | create, open, attach, first prompt | `DaemonConnection.dispatch` |
 | `AppCore` | `LoomCore/AppCore.swift` | the board, the open thread, the folder, the project selection, notices, what is persisted | `AppModel` |
+| `InsightsFeed` | `LoomCore/InsightsFeed.swift` | what the Agent feed reads from each daemon (heads, then cards, 400 ms apart, one read out per daemon), when it reads again (open, refresh, a minute after the last, a catch-up), what the page keeps of a read that ends early, whether a mark is saved, and that the flag being off is not an error | `LoomShell/InsightsHost`; `InsightsScreen` draws `host.feed` |
 | `Readers` | `LoomCore/Readers.swift` | which background reads are due, within the daemon's budgets | `LoomShell/ReadHost`; the thread pane, the update cards, the rail, an ask's record, the jobs tab and the side question hold surfaces there |
 | `DispatchForm` | `LoomCore/DispatchForm.swift` | the new-session form's rules and its idempotency key | `DispatchSheet` |
 
@@ -35,7 +36,7 @@ daemon has pushed a frame to the lane and 5 s after (section 8, "Timeouts").
 
 | Component | In a simulation |
 | --- | --- |
-| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `Readers`, `DispatchForm`, `InboxRule`, `Notices` | production, unchanged |
+| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `Readers`, `InsightsFeed`, `DispatchForm`, `InboxRule`, `Notices` | production, unchanged |
 | a socket | a FIFO of frames with faults at both ends |
 | the daemon | `FakeDaemon` (session half), `FakeControl` (control half), strict where the real one is |
 | the clock | virtual: moves only on a generated tick or a jump to `nextDue` |
@@ -66,6 +67,7 @@ and clearing fault bits while the same rule keeps failing.
 | `DispatchModel` | create reply lost, create refused, open fails, first prompt refused or lost, worktree ignored |
 | `AppCoreModel` | session vanishes, feed row gone, app restart from persisted digests, reply changes |
 | `ReadersModel` | read fails, slow read |
+| `InsightsFeedModel` | the next read refused, the next read fails, a mark stored and its reply lost, a caught-up press stored and its reply lost, the flag turned off, the daemon restarts (new epoch), a rebuilt copy carries `mark_reset: "rewind"`, a caught-up mark skipped as `unavailable` |
 | `DispatchFormModel` | create reply lost, worktree ignored, first prompt lost, create refused |
 
 ## Rules
@@ -88,6 +90,17 @@ The rest are this app's:
 - N2 (a notice once), P1 and P2 (persisted values decode; nothing but reply digests is persisted), H2 and H6
   (first prompt, owner before background), R0 to R3, R5 and R6 (reads; a surface that becomes shown is read at
   once unless it settles first, and never before its settle time), and liveness after the heal.
+
+- G1 to G13 (`InsightsFeedModelTests`; G rather than F, which `DaemonModel` already uses): never two reads
+  out to one daemon (G1); a refused or failed read never removes a head or a row the page was showing, which
+  is the web view's bug (G2); a mark is reported saved only after the daemon stored it (G3); a catch-up sends
+  batches of at most 24 distinct sessions and then exactly one re-read (G4); no read is sent while the page is
+  closed (G5); the flag being off is never drawn as an error or a note (G6); no read is refused for the
+  daemon's allowance of 12 in 4,000 ms (G7); every list is within the daemon's bound of 24, 8 and 24 (G8); a
+  quiet read comes a minute after the last read ended (G9); every mark press gets exactly one result (G10);
+  after the heal every daemon that is up with the flag on is shown whole and equal to what it holds, marks and
+  rewinds included, and one with it off is said to be off (G11); no command is sent to a daemon that is
+  down (G13).
 
 Each is a named check in the model's file, with the reason it holds.
 
