@@ -23,11 +23,11 @@ import LoomKit
 /// asks for exactly one re-read. G5 no read is sent while the page is closed. G6 the flag being
 /// off is never drawn as an error. G7 no read is refused for the allowance. G8 every list is
 /// within the daemon's bound. G9 a quiet read comes a full period after the last read ended. G10
-/// every mark press gets exactly one result. G13 no command goes to a daemon that is down. In the
+/// every mark press gets exactly one result. G13 no command goes to a daemon that is down. G14 once a daemon is up and no read is out, the page is never drawn as waiting or reading. In the
 /// heal: G11 every daemon that is up and has the flag on is shown whole and equal to what it
 /// holds, and every daemon with it off is said to be off.
 struct InsightsFeedModel: SimSpec {
-    static let modes = 2
+    static let modes = 4
     static let maxSteps = 80
 
     enum Fault: Int {
@@ -75,13 +75,14 @@ struct InsightsFeedModel: SimSpec {
     func makeWorld(mode: Int, faults: Sim.FaultMask, rng: inout SimRandom) -> World {
         var world = World(faults: faults)
 
-        // Mode 1 holds more sessions than one request can carry, so the batches show.
-        let counts = mode == 1 ? [30, 3] : [5, 4]
+        // Mode 1 holds more sessions than one request can carry, so the batches show. Mode 2 has a
+        // daemon that holds none, and mode 3 has two, which is a fresh install.
+        let counts = [[5, 4], [30, 3], [0, 3], [0, 0]][mode]
         for (index, name) in Self.names.enumerated() {
             var fake = FakeControl()
             fake.epoch = "\(name)-e1"
             _ = fake.open()
-            fake.insights.hold((1...counts[index]).map { "\(name)s\($0)" })
+            fake.insights.hold((0..<counts[index]).map { "\(name)s\($0 + 1)" })
             world.daemons[name] = fake
             world.isUp[name] = true
         }
@@ -161,9 +162,14 @@ struct InsightsFeedModel: SimSpec {
             throw Sim.Violation("G4", "\(name) finished a catch-up and was not read again exactly once (\(owed) owed)")
         }
         guard !world.core.isReading else { throw Sim.Violation("G11", "the feed was still reading after the heal") }
+        let up = Self.names.filter { world.isUp[$0] == true }
+        if !up.isEmpty, up.allSatisfy({ world.daemons[$0]?.insights.ids.isEmpty == true }), world.core.heads.isEmpty {
+            guard world.core.phase == .empty else { throw Sim.Violation("G14", "every daemon that is up holds no session and the page says \(world.core.phase)") }
+        }
         for name in Self.names where world.isUp[name] == true {
             guard let fake = world.daemons[name] else { continue }
-            if !fake.insights.isOn {
+            // A daemon that holds no session is never asked, so it cannot have told the core it is off.
+            if !fake.insights.isOn, !fake.insights.ids.isEmpty {
                 guard world.core.isOff(name) else { throw Sim.Violation("G6", "\(name) has Insights off and the page does not say so") }
                 continue
             }
@@ -415,7 +421,13 @@ struct InsightsFeedModel: SimSpec {
     }
 
     private func rebuild(_ world: inout World, _ name: String, _ arg: Int) {
-        guard let ids = world.daemons[name]?.insights.ids, !ids.isEmpty else { return }
+        guard let ids = world.daemons[name]?.insights.ids, !ids.isEmpty else {
+            // A daemon that held no session is given one, which the core is told of as the host would.
+            world.daemons[name]?.insights.hold(["\(name)s1"])
+            world.count("first_session")
+            feed(&world, .daemonSessions(name, ["\(name)s1"]))
+            return
+        }
         let id = ids[(arg * 7 + world.presses) % ids.count]
         world.presses += 1
         let rewind = arg % 2 == 1 && world.faults.has(Fault.rewind.rawValue)
@@ -458,6 +470,14 @@ struct InsightsFeedModel: SimSpec {
         if let note = world.core.note, note.contains("not enabled") {
             throw Sim.Violation("G6", "the flag being off is drawn as a note: \(note)")
         }
+        let anyUp = Self.names.contains { world.isUp[$0] == true } && world.isOpen
+        if anyUp, !world.core.isReading {
+            switch world.core.phase {
+            case .waiting, .loading:
+                throw Sim.Violation("G14", "a daemon is up, no read is out, and the page is drawn as \(world.core.phase)")
+            default: break
+            }
+        }
         let shown = Set(world.core.heads.map(\.session.rawValue) + world.core.rows.map(\.session.rawValue))
         let lost = world.shownBefore.subtracting(shown).filter { id in !world.core.isOff(String(id.prefix(2))) }
         if let id = lost.sorted().first { throw Sim.Violation("G2", "\(id) was shown and a read that did not reach it removed it") }
@@ -497,7 +517,7 @@ final class InsightsFeedModelTests: XCTestCase {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
-        for key in ["read", "mark", "saved", "mark_failed", "caught_up", "catchup_press", "refused", "read_failed", "lost_reply", "off_answer", "restart", "rewind", "down"]
+        for key in ["first_session", "read", "mark", "saved", "mark_failed", "caught_up", "catchup_press", "refused", "read_failed", "lost_reply", "off_answer", "restart", "rewind", "down"]
         where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key)")
         }

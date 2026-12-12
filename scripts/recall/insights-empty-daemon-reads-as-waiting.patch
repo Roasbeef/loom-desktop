@@ -1,0 +1,15 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index bcc0e79..f63e74d 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -169,8 +169,7 @@ public struct InsightsFeed: Sendable, Equatable {
+     public var phase: Phase {
+         guard isOpen else { return .closed }
+         let asked = daemons.values.filter { $0.isUp && !$0.sessions.isEmpty }
+-        if !daemons.values.contains(where: \.isUp) && !hasData { return .waiting }
+-        if asked.isEmpty && !hasData { return .empty }
++        if asked.isEmpty && !hasData { return .waiting }
+         if !asked.isEmpty && asked.allSatisfy({ $0.stance == .off }) { return .off }
+         if hasData { return .loaded }
+         if asked.contains(where: { $0.load != nil || $0.rerun != nil }) { return .loading }
