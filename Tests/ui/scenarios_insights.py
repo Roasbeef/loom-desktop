@@ -9,11 +9,13 @@ once its sessions have saved copies. A daemon with the default shows the page as
 scenario that needs rows says so with `Unproven` and does not pass for a daemon that has
 none.
 
-These scenarios are written and have not been run: the page names its row `code` in
-docs/parity.md until one has.
+A scenario that needs a session starts one first, so a cluster that holds none still
+has something to read. The page names its row `code` in docs/parity.md until every
+scenario here passes on a cluster, since a scenario that ends `Unproven` proves nothing.
 """
 from loomui import Unproven, wait_for
-from scenarios import check, scenario
+from scenarios import check, scenario, settle
+from scenarios_inbox import fresh_repo
 
 FEED_WAIT = 30
 
@@ -22,9 +24,30 @@ def insights(c):
     return c.app.snap()["insights"]
 
 
+def start_session(c, title):
+    """Starts a session and lets its turn end, so the daemon holds one for the feed to read."""
+    c.app.dispatch(title, fresh_repo("insights-feed"))
+    c.app.open_session(title)
+    settle(c)
+
+
 def open_feed(c):
     c.app.go("insights")
     wait_for(lambda: c.app.snap()["destination"] == "insights", 5, "the Agent feed to open")
+
+
+@scenario()
+def a_daemon_with_no_session_is_drawn_as_empty_and_never_as_reading(c):
+    """A connected daemon with no session ends the read at once: the page says there are no sessions and never says it is reading."""
+    open_feed(c)
+    wait_for(lambda: insights(c)["phase"] not in ("closed", "waiting"), FEED_WAIT, "a daemon to be connected")
+    state = insights(c)
+    if state["phase"] != "empty":
+        raise Unproven(f"this cluster's daemon already holds sessions (the page is {state['phase']}), so the empty page cannot be shown")
+    texts = c.app.texts()
+    check(any("No sessions yet" in t for t in texts), "the page does not say there are no sessions")
+    check(not any("Reading the Agent feed" in t for t in texts), "the page says it is reading with nothing to read")
+    check(not state["reading"], "the feed is reading with nothing to read")
 
 
 @scenario()
@@ -38,6 +61,7 @@ def the_agent_feed_is_a_destination_with_its_own_name(c):
 @scenario()
 def a_daemon_without_the_flag_is_drawn_as_off_and_never_as_an_error(c):
     """A daemon that answers `unavailable` makes the page say Insights are off, with no error banner and no failed phase."""
+    start_session(c, "Feed off page")
     open_feed(c)
     wait_for(lambda: insights(c)["phase"] in ("off", "loaded"), FEED_WAIT, "the first read to end")
     state = insights(c)
@@ -53,6 +77,7 @@ def a_daemon_without_the_flag_is_drawn_as_off_and_never_as_an_error(c):
 @scenario()
 def a_daemon_with_the_flag_shows_a_head_and_a_row_for_each_session_it_holds(c):
     """With the flag on, every session that has a saved copy has a head, and a session that may hold cards has a row, and no error is drawn."""
+    start_session(c, "Feed head and row")
     open_feed(c)
     wait_for(lambda: insights(c)["phase"] in ("off", "loaded"), FEED_WAIT, "the first read to end")
     state = insights(c)
@@ -67,6 +92,7 @@ def a_daemon_with_the_flag_shows_a_head_and_a_row_for_each_session_it_holds(c):
 @scenario()
 def a_refresh_that_ends_early_keeps_what_the_page_showed(c):
     """Pressing Refresh again while a page is shown never removes a head or a row it held, and the page stays loaded."""
+    start_session(c, "Feed refresh early")
     open_feed(c)
     wait_for(lambda: insights(c)["phase"] in ("off", "loaded"), FEED_WAIT, "the first read to end")
     before = insights(c)
