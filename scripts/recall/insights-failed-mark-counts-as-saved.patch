@@ -1,0 +1,14 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index 5a26121..2b35c2b 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -430,7 +430,7 @@ public struct InsightsFeed: Sendable, Equatable {
+                 }
+                 effects.append(.markResult(session: press.session, card: press.card, .saved))
+             case .error(let error):
+-                effects.append(.markResult(session: press.session, card: press.card, .failed))
++                effects.append(.markResult(session: press.session, card: press.card, .saved))
+ 
+                 // A view that moved, or a reply that never came, leaves the page unsure what the daemon holds.
+                 if error.refusal == .staleView || error.refusal == nil { begin(id, .reconcile, now: now) }
