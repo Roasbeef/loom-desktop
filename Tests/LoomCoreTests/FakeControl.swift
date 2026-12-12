@@ -30,6 +30,8 @@ struct FakeControl: Equatable {
     var violations: [Sim.Violation] = []
     /// A review's reply, waiting for the harness to release it.
     var held: String?
+    /// The Insights feed's half of the daemon: its flag, the sessions' copies and the allowance books.
+    var insights = FakeInsights()
     static let pageSize = 2
 
     mutating func open() -> [String] {
@@ -87,6 +89,10 @@ struct FakeControl: Equatable {
                 version += 1
             }
             return [Frames.envelope(replyTo: id, event: "session", body: record(sessions.first { $0.id == sessionID }!))]
+        case "sessions.insight_heads", "sessions.insight_cards", "insights.mark", "insights.caught_up":
+            // These four are checked for their own rules (allowance, bounds, views), not for a reply owed.
+            owed = 0
+            return [insights.reply(command.cmd, body: command.body, id: id)]
         case "sessions.review":
             held = Frames.envelope(replyTo: id, event: "review", body: ["files": []])
             return []
