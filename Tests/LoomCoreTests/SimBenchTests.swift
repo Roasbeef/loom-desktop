@@ -28,6 +28,7 @@ final class SimBenchTests: XCTestCase {
         if all || which == "dispatch" { bench("dispatch", DispatchModel(), runs: runs) }
         if all || which == "appcore" { bench("appcore", AppCoreModel(), runs: runs) }
         if all || which == "readers" { bench("readers", ReadersModel(), runs: min(runs, 500)) }
+        if all || which == "insights" { bench("insights", InsightsFeedModel(), runs: min(runs, 500)) }
         if all || which == "form" { bench("form", DispatchFormModel(), runs: runs) }
     }
 }

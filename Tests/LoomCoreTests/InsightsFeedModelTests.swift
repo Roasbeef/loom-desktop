@@ -26,7 +26,7 @@ import LoomKit
 /// every mark press gets exactly one result. G13 no command goes to a daemon that is down. In the
 /// heal: G11 every daemon that is up and has the flag on is shown whole and equal to what it
 /// holds, and every daemon with it off is said to be off.
-struct InsightsFeedSim: SimSpec {
+struct InsightsFeedModel: SimSpec {
     static let modes = 2
     static let maxSteps = 80
 
@@ -60,6 +60,8 @@ struct InsightsFeedSim: SimSpec {
         var census: [String: Int] = [:]
         var violations: [Sim.Violation] = []
         var presses = 0
+        /// The daemon and the word of each mark press sent and not yet answered, by session and card.
+        var sentMark: [String: [(daemon: String, word: String)]] = [:]
         /// The sessions the page was showing after the last step, which G2 holds the next one to.
         var shownBefore: Set<String> = []
         /// When each daemon's last whole read ended, from the core's own flip to not reading.
@@ -235,6 +237,7 @@ struct InsightsFeedSim: SimSpec {
                 send(&world, token, name, effect)
             case .sendMark(let token, let name, let press):
                 world.count("mark")
+                world.sentMark[Self.key(press.session, press.card), default: []].append((name, press.kind.map { InsightsWire.word($0) } ?? "clear"))
                 if world.isUp[name] != true { world.violations.append(Sim.Violation("G13", "a mark was sent to \(name), which is down")) }
                 send(&world, token, name, effect)
             case .sendCaughtUp(let token, let name, let entries):
@@ -248,6 +251,12 @@ struct InsightsFeedSim: SimSpec {
                 let key = Self.key(session, card)
                 world.markOwed[key, default: 0] -= 1
                 if world.markOwed[key] ?? 0 < 0 { world.violations.append(Sim.Violation("G10", "the mark press \(key) got a second result")) }
+                if result == .failed, world.sentMark[key]?.isEmpty == false { world.sentMark[key]?.removeFirst() }
+                if result == .saved {
+                    let sent = world.sentMark[key]?.isEmpty == false ? world.sentMark[key]?.removeFirst() : nil
+                    let stored = sent.map { world.daemons[$0.daemon]?.insights.stored.contains("\(session.rawValue)/\(card)/\($0.word)") ?? false } ?? false
+                    if !stored { world.violations.append(Sim.Violation("G3", "the mark on \(key) was reported saved and the daemon never stored it")) }
+                }
                 world.count(result == .saved ? "saved" : "mark_failed")
             }
         }
@@ -467,12 +476,12 @@ final class InsightsFeedModelTests: XCTestCase {
     /// `SIM_REPLAY=<hex> swift test --filter InsightsFeedModelTests/testReplay` prints one seed step by step.
     func testReplay() throws {
         guard let hex = ProcessInfo.processInfo.environment["SIM_REPLAY"], let seed = Sim.Seed(hex: hex) else { throw XCTSkip("set SIM_REPLAY") }
-        Sim.replay(InsightsFeedSim(), seed: seed) { print($0) }
+        Sim.replay(InsightsFeedModel(), seed: seed) { print($0) }
     }
 
     func testTheSwarmKeepsEveryRuleOfTheAgentFeed() {
         for generator in [Sim.generator(default: 1), Sim.generator(default: 1) + 1] {
-            if let failure = Sim.check(InsightsFeedSim(), runs: Sim.runs(default: 500), generator: generator) {
+            if let failure = Sim.check(InsightsFeedModel(), runs: Sim.runs(default: 500), generator: generator) {
                 XCTFail("generator \(generator): \(failure)")
             }
         }
@@ -482,9 +491,9 @@ final class InsightsFeedModelTests: XCTestCase {
         var seen: [String: Int] = [:]
         var rng = SimRandom(seed: 47)
         for _ in 0..<600 {
-            let length = 3 + Int(rng.next() % UInt64(InsightsFeedSim.maxSteps))
+            let length = 3 + Int(rng.next() % UInt64(InsightsFeedModel.maxSteps))
             let seed = Sim.Seed(bytes: (0..<length).map { _ in UInt8(truncatingIfNeeded: rng.next()) })
-            if case .success(let outcome) = Sim.run(InsightsFeedSim(), seed: seed) {
+            if case .success(let outcome) = Sim.run(InsightsFeedModel(), seed: seed) {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
@@ -497,9 +506,9 @@ final class InsightsFeedModelTests: XCTestCase {
     func testTheCorpusIsDeterministicOnTwoRuns() {
         var rng = SimRandom(seed: 53)
         let seeds = (0..<100).map { _ -> Sim.Seed in
-            let length = 3 + Int(rng.next() % UInt64(InsightsFeedSim.maxSteps))
+            let length = 3 + Int(rng.next() % UInt64(InsightsFeedModel.maxSteps))
             return Sim.Seed(bytes: (0..<length).map { _ in UInt8(truncatingIfNeeded: rng.next()) })
         }
-        XCTAssertEqual(Sim.corpus(InsightsFeedSim(), seeds: seeds), [])
+        XCTAssertEqual(Sim.corpus(InsightsFeedModel(), seeds: seeds), [])
     }
 }
