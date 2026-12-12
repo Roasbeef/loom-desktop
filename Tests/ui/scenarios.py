@@ -1269,6 +1269,7 @@ import scenarios_lifecycle  # noqa: E402,F401
 import scenarios_admin  # noqa: E402,F401
 import scenarios_transcript  # noqa: E402,F401
 import scenarios_inbox  # noqa: E402,F401
+import scenarios_insights  # noqa: E402,F401
 import scenarios_projects  # noqa: E402,F401
 import scenarios_worktree  # noqa: E402,F401
 
