@@ -332,6 +332,9 @@ enum DebugDriver {
             model.destination = .session(parts[1])
         case "strand" where parts.count > 1:
             model.currentSession?.focusedStrand = parts[1]
+        case "insights" where parts.count > 1 && parts[1] == "refresh":
+            // Presses the Agent feed's Refresh, which asks the core for a read.
+            model.insights.refresh()
         case "inboxpick" where parts.count > 1:
             // Opens the inbox thread whose row identity is given, as a click on the row would.
             if let row = model.board.rows.first(where: { $0.id == parts[1] }) { model.chooseInbox(.thread(row.subject)) }
@@ -779,11 +782,44 @@ enum Snapshot {
         body["sidebar"] = SidebarSnapshot.encode(model)
         body["inbox"] = InboxSnapshot.encode(model)
         body["projects"] = ProjectsSnapshot.encode(model)
+        body["insights"] = InsightsSnapshot.encode(model)
         body["notices"] = [
             "posted": Announcer.shared.posted, "removed": Announcer.shared.removed, "checked": model.board.checked.sorted(),
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// What the Agent feed holds, as the core says it: the phase, the sessions with a head or a row,
+/// the cards and the marks on them, and the quiet line. The page draws from the same values.
+@MainActor
+enum InsightsSnapshot {
+    static func encode(_ model: AppModel) -> [String: Any] {
+        let feed = model.insights.feed
+        let phase: String
+        switch feed.phase {
+        case .closed: phase = "closed"
+        case .waiting: phase = "waiting"
+        case .loading: phase = "loading"
+        case .loaded: phase = "loaded"
+        case .off: phase = "off"
+        case .failed(let words): phase = "failed: " + words
+        }
+        let rows: [[String: Any]] = feed.rows.map { row in
+            [
+                "session": row.session.rawValue,
+                "view": row.view ?? "",
+                "rewound": row.isRewound,
+                "cards": row.cards.map { card -> [String: Any] in
+                    ["id": card.id, "mark": card.myMark.map { String(describing: $0) } ?? ""]
+                },
+            ]
+        }
+        return [
+            "phase": phase, "heads": feed.heads.map(\.session.rawValue), "rows": rows,
+            "failedReads": feed.failedReads.map(\.rawValue).sorted(), "note": feed.note ?? "", "reading": feed.isReading,
+        ]
     }
 }
 

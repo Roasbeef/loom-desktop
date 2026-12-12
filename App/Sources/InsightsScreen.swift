@@ -1,20 +1,20 @@
+import LoomCore
 import LoomKit
+import LoomShell
 import MissionKit
 import SwiftUI
 
 // The Agent feed destination: the Insights page connected to the daemons. The page
-// itself is `InsightsView`, which draws a board and runs the reducer, and
-// `InsightsFeedModel` holds what the daemons answered. This view decides when to read and
-// what to say when there is nothing to draw.
+// itself is `InsightsView`, which draws a board and runs the reducer. What to read, when,
+// and what to keep of an answer is `LoomCore.InsightsFeed`, run by `LoomShell.InsightsHost`.
+// This view reports the page and the connected daemons to the host, and draws what the
+// host's feed holds.
 //
-// When it reads. On open, which is also when the set of connected daemons changes, on
-// the toolbar's Refresh and after "Mark all caught up". Beside those, once a minute
-// while the page is open. The daemon pushes nothing and rebuilds each session's copy on
-// its own schedule, so a page left open would otherwise show cards that were replaced.
-// A whole read costs `InsightsLoad.readGap` apart reads, one per 24 sessions for heads
-// and one per 8 for cards, which is far under the credential's 12 reads in 4 seconds,
-// and a minute is long enough that a page at rest never contends with an explicit read.
-// The loop is a task of this view, so leaving the page ends it.
+// When it reads is the core's rule, not this view's: on open and when the daemons or their
+// sessions change, on the toolbar's Refresh, after "Mark all caught up", and once a minute
+// while the page is open, because the daemon pushes nothing and rebuilds each session's
+// copy on its own schedule. Reads to one daemon are 400 ms apart, far under the
+// credential's 12 reads in 4 seconds. Leaving the page closes the feed, which stops them.
 //
 // What it says. A daemon with the flag off answers `unavailable`, and the page then
 // says Insights are off and shows no error. A first read that fails says why and offers
@@ -22,14 +22,11 @@ import SwiftUI
 
 struct InsightsScreen: View {
     @Environment(AppModel.self) private var app
-    @State private var feed = InsightsFeedModel()
+    private var host: InsightsHost { app.insights }
 
     /// Whether "Open now" is on, kept across launches. The page's reducer owns the live
     /// value, and this is where its changes are remembered.
     @AppStorage("insightsOpenNow") private var remembersOpenNow = false
-
-    /// How long the page waits between quiet reads. See the header.
-    private static let quietRefresh: Duration = .seconds(60)
 
     var body: some View {
         content
@@ -37,33 +34,39 @@ struct InsightsScreen: View {
             .toolbar {
                 ToolbarItem {
                     Button {
-                        Task { await feed.reload(app) }
+                        host.refresh()
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
-                    .disabled(feed.phase == .loading)
+                    .disabled(host.feed.phase == .loading)
                     .help("Read the Agent feed again")
                 }
             }
-            .task(id: connected) { await feed.reload(app) }
-            .task {
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: Self.quietRefresh)
-                    guard !Task.isCancelled else { return }
-                    await feed.reload(app)
-                }
+            .task(id: sourceKey) {
+                await host.sync(sources)
+                host.open()
             }
+            .onDisappear { host.close() }
     }
 
-    /// The daemons that can be read, which changes when one connects or drops.
-    private var connected: [String] {
-        app.daemons.filter { $0.state == .connected }.map(\.id)
+    /// The connected daemons and the conversations each holds. A project's router and tickets are
+    /// not conversations, so the daemon is not asked for them.
+    private var sources: [InsightsHost.Source] {
+        app.daemons.compactMap { daemon in
+            guard daemon.state == .connected, let control = daemon.control else { return nil }
+            return InsightsHost.Source(id: daemon.id, control: control, sessions: daemon.sessions.filter { $0.standing == nil }.map(\.id))
+        }
+    }
+
+    /// Changes when a daemon connects or drops or its sessions change, which is when the host is told again.
+    private var sourceKey: [String] {
+        app.daemons.filter { $0.state == .connected }.map { $0.id + ":" + String($0.sessions.map(\.id).hashValue) }
     }
 
     @ViewBuilder
     private var content: some View {
-        switch feed.phase {
-        case .waiting, .loading where !hasData:
+        switch host.feed.phase {
+        case .closed, .waiting, .loading where !hasData:
             VStack(spacing: 8) {
                 ProgressView()
                 Text("Reading the Agent feed").font(Theme.body).foregroundStyle(InsightsText.quiet)
@@ -74,14 +77,14 @@ struct InsightsScreen: View {
         case .failed(let words):
             VStack(spacing: 10) {
                 message("The Agent feed could not be read", words)
-                Button("Try again") { Task { await feed.reload(app) } }
+                Button("Try again") { host.refresh() }
             }
         case .loading, .loaded:
             page
         }
     }
 
-    private var hasData: Bool { !feed.heads.isEmpty || !feed.rows.isEmpty }
+    private var hasData: Bool { !host.feed.heads.isEmpty || !host.feed.rows.isEmpty }
 
     private func message(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 6) {
@@ -96,10 +99,10 @@ struct InsightsScreen: View {
         let clock = InsightsClock(now: Int(Date().timeIntervalSince1970 * 1000))
         let board = InsightsRule.board(
             sessions: InsightsSessions.build(records: app.sessions, activity: app.activity, feed: app.attentionRows, saved: saved),
-            heads: feed.heads, rows: feed.rows, failedReads: feed.failedReads, clock: clock
+            heads: host.feed.heads, rows: host.feed.rows, failedReads: host.feed.failedReads, clock: clock
         )
         return VStack(alignment: .leading, spacing: 0) {
-            if let note = feed.note {
+            if let note = host.feed.note {
                 Text(verbatim: note)
                     .font(Theme.caption)
                     .foregroundStyle(InsightsText.quiet)
@@ -108,7 +111,7 @@ struct InsightsScreen: View {
             }
             InsightsView(
                 board: board, clock: clock, initial: InsightsPageState(showsOpenNow: remembersOpenNow),
-                saveMark: { await feed.save($0, app: app) },
+                saveMark: { await save($0) },
                 send: { handle($0) }
             )
         }
@@ -133,7 +136,7 @@ struct InsightsScreen: View {
         case .openNowChanged(let isOn):
             remembersOpenNow = isOn
         case .markAllCaughtUp(let requests):
-            Task { await feed.catchUp(requests, app: app) }
+            host.catchUp(requests.map { InsightCaughtUpEntry(session: $0.session, markTo: $0.markTo, view: $0.view) })
         case .open(.session(let session)):
             app.destination = .session(session.rawValue)
         case .open(.ask(let session, let id)):
@@ -141,5 +144,16 @@ struct InsightsScreen: View {
         case .cardMark:
             break
         }
+    }
+
+    /// Sends one card's mark. It is saved only once the daemon said so.
+    private func save(_ mark: InsightsCardMark) async -> InsightsMarkAnswer {
+        let kind: InsightMarkKind?
+        switch mark.change {
+        case .set(let chosen): kind = chosen
+        case .clear: kind = nil
+        }
+        let press = InsightsFeed.MarkPress(session: mark.session, card: mark.card, view: mark.view, kind: kind)
+        return await host.mark(press) == .saved ? .saved : .failed
     }
 }

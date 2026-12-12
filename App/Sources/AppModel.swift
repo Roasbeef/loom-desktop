@@ -635,6 +635,9 @@ final class AppModel {
     /// The one place a background read is started, for every view and model that polls.
     let reads = ReadHost()
 
+    /// The Agent feed's host. It lives here and not in the page, so the debug driver can read what the feed holds.
+    let insights = InsightsHost()
+
     var destination: Destination? = .mission
 
     /// Rename, stop, archive and delete in flight, with the question each asks.
