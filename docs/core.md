@@ -91,7 +91,7 @@ The rest are this app's:
   (first prompt, owner before background), R0 to R3, R5 and R6 (reads; a surface that becomes shown is read at
   once unless it settles first, and never before its settle time), and liveness after the heal.
 
-- G1 to G13 (`InsightsFeedModelTests`; G rather than F, which `DaemonModel` already uses): never two reads
+- G1 to G14 (`InsightsFeedModelTests`; G rather than F, which `DaemonModel` already uses): never two reads
   out to one daemon (G1); a refused or failed read never removes a head or a row the page was showing, which
   is the web view's bug (G2); a mark is reported saved only after the daemon stored it (G3); a catch-up sends
   batches of at most 24 distinct sessions and then exactly one re-read (G4); no read is sent while the page is
@@ -100,7 +100,9 @@ The rest are this app's:
   quiet read comes a minute after the last read ended (G9); every mark press gets exactly one result (G10);
   after the heal every daemon that is up with the flag on is shown whole and equal to what it holds, marks and
   rewinds included, and one with it off is said to be off (G11); no command is sent to a daemon that is
-  down (G13).
+  down (G13); once a daemon is up and no read is out the page is never drawn as waiting or reading, and when
+  every connected daemon holds no session it says so (G14). The model has modes in which a daemon holds no
+  session, and an operation that gives such a daemon its first.
 
 Each is a named check in the model's file, with the reason it holds.
 
