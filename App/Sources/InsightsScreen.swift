@@ -66,12 +66,20 @@ struct InsightsScreen: View {
     @ViewBuilder
     private var content: some View {
         switch host.feed.phase {
-        case .closed, .waiting, .loading where !hasData:
+        case .closed, .waiting:
+            VStack(spacing: 8) {
+                ProgressView()
+                Text("Waiting for a daemon").font(Theme.body).foregroundStyle(InsightsText.quiet)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .loading where !hasData:
             VStack(spacing: 8) {
                 ProgressView()
                 Text("Reading the Agent feed").font(Theme.body).foregroundStyle(InsightsText.quiet)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .empty:
+            message("No sessions yet", "The Agent feed fills in once a connected daemon holds a session.")
         case .off:
             message("Insights are off", "This daemon does not serve Insights. The Agent feed fills in once it does.")
         case .failed(let words):

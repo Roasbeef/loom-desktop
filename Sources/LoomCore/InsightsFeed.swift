@@ -97,8 +97,10 @@ public struct InsightsFeed: Sendable, Equatable {
 
     public enum Phase: Sendable, Equatable {
         case closed
-        /// No connected daemon lists a session yet.
+        /// No daemon is connected yet, so nothing can be read.
         case waiting
+        /// Every connected daemon holds no session, so there is nothing to read and nothing to show.
+        case empty
         case loading
         case loaded
         /// Every daemon that was asked has Insights off.
@@ -167,7 +169,8 @@ public struct InsightsFeed: Sendable, Equatable {
     public var phase: Phase {
         guard isOpen else { return .closed }
         let asked = daemons.values.filter { $0.isUp && !$0.sessions.isEmpty }
-        if asked.isEmpty && !hasData { return .waiting }
+        if !daemons.values.contains(where: \.isUp) && !hasData { return .waiting }
+        if asked.isEmpty && !hasData { return .empty }
         if !asked.isEmpty && asked.allSatisfy({ $0.stance == .off }) { return .off }
         if hasData { return .loaded }
         if asked.contains(where: { $0.load != nil || $0.rerun != nil }) { return .loading }
@@ -251,14 +254,19 @@ public struct InsightsFeed: Sendable, Equatable {
             let changed = daemons[id]?.isUp == true && daemons[id]?.epoch != epoch
             var daemon = daemons[id] ?? Daemon()
             let wasUp = daemon.isUp
+            let previousEmpty = daemon.sessions.isEmpty
             daemon.isUp = true
             daemon.epoch = epoch
             daemon.sessions = sessions
             if changed || !wasUp { daemon.stance = .unknown }
+            let gainedSessions = wasUp && previousEmpty && !sessions.isEmpty
             daemons[id] = daemon
-            if !wasUp || changed { begin(id, .connected, now: now) }
+            if !wasUp || changed || gainedSessions { begin(id, .connected, now: now) }
         case .daemonSessions(let id, let sessions):
+            // A daemon that held none and now holds some has something to read, which nothing else would start.
+            let gained = daemons[id]?.sessions.isEmpty == true && !sessions.isEmpty
             daemons[id]?.sessions = sessions
+            if gained { begin(id, .connected, now: now) }
         case .daemonDown(let id):
             drop(id)
             daemons[id]?.isUp = false

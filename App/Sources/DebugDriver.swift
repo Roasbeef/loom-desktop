@@ -801,6 +801,7 @@ enum InsightsSnapshot {
         switch feed.phase {
         case .closed: phase = "closed"
         case .waiting: phase = "waiting"
+        case .empty: phase = "empty"
         case .loading: phase = "loading"
         case .loaded: phase = "loaded"
         case .off: phase = "off"
