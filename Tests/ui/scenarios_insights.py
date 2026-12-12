@@ -25,10 +25,11 @@ def insights(c):
 
 
 def start_session(c, title):
-    """Starts a session and lets its turn end, so the daemon holds one for the feed to read."""
-    c.app.dispatch(title, fresh_repo("insights-feed"))
+    """Starts a session, lets its turn end, and returns its id, so the daemon holds one for the feed to read."""
+    sid = c.app.dispatch(title, fresh_repo("insights-feed"))
     c.app.open_session(title)
     settle(c)
+    return sid
 
 
 def open_feed(c):
@@ -80,13 +81,34 @@ def a_daemon_with_the_flag_shows_a_head_and_a_row_for_each_session_it_holds(c):
     start_session(c, "Feed head and row")
     open_feed(c)
     wait_for(lambda: insights(c)["phase"] in ("off", "loaded"), FEED_WAIT, "the first read to end")
-    state = insights(c)
-    if state["phase"] == "off":
+    if insights(c)["phase"] == "off":
         raise Unproven("this cluster's daemon has Insights off (development = \"off\"), so there is nothing to read")
+    wait_for(lambda: not insights(c)["reading"], FEED_WAIT, "the first read to end")
+    state = insights(c)
+    if not state["heads"]:
+        raise Unproven("this daemon has Insights on but holds no saved copy of any session, and a head exists only for a session whose Insights ran, which this cluster has no way to start")
     check(not state["phase"].startswith("failed"), f"the read failed: {state['phase']}")
     check(len(state["heads"]) >= len(state["rows"]), "a row has no head")
     for row in state["rows"]:
         check(row["view"] != "", f"the row for {row['session']} has no view token to mark with")
+
+
+@scenario()
+def a_daemon_with_the_flag_draws_a_session_without_a_saved_copy_as_not_read(c):
+    """With the flag on, a session that has no saved copy has no head, and the page says it is not read, with no error and no failed read."""
+    start_session(c, "Feed not read")
+    open_feed(c)
+    wait_for(lambda: insights(c)["phase"] in ("off", "loaded"), FEED_WAIT, "the first read to end")
+    if insights(c)["phase"] == "off":
+        raise Unproven("this cluster's daemon has Insights off (development = \"off\"), so every session is drawn as off, not as not read")
+    wait_for(lambda: not insights(c)["reading"], FEED_WAIT, "the first read to end")
+    state = insights(c)
+    check(state["phase"] == "loaded", f"the page is {state['phase']}")
+    check(state["failedReads"] == [], f"a read failed: {state['failedReads']}")
+    check(not state["note"], f"the page drew a note: {state['note']!r}")
+    texts = c.app.texts()
+    check(any("Feed not read" in t and "Not read yet" in t for t in texts), "the session without a copy is not drawn as not read yet")
+    check(not any("could not be read" in t for t in texts), "a session without a copy was drawn as an error")
 
 
 @scenario()
@@ -95,9 +117,12 @@ def a_refresh_that_ends_early_keeps_what_the_page_showed(c):
     start_session(c, "Feed refresh early")
     open_feed(c)
     wait_for(lambda: insights(c)["phase"] in ("off", "loaded"), FEED_WAIT, "the first read to end")
+    if insights(c)["phase"] == "off":
+        raise Unproven("this cluster's daemon has Insights off (development = \"off\"), so no head is shown and there is nothing a later read could remove")
+    wait_for(lambda: not insights(c)["reading"], FEED_WAIT, "the first read to end")
     before = insights(c)
-    if before["phase"] == "off" or not before["heads"]:
-        raise Unproven("no head is shown, so there is nothing a later read could remove")
+    if not before["heads"]:
+        raise Unproven("this daemon has Insights on but holds no saved copy of any session, and a head exists only for a session whose Insights ran, which this cluster has no way to start")
     for _ in range(3):
         c.app.cmd("insights refresh")
     wait_for(lambda: not insights(c)["reading"], FEED_WAIT, "the reads to end")
