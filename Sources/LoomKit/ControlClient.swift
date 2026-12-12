@@ -22,7 +22,7 @@ public final class ControlClient: Sendable {
     /// `sessions.activity` accepts at most this many ids per request.
     static let activityBatch = 24
 
-    private let exchange: any ControlExchange
+    let exchange: any ControlExchange
 
     /// A client over a connection someone else hosts.
     public init(exchange: any ControlExchange) {

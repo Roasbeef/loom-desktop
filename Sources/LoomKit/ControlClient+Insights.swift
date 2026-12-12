@@ -328,3 +328,20 @@ extension ControlClient {
         }
     }
 }
+
+// MARK: What a host needs to run the feed
+
+/// The five things the Agent feed's host asks of a daemon's control connection. `ControlClient`
+/// is the one real conformer, and a test stands in with a fake that answers as the daemon does.
+public protocol InsightsControl: Sendable {
+    /// The epoch the last `hello` named, or nil before one.
+    func epoch() async -> String?
+    func insightHeads(sessions: [String]) async throws -> InsightHeadsRead
+    func insightCards(sessions: [String]) async throws -> InsightCardsRead
+    func markInsightCard(session: InsightSessionID, card: String, kind: InsightMarkKind?, view: String) async throws
+    func insightsCaughtUp(_ entries: [InsightCaughtUpEntry]) async throws -> InsightsCaughtUpRead
+}
+
+extension ControlClient: InsightsControl {
+    public func epoch() async -> String? { await exchange.epoch() }
+}
