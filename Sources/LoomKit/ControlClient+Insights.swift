@@ -15,7 +15,7 @@ import Foundation
 //
 // The two reads share one allowance for the credential: 12 reads in 4,000 ms, taken
 // before the registry is asked anything. `insights.mark` and `insights.caught_up` are
-// not counted. The caller paces the reads, which `InsightsLoad` does for a whole page.
+// not counted. The caller paces the reads; `InsightsFeed` in LoomCore does it for the app.
 //
 // ## Flow
 //
