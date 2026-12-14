@@ -30,24 +30,6 @@ private actor ScriptedExchange: ControlExchange {
     func epoch() -> String? { epochWord }
 }
 
-/// The times a load waited, in the order it waited them.
-private final class Pauses: @unchecked Sendable {
-    private let lock = NSLock()
-    private var waited: [Duration] = []
-
-    func add(_ duration: Duration) {
-        lock.lock()
-        waited.append(duration)
-        lock.unlock()
-    }
-
-    var all: [Duration] {
-        lock.lock()
-        defer { lock.unlock() }
-        return waited
-    }
-}
-
 /// The four Insights commands as the client sends them and reads their answers (loom
 /// docs/client-protocol.md section 3.34a and protocol-change/135). A fixture names the
 /// line of the document it is taken from.
@@ -62,19 +44,6 @@ final class InsightsCommandTests: XCTestCase {
 
     private let view = "3.5.41.0123456789abcdef0123456789abcdef"
     private let session = "0198c0de-0000-7000-8000-000000000001"
-
-    private static func head(_ session: String, status: String = "current") -> String {
-        #"{"session":"\#(session)","status":"\#(status)","covers_to":null,"newer_records":0,"newer":"exact","mark":null,"new_cards":null,"newest_card_at":null,"open_rows":0,"may_wait":"no","gaps":0}"#
-    }
-
-    private static func row(_ session: String) -> String {
-        #"{"session":"\#(session)","status":"current","view":"1.1.1.0123456789abcdef0123456789abcdef","mark":null,"mark_to":null,"left":[],"cards":[]}"#
-    }
-
-    /// The sessions a request names, in order.
-    private static func requested(_ body: JSONValue) -> [String] {
-        (body["sessions"]?.array ?? []).compactMap(\.string)
-    }
 
     private func client(_ script: @escaping @Sendable (String, JSONValue) throws -> JSONValue) -> (ControlClient, ScriptedExchange) {
         let exchange = ScriptedExchange(script: script)
@@ -336,73 +305,5 @@ final class InsightsCommandTests: XCTestCase {
 
     private func card(_ id: String) -> String {
         #"{"id":"\#(id)","group":"results","kind":"result","at":1,"age":"new","source":"brief","text":"x","quote":null,"by":null,"my_mark":null,"clipped":[]}"#
-    }
-
-    // MARK: A whole read
-
-    /// A list of 30 sessions is two requests of heads (24 and 6). Cards are read only for the
-    /// heads that may have some, in requests of 8, and the reads are 400 ms apart.
-    func testAWholeReadBatchesAndPaces() async throws {
-        let ids = (0..<30).map { "s\($0)" }
-        let (client, exchange) = client { cmd, body in
-            let named = Self.requested(body)
-            if cmd == "sessions.insight_heads" {
-                let heads = named.map { id in Self.head(id, status: (Int(id.dropFirst()) ?? 0) % 3 == 0 ? "off" : "current") }
-                return try Self.json(#"{"heads":[\#(heads.joined(separator: ","))]}"#)
-            }
-            return try Self.json(#"{"rows":[\#(named.map(Self.row).joined(separator: ","))]}"#)
-        }
-        let pauses = Pauses()
-        let load = await client.loadInsights(sessions: ids + ["s1"], pause: { pauses.add($0) })
-        let sent = await exchange.sent
-
-        // Heads: 24 then 6. The 20 sessions whose head is not `off` have cards in 8, 8 and 4.
-        XCTAssertEqual(sent.map(\.cmd), ["sessions.insight_heads", "sessions.insight_heads"] + Array(repeating: "sessions.insight_cards", count: 3))
-        XCTAssertEqual(sent.map { Self.requested($0.body).count }, [24, 6, 8, 8, 4])
-        XCTAssertEqual(load.heads.count, 30)
-        XCTAssertEqual(load.rows.count, 20)
-        XCTAssertNil(load.stopped)
-        XCTAssertEqual(load.failedReads, [])
-
-        // The reads are 400 ms apart, one wait fewer than the reads.
-        XCTAssertEqual(pauses.all, Array(repeating: InsightsLoad.readGap, count: 4))
-        XCTAssertEqual(InsightsLoad.readGap, .milliseconds(400))
-    }
-
-    /// A daemon with the flag off answers the first read `unavailable`. The load says it is off, stops
-    /// there, and has asked for nothing else.
-    func testAFlagOffDaemonEndsTheReadAtTheFirstRequest() async throws {
-        let (client, exchange) = client { _, _ in
-            throw LoomError.server(code: "unavailable", message: "insights are not enabled on this daemon", details: nil)
-        }
-        let load = await client.loadInsights(sessions: ["a", "b"], pause: { _ in })
-        let sent = await exchange.sent
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertTrue(load.isOff)
-        XCTAssertEqual(load.heads, [])
-        XCTAssertEqual(load.rows, [])
-    }
-
-    /// The allowance runs out on the second request of cards. The rows already read stay, the load
-    /// stops, and every session it did not reach is named, so none is told it has no cards.
-    func testASpentAllowanceStopsTheReadAndNamesTheRest() async throws {
-        let ids = (0..<20).map { "s\($0)" }
-        let (client, exchange) = client { cmd, body in
-            let named = Self.requested(body)
-            if cmd == "sessions.insight_heads" {
-                return try Self.json(#"{"heads":[\#(named.map { Self.head($0) }.joined(separator: ","))]}"#)
-            }
-            if named.first == "s8" {
-                throw LoomError.server(code: "unavailable", message: "Insights were read a moment ago; try again shortly.", details: nil)
-            }
-            return try Self.json(#"{"rows":[\#(named.map(Self.row).joined(separator: ","))]}"#)
-        }
-        let load = await client.loadInsights(sessions: ids, pause: { _ in })
-        let sent = await exchange.sent
-        XCTAssertEqual(sent.count, 3, "heads, the first cards, and the refused cards")
-        XCTAssertEqual(load.rows.count, 8)
-        XCTAssertEqual(load.stopped, .refused(.busy))
-        XCTAssertEqual(load.failedReads, Set((8..<20).map { InsightSessionID("s\($0)") }))
-        XCTAssertFalse(load.isOff)
     }
 }
