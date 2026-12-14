@@ -49,6 +49,7 @@ struct RootView: View {
             switch model.destination {
             case .inbox: InboxView()
             case .machines: MachinesView()
+            case .insights: InsightsScreen()
             case .projects: ProjectsView()
             case .session(let id): SessionScreen(sessionID: id).id(id)
             case .mission, nil: MissionControlView()
@@ -156,6 +157,8 @@ private struct SidebarView: View {
                     .tag(Destination.inbox)
                 Label("Mission Control", systemImage: "square.grid.2x2")
                     .tag(Destination.mission)
+                Label("Agent feed", systemImage: "list.bullet.rectangle")
+                    .tag(Destination.insights)
                 if model.offersProjects {
                     Label("Projects", systemImage: "folder.badge.gearshape")
                         .badge(model.projectStates.reduce(0) { $0 + ProjectRule.needing($1.summary) })

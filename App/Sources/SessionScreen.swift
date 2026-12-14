@@ -1,4 +1,5 @@
 import LoomKit
+import LoomShell
 import Markup
 import MissionKit
 import SwiftUI
@@ -146,15 +147,18 @@ private struct LiveSession: View {
             // every five seconds while the page is open, and approval evidence only
             // while an approval waits, since the daemon caches neither.
             .task(id: record.id) {
-                while !Task.isCancelled {
-                    if controller.isLive {
-                        await rail.refresh(
-                            control: model.daemon(holding: record.id)?.control,
-                            hasApprovals: !controller.escalations.isEmpty
-                        )
+                let id = record.id
+                await model.reads.hold([
+                    ReadHost.Entry(.init(name: "rail", session: id, periodMs: RailModel.refreshMs, budget: .unbudgeted)) {
+                        if controller.isLive {
+                            await rail.refresh(
+                                control: model.daemon(holding: id)?.control,
+                                hasApprovals: !controller.escalations.isEmpty
+                            )
+                        }
+                        return .read
                     }
-                    try? await Task.sleep(for: RailModel.refreshEvery)
-                }
+                ])
             }
             .navigationTitle(record.title)
             .navigationSubtitle(subtitle)
@@ -1169,6 +1173,9 @@ private struct SessionInspector: View {
 
     @SceneStorage("inspectorTab") private var tab = Tab.changes
 
+    /// Held here and not in the pane, which is made again on every change of tab.
+    @State private var folds = ChangeFolds()
+
     var body: some View {
         VStack(spacing: 0) {
             // Segments never shrink below their contents, so six titled ones once
@@ -1194,7 +1201,7 @@ private struct SessionInspector: View {
             ScrollView {
                 Group {
                     switch tab {
-                    case .changes: ChangesPane(controller: controller)
+                    case .changes: ChangesPane(controller: controller, folds: $folds)
                     case .agents: StrandsPane(controller: controller)
                     case .details: DetailsPane(record: record, controller: controller, placement: placement)
                     case .trace: TracePane(controller: controller)
@@ -1234,12 +1241,17 @@ private struct SessionInspector: View {
 /// checkout. It reads again whenever a tool run in this session settles.
 private struct ChangesPane: View {
     let controller: SessionController
+    @Binding var folds: ChangeFolds
 
     private var settledTools: Int {
         controller.blocks.reduce(0) { total, block in
             if case .fold(let fold) = block { return total + fold.rows.count }
             return total
         }
+    }
+
+    private func changePath(_ entry: JSONValue) -> String {
+        entry["path"]?.string ?? ""
     }
 
     var body: some View {
@@ -1250,6 +1262,19 @@ private struct ChangesPane: View {
                 Text(entries.isEmpty ? "Changes" : "\(entries.count) changed file\(entries.count == 1 ? "" : "s")")
                     .font(.headline)
                 Spacer()
+                let paths = entries.map(changePath)
+                if !paths.isEmpty {
+                    let anyOpen = folds.anyOpen(paths)
+                    let title = anyOpen ? "Collapse all" : "Expand all"
+                    Button {
+                        withAnimation(.smooth(duration: 0.15)) { folds.setAll(anyOpen ? .folded : .open) }
+                    } label: {
+                        Image(systemName: anyOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(title)
+                    .accessibilityLabel(title)
+                }
                 Button {
                     controller.requestDiff()
                 } label: {
@@ -1271,7 +1296,8 @@ private struct ChangesPane: View {
                     Text("No uncommitted changes.").foregroundStyle(.secondary)
                 }
                 ForEach(entries, id: \.self) { entry in
-                    FileChange(entry: entry)
+                    let path = changePath(entry)
+                    FileChange(entry: entry, isOpen: folds.isOpen(path)) { folds.toggle(path) }
                 }
                 if board["extent"]?.string == "limited" {
                     Text("The diff was cut by the display limit, so some patches are partial.")
