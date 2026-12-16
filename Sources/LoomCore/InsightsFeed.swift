@@ -19,7 +19,11 @@ import LoomKit
 /// ## Rules it keeps
 ///
 /// - A daemon has at most one read in flight, and two reads to it are `readGapMs` apart, which
-///   keeps a credential under the daemon's 12 reads in 4,000 ms.
+///   keeps this one feed under the daemon's allowance of 12 reads in 4,000 ms for a credential.
+///   The allowance is counted per credential, across every socket it has, and each feed host
+///   (the Agent feed, the inbox, and each open session panel) is a separate feed with its own
+///   spacing. The spacing is therefore per host, and the hosts together are not held under the
+///   allowance by this rule.
 /// - Nothing is read while the page is closed.
 /// - A mark is reported saved only once the daemon said it stored it. Every mark press gets
 ///   exactly one result, and a mark whose daemon went away is reported failed by the core.

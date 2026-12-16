@@ -91,6 +91,52 @@ final class InsightsHostTests: XCTestCase {
         await s.daemon.stop()
     }
 
+    // MARK: Turning on
+
+    /// The probe never turns Insights on, and approving sends exactly the recipient the daemon
+    /// named. The fake holds its own copy of the daemon's `insights.switch`, so what was sent is read
+    /// from it, and turning off and on again goes round the same flow.
+    func testTheProbeNeverTurnsInsightsOnAndApprovingSendsTheNamedRecipient() async {
+        var fake = seeded(1)
+        fake.insights.copies["a1"]?.isOff = true
+        let s = await setup(fake)
+        let turnOn = InsightsTurnOnHost()
+        var turnedOn = 0
+        turnOn.turnedOn = { turnedOn += 1 }
+        let id = InsightSessionID("a1")
+
+        turnOn.ask(session: id, control: s.control)
+        await until(s) { turnOn.core.phase != .probing }
+        XCTAssertEqual(turnOn.core.phase, .offering(InsightsRecipient(json: FakeInsights.route, words: FakeInsights.routeWords)))
+        XCTAssertEqual(turnedOn, 0, "the probe turned nothing on")
+
+        turnOn.approve(session: id, control: s.control)
+        await until(s) { turnOn.core.phase == .done }
+        XCTAssertEqual(turnOn.core.phase, .done)
+        XCTAssertEqual(turnedOn, 1)
+
+        // Off again, then on again by the same two presses.
+        try? await s.control.switchInsightsOff(session: id)
+        turnOn.dismiss(session: id, control: s.control)
+        turnOn.ask(session: id, control: s.control)
+        await until(s) { turnOn.core.phase != .probing && turnOn.core.phase != .idle }
+        turnOn.approve(session: id, control: s.control)
+        await until(s) { turnOn.core.phase == .done && turnedOn == 2 }
+        XCTAssertEqual(turnedOn, 2)
+        await s.daemon.stop()
+    }
+
+    func testAFlagThatIsOffIsAFailureOfTheTurnOnPressAndNotAnOffer() async {
+        var fake = seeded(1)
+        fake.insights.isOn = false
+        let s = await setup(fake)
+        let turnOn = InsightsTurnOnHost()
+        turnOn.ask(session: InsightSessionID("a1"), control: s.control)
+        await until(s) { turnOn.core.phase != .probing }
+        if case .failed = turnOn.core.phase {} else { XCTFail("\(turnOn.core.phase)") }
+        await s.daemon.stop()
+    }
+
     func testOpeningReadsHeadsThenCardsAndShowsTheRows() async {
         let s = await setup(seeded())
         s.host.open()

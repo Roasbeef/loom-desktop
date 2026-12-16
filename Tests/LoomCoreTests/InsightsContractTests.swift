@@ -235,6 +235,44 @@ final class InsightsContractTests: XCTestCase {
         await control.close()
     }
 
+    /// The consent flow against a real daemon: the probe names the route's recipient and turns nothing
+    /// on, approving with exactly that recipient turns Insights on, and off and on again works. The
+    /// summarize route points at a port nothing listens on, so no model is ever reached.
+    func testTheProbeNeverTurnsOnAndApprovingTurnsOnAndOffAndOnAgainWorks() async throws {
+        let running = try await launch(port: 17750, insights: true)
+        defer { stop(running) }
+        let (host, control) = try await connect(running)
+        defer { Task { await host.stop() } }
+
+        let record = try await control.createSession(requestKey: UUID().uuidString, workspace: running.workspace.path, name: "turn-on", configuration: running.config.path)
+        do {
+            _ = try await control.openUntilResident(sessionID: record.id)
+        } catch {
+            throw XCTSkip("this daemon cannot start a session here: \(error)")
+        }
+        let id = InsightSessionID(record.id)
+
+        // The probe is a conflict that names the route's recipient, and nothing is stored by it.
+        let probe = try await control.switchInsightsOn(session: id, recipient: InsightsWire.probeRecipient)
+        guard case .needsApproval(let recipient) = probe else { return XCTFail("the probe answered \(probe)") }
+        XCTAssertFalse(recipient.words.isEmpty)
+        XCTAssertNotEqual(recipient.json["host"]?.string, "recipient-probe.invalid")
+        let afterProbe = try await control.insightHeads(sessions: [record.id])
+        XCTAssertFalse(afterProbe.heads.contains { $0.status == .working || $0.status == .current }, "the probe turned Insights on")
+
+        // Approving sends back exactly that recipient.
+        let approved = try await control.switchInsightsOn(session: id, recipient: recipient.json)
+        XCTAssertEqual(approved, .turnedOn)
+
+        // Off, and on again with the same two presses.
+        try await control.switchInsightsOff(session: id)
+        let again = try await control.switchInsightsOn(session: id, recipient: InsightsWire.probeRecipient)
+        XCTAssertEqual(again, probe, "the route is the same, so the daemon names the same recipient")
+        let back = try await control.switchInsightsOn(session: id, recipient: recipient.json)
+        XCTAssertEqual(back, .turnedOn)
+        await control.close()
+    }
+
     /// A daemon without the flag answers the reads `unavailable`, which the client types as off.
     func testAFlagThatIsOffIsTypedAsOff() async throws {
         let running = try await launch(port: 17745, insights: false)

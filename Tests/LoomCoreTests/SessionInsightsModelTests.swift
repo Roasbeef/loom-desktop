@@ -18,7 +18,7 @@ import MissionKit
 /// Rules, checked after every step. T1 the panel offers no Insights tab exactly when the feed
 /// says the daemon has Insights off, and offers it in every other state. T2 opening, reading and
 /// time never move the reader's mark: it changes only when a caught-up press was delivered or the
-/// copy was rewound. T3 what needs the reader counts Loom's own records and never the new cards.
+/// copy was rewound. T3 the Updates badge and the tab's new pill are one count.
 /// T4 a "Mark caught up" press exists only when new cards are not known to be zero, and it names
 /// the session the tab is for. T5 an empty tab has words, and a tab with cards has none.
 struct SessionInsightsModel: SimSpec {
@@ -217,8 +217,12 @@ struct SessionInsightsModel: SimSpec {
 
         guard let page = page(world) else { return }
         world.count("page")
-        if page.needsCount != 2 {
-            throw Sim.Violation("T3", "the tab counts \(page.needsCount) needs for an ask and an approval, with \(page.newCards.map(String.init) ?? "no") new cards")
+
+        // The Updates row's badge and the tab's pill are one count, read from the same heads and rows.
+        let badge = InboxInsights.newCards(heads: world.core.heads, rows: world.core.rows)[world.target]
+        let pill = (page.newCards ?? 0) > 0 ? page.newCards : nil
+        if badge != pill {
+            throw Sim.Violation("T3", "the badge says \(badge.map(String.init) ?? "nothing") and the tab says \(pill.map(String.init) ?? "nothing")")
         }
         if let request = page.mark {
             world.count("mark_offered")
