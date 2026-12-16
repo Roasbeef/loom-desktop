@@ -788,7 +788,7 @@ enum Snapshot {
         // cover: the panel's phase and offer, and the inbox's readers and the badge counts.
         body["inspectorInsights"] = ["phase": model.inspectorInsightsPhase]
         body["inboxInsights"] = [
-            "phase": model.inboxInsights.feed.phase.word, "readers": model.inboxInsightsReaders, "newCards": model.insightsNewCards,
+            "phase": model.inboxInsights.feed.phase.word, "readers": model.inboxReaders.count, "newCards": model.insightsNewCards,
         ]
         body["notices"] = [
             "posted": Announcer.shared.posted, "removed": Announcer.shared.removed, "checked": model.board.checked.sorted(),

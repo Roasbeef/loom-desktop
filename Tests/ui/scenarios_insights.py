@@ -136,6 +136,11 @@ def inspector(c):
     return c.app.snap()["inspectorInsights"]["phase"]
 
 
+def has_segment(c, name):
+    """Whether the panel's tab picker has a segment with this title. The lifted rail's group title can read the same, so the tree's radio buttons are what is matched."""
+    return any(n["role"] == "AXRadioButton" and n["name"].startswith(name) for n in c.app.tree())
+
+
 def open_inspector(c, title):
     """Starts a session and opens its panel, which holds the tabs and reads Insights for it alone."""
     start_session(c, title)
@@ -151,9 +156,8 @@ def a_daemon_with_the_flag_gives_the_session_panel_an_insights_tab_it_opens_on(c
     open_inspector(c, "Panel insights tab")
     if inspector(c) == "off":
         raise Unproven("this cluster's daemon has Insights off, so the panel has no Insights tab to open on")
-    texts = c.app.texts()
-    check(any(t == "Insights" for t in texts), "the panel has no Insights tab")
-    check(any(t == "Trial" for t in texts), "the Insights tab does not carry the Trial label")
+    check(has_segment(c, "Insights"), "the panel's picker has no Insights segment")
+    check(any(t == "Trial" for t in c.app.texts()), "the Insights tab does not carry the Trial label")
 
 
 @scenario()
@@ -162,26 +166,20 @@ def a_daemon_without_the_flag_gives_the_session_panel_no_insights_tab(c):
     open_inspector(c, "Panel without insights")
     if inspector(c) != "off":
         raise Unproven("this cluster's daemon has Insights on, so the panel does offer the tab")
-    texts = c.app.texts()
-    check(not any(t == "Insights" for t in texts), "the panel offers an Insights tab for a daemon that has them off")
-    check(any("Changes" in t for t in texts), "the panel lost its other tabs")
+    check(not has_segment(c, "Insights"), "the panel offers an Insights segment for a daemon that has them off")
+    check(has_segment(c, "Changes"), "the panel lost its other tabs")
 
 
 @scenario()
-def an_updates_row_counts_new_cards_apart_from_what_needs_the_reader(c):
-    """With the flag on, the inbox's Insights read ends, a row's new-card count never joins the inbox's needing count, and the thread section reads the host too."""
+def the_inbox_reads_insights_while_it_is_shown_and_a_count_is_never_zero(c):
+    """With the flag on, the inbox's Insights host is open while the inbox is shown, and every new-card count it reports is above zero. That a count never joins the needing count is held by the unit tests and simulation, not here, since every figure this snapshot could compare comes from the same board."""
     start_session(c, "Inbox badge")
     c.app.go("inbox")
     wait_for(lambda: c.app.snap()["inboxInsights"]["phase"] in ("off", "loaded"), FEED_WAIT, "the inbox's Insights read to end")
     state = c.app.snap()["inboxInsights"]
     if state["phase"] == "off":
         raise Unproven("this cluster's daemon has Insights off, so no row has a count")
-    check(state["readers"] >= 1, "nothing reads the inbox's Insights while the inbox is shown")
+    check(state["readers"] == 1, f"the inbox's Insights host has {state['readers']} readers, not one")
     if not state["newCards"]:
         raise Unproven("this daemon holds no saved copy with a mark, and a count exists only for one")
-    inbox = c.app.snap()["inbox"]
     check(all(count > 0 for count in state["newCards"].values()), f"a badge says zero or fewer new cards: {state['newCards']}")
-    surfaces = inbox["surfaces"]
-    dock = surfaces["dockBadge"]
-    check(dock == (str(inbox["needing"]) if inbox["needing"] else ""), f"the dock badge {dock!r} is not the needing count {inbox['needing']}: a new-card count joined it")
-    check(surfaces["sidebarBadge"] == inbox["needing"] == surfaces["menuBar"], f"the surfaces disagree about what needs you: {surfaces}")

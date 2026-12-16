@@ -23,7 +23,8 @@ import SwiftUI
 
 /// What the tab's menu can do. Each answers nil when it worked, and the words when it did not.
 struct SessionInsightsMenu {
-    let turnOff: () async -> String?
+    /// Nil when there is nothing to turn off, so the menu does not offer it.
+    let turnOff: (() async -> String?)?
     let deleteInsights: () async -> String?
 }
 
@@ -139,7 +140,7 @@ struct SessionInsightsView: View {
 
     private var actions: some View {
         Menu {
-            Button("Turn off for this session") { Task { notice = await menu?.turnOff() } }
+            if let turnOff = menu?.turnOff { Button("Turn off for this session") { Task { notice = await turnOff() } } }
             Button("Delete insights\u{2026}", role: .destructive) { isConfirmingDelete = true }
         } label: {
             Image(systemName: "ellipsis.circle")
@@ -321,8 +322,11 @@ struct TurnOnOfferView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch phase {
-            case .idle, .done:
+            case .idle:
                 Button("Turn on Insights for this session…", action: ask)
+            case .done:
+                // On, and the next read has not yet moved the status. No second press is offered.
+                Text("Insights are on. Reading…").font(Theme.body).foregroundStyle(InsightsText.quiet)
             case .probing:
                 ProgressView().controlSize(.small)
             case .offering(let recipient), .approving(let recipient):

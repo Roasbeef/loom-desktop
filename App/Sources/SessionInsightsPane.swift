@@ -76,21 +76,21 @@ extension AppModel {
     /// the count the session's own tab shows, read from the same heads and rows.
     var insightsNewCards: [String: Int] { InboxInsights.newCards(heads: inboxInsights.feed.heads, rows: inboxInsights.feed.rows) }
 
-    /// A view that reads `inboxInsights` is on screen. The host opens with the first one.
+    /// A view that reads `inboxInsights` is on screen. The host opens with the first one, and never
+    /// again for the next: a selection in the inbox remakes its pane, and a read on each would
+    /// re-read every session.
     func startReadingInboxInsights() {
-        inboxInsightsReaders += 1
+        if inboxReaders.start() == .open { inboxInsights.open() }
     }
 
     /// A view that read `inboxInsights` left. The host closes with the last one.
     func stopReadingInboxInsights() {
-        inboxInsightsReaders = max(0, inboxInsightsReaders - 1)
-        if inboxInsightsReaders == 0 { inboxInsights.close() }
+        if inboxReaders.stop() == .close { inboxInsights.close() }
     }
 
-    /// Tells the host which sessions to read, and opens it while a view reads it.
+    /// Tells the host which sessions to read. It does not open it.
     func syncInboxInsights() async {
         await inboxInsights.sync(insightSources)
-        if inboxInsightsReaders > 0 { inboxInsights.open() }
     }
 }
 
@@ -152,7 +152,7 @@ struct SessionInsightsPane: View {
                 Text(verbatim: note).font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
             SessionInsightsView(
-                page: page, clock: clock, menu: controls.menu ? menu(id) : nil,
+                page: page, clock: clock, menu: controls.menu ? menu(id, canTurnOff: controls.turnOff) : nil,
                 saveMark: { await save($0) },
                 catchUp: { host.catchUp([InsightCaughtUpEntry(session: $0.session, markTo: $0.markTo, view: $0.view)]) },
                 open: { handle($0) }
@@ -176,12 +176,15 @@ struct SessionInsightsPane: View {
     }
 
     /// The menu's two commands. Either one is followed by a read, so the tab shows what the daemon holds now.
-    private func menu(_ id: InsightSessionID) -> SessionInsightsMenu {
+    private func menu(_ id: InsightSessionID, canTurnOff: Bool) -> SessionInsightsMenu {
         SessionInsightsMenu(
-            turnOff: {
+            turnOff: !canTurnOff ? nil : {
                 guard let control else { return nil }
                 do {
                     try await control.switchInsightsOff(session: id)
+
+                    // The flow starts again from its first press for a session that is off.
+                    turnOn.dismiss(session: id, control: control)
                     host.refresh()
                     return nil
                 } catch {

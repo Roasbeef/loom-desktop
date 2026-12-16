@@ -244,7 +244,7 @@ struct InboxPane: View {
     /// the session has Insights. For every other thread, and a session with none, it is nothing.
     @ViewBuilder
     private var insightsThread: some View {
-        if let record = model.sessions.first(where: { $0.id == sessionID }), row.kind == .working || row.kind == .review {
+        if let record = model.sessions.first(where: { $0.id == sessionID }), showsInsights {
             let clock = InsightsClock(now: Int(Date().timeIntervalSince1970 * 1000))
             SessionInsightsThread(
                 page: model.insightsPage(for: record, in: model.inboxInsights, clock: clock),
@@ -253,13 +253,19 @@ struct InboxPane: View {
         }
     }
 
+    /// Whether this thread draws the session's Insights: an update or a review.
+    private var showsInsights: Bool { row.kind == .working || row.kind == .review }
+
     /// A thread window is not under the inbox, so the thread section opens the read it draws from.
     /// The host counts its readers, so the inbox and a thread window never close it on each other.
+    @ViewBuilder
     private var insightsReading: some View {
-        Color.clear.frame(height: 0)
+        if showsInsights {
+            Color.clear.frame(height: 0)
             .onAppear { model.startReadingInboxInsights() }
             .task(id: model.insightSourceKey) { await model.syncInboxInsights() }
             .onDisappear { model.stopReadingInboxInsights() }
+        }
     }
 
     var body: some View {

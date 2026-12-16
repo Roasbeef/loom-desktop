@@ -644,7 +644,7 @@ final class AppModel {
 
     /// How many views read `inboxInsights` now: the inbox, and each thread window. The host is open
     /// while any is on screen, so closing one view never stops the read another still needs.
-    @ObservationIgnored var inboxInsightsReaders = 0
+    @ObservationIgnored var inboxReaders = InsightsReaders()
 
     /// The phase of the open session panel's own Insights feed, as a word, for the debug snapshot.
     @ObservationIgnored var inspectorInsightsPhase = ""

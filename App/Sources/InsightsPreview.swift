@@ -46,7 +46,7 @@ import SwiftUI
 enum InsightsPreview {
     static let flag = "--insights-preview"
 
-    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty|session-tab|session-tab-open|thread|window|window-open|update-row|turn-on> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
+    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty|session-tab|session-tab-open|thread|window|window-open|update-row|turn-on|turn-on-done> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
 
     enum Name: String {
         case feed
@@ -69,6 +69,7 @@ enum InsightsPreview {
         case updateRow = "update-row"
         /// The tab of a session that has not been read, with the offer to turn Insights on.
         case turnOn = "turn-on"
+        case turnOnDone = "turn-on-done"
     }
 
     enum Scheme: String {
@@ -177,11 +178,11 @@ enum InsightsPreview {
             apply(.askToConfirm)
         case .otherOpen:
             if let session = board.others.first?.id { apply(.toggleOther(session)) }
-        case .sessionTab, .sessionTabOpen, .thread, .window, .windowOpen, .updateRow, .turnOn:
+        case .sessionTab, .sessionTabOpen, .thread, .window, .windowOpen, .updateRow, .turnOn, .turnOnDone:
             break
         }
 
-        if [.window, .windowOpen, .updateRow, .turnOn].contains(request.name) {
+        if [.window, .windowOpen, .updateRow, .turnOn, .turnOnDone].contains(request.name) {
             let picture = windowPicture(request, sample: sample, clock: clock, sources: sources)
             guard let png = render(picture, width: request.width, scheme: request.scheme) else {
                 fail("insights preview: the picture could not be drawn")
@@ -298,10 +299,11 @@ enum InsightsPreview {
         let rows = sample?["cards"].map { InsightsFeedReader.cards($0).rows } ?? []
 
         // The turn-on picture is of a session with no head and no row, which is not read yet.
-        let session = request.name == .turnOn ? known[known.count - 1] : known[0]
+        let isUnread = request.name == .turnOn || request.name == .turnOnDone
+        let session = isUnread ? known[known.count - 1] : known[0]
         let page = SessionInsightsPage.make(
-            session: session, head: request.name == .turnOn ? nil : heads.first { $0.session == session.session },
-            row: request.name == .turnOn ? nil : rows.first { $0.session == session.session }, readFailed: false, clock: clock
+            session: session, head: isUnread ? nil : heads.first { $0.session == session.session },
+            row: isUnread ? nil : rows.first { $0.session == session.session }, readFailed: false, clock: clock
         )
         var initial = InsightsPageState()
         if request.name == .windowOpen {
@@ -366,9 +368,9 @@ enum InsightsPreview {
                                     page: page, clock: clock, sources: sources, initial: initial,
                                     menu: SessionInsightsMenu(turnOff: { nil }, deleteInsights: { nil })
                                 )
-                                if request.name == .turnOn {
+                                if isUnread {
                                     TurnOnOfferView(
-                                        phase: .offering(InsightsRecipient(
+                                        phase: request.name == .turnOnDone ? .done : .offering(InsightsRecipient(
                                             json: [:], words: "OpenAI-compatible API at https://inference.example.invalid/v1, model glm-5.2, using the key named EXAMPLE_API_KEY."
                                         )),
                                         isBusy: false, ask: {}, approve: {}, dismiss: {}
