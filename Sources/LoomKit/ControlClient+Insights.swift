@@ -434,6 +434,9 @@ public enum InsightsSwitchOn: Sendable, Equatable {
     /// Any other refusal, in its words.
     case refused(String)
 
+    /// What is shown when the daemon names a recipient and no words for it.
+    public static let missingWords = "The daemon did not say who would read this session."
+
     /// Sorts a `conflict` refusal of the switch, or nil when the refusal is not one of its answers.
     /// A `conflict` that names a recipient is the ask for approval, and the four fixed sentences
     /// are the daemon's own for the others.
@@ -446,7 +449,9 @@ public enum InsightsSwitchOn: Sendable, Equatable {
     public static func refusal(code: String, message: String, details: JSONValue?) -> InsightsSwitchOn? {
         guard code == "conflict" else { return nil }
         if let recipient = details?["recipient"], case .object = recipient {
-            return .needsApproval(InsightsRecipient(json: recipient, words: details?["words"]?.string ?? ""))
+            // An approval is of a sentence the owner can read. A recipient with no words is not offered.
+            guard let words = details?["words"]?.string, !words.isEmpty else { return .refused(missingWords) }
+            return .needsApproval(InsightsRecipient(json: recipient, words: words))
         }
         switch message {
         case "no summarize model is routed": return .noRoute
