@@ -75,7 +75,9 @@ final class InsightsContractTests: XCTestCase {
         try? FileManager.default.removeItem(at: running.root)
     }
 
-    private func connect(_ running: Running) async throws -> (DaemonHost, ControlClient) {
+    /// A control connection. With no `bearer` it is the owner's, from the endpoint record. With one it is
+    /// a member's, which the owner enrolled by digest.
+    private func connect(_ running: Running, bearer: String? = nil) async throws -> (DaemonHost, ControlClient) {
         var found: DaemonEndpoint?
         for _ in 0..<100 {
             found = try? DaemonDiscovery.discover(root: running.state)
@@ -86,7 +88,7 @@ final class InsightsContractTests: XCTestCase {
         let state = running.state
         let host = DaemonHost(open: {
             let endpoint = try DaemonDiscovery.discover(root: state)
-            return (endpoint, WebSocket(url: try endpoint.url(path: "/v2/control"), bearer: endpoint.token))
+            return (endpoint, WebSocket(url: try endpoint.url(path: "/v2/control"), bearer: bearer ?? endpoint.token))
         })
         await host.start()
         var connected = false
@@ -139,8 +141,7 @@ final class InsightsContractTests: XCTestCase {
     }
 
     /// The session panel's menu: turning a session off by the typed client is served and refuses a
-    /// session nobody holds with `not_found`, and deleting is answered as the refusal that today means
-    /// an unknown command (`insights.delete` is defined by 135 and not served yet), never as a crash.
+    /// session nobody holds with `not_found`, and so is deleting, which the daemon serves with the flag on.
     func testTheMenusSwitchOffAndDeleteAreTypedAgainstARealDaemon() async throws {
         let running = try await launch(port: 17748, insights: true)
         defer { stop(running) }
@@ -160,37 +161,174 @@ final class InsightsContractTests: XCTestCase {
             try await control.deleteInsights(session: stranger)
             XCTFail("a delete on a session nobody holds was served")
         } catch let error as InsightsError {
-            XCTAssertNotNil(error.refusal, "the refusal is typed: \(error)")
+            if error.refusal == .off { throw XCTSkip("this loomd does not serve insights.delete") }
+            XCTAssertEqual(error.refusal, .notFound, "a session nobody holds is not found: \(error)")
         }
         await control.close()
     }
 
-    /// Which of the commands the session tab would like are served. With the flag on, `sessions.insights`
-    /// (the model and the two facts folds), `insights.source` (a card's records) and `insights.delete` are
-    /// answered as an unknown command by the daemon this suite is pointed at, which the client types as off.
-    /// The case states that, so the day a daemon serves one the case fails and says so.
-    func testTheCommandsTheTabCannotUseYetAreUnknownToTheDaemon() async throws {
+    /// `sessions.insights` (a model's folds, which the tab does not read) is the one command the tab's design
+    /// names that the daemon still answers as an unknown one. The case states that, so the day a daemon
+    /// serves it the case fails and says so. `insights.source` and `insights.delete` are served now, and
+    /// the cases below hold them.
+    func testTheOneCommandTheTabDoesNotReadIsStillUnknownToTheDaemon() async throws {
         let running = try await launch(port: 17749, insights: true)
         defer { stop(running) }
         let (host, control) = try await connect(running)
         defer { Task { await host.stop() } }
         let current = await host.epoch()
         let epoch = try XCTUnwrap(current)
-        let session = "0198c0de-0000-7000-8000-000000000001"
-        let bodies: [(String, JSONValue)] = [
-            ("sessions.insights", ["session": .string(session), "epoch": .string(epoch)]),
-            ("insights.source", ["session": .string(session), "id": "f1", "epoch": .string(epoch)]),
-            ("insights.delete", ["session": .string(session), "confirm": "delete_insights", "epoch": .string(epoch)]),
-        ]
-        for (command, body) in bodies {
-            do {
-                _ = try await host.request(command, body: body, priority: .owner)
-                XCTFail("\(command) was served, so the tab can use it now")
-            } catch LoomError.server(let code, let message, _) {
-                XCTAssertEqual(message, "unsupported control command", "\(command) (\(code))")
-            }
+        do {
+            _ = try await host.request("sessions.insights", body: ["session": "0198c0de-0000-7000-8000-000000000001", "epoch": .string(epoch)], priority: .owner)
+            XCTFail("sessions.insights was served")
+        } catch LoomError.server(_, let message, _) {
+            XCTAssertEqual(message, "unsupported control command")
         }
         await control.close()
+    }
+
+    // MARK: Sources and delete
+
+    /// What a session with an owner and one observer needs: a daemon with the flag on, a running session,
+    /// and the observer's own control connection, enrolled by the owner under a credential it drew.
+    private struct Observed: @unchecked Sendable {
+        let running: Running
+        let owner: ControlClient
+        let ownerHost: DaemonHost
+        let observer: ControlClient
+        let observerHost: DaemonHost
+        let session: InsightSessionID
+    }
+
+    private func observed(port: Int) async throws -> Observed {
+        let running = try await launch(port: port, insights: true)
+        let (ownerHost, owner) = try await connect(running)
+
+        // A session in the owner's own workspace cannot be shared, so it is created with a domain of its own.
+        let record = try await owner.createSession(
+            requestKey: UUID().uuidString, workspace: running.workspace.path, name: "sources", configuration: running.config.path,
+            options: CreationOptions(isShareable: true)
+        )
+        do {
+            _ = try await owner.openUntilResident(sessionID: record.id)
+        } catch {
+            await owner.close()
+            await ownerHost.stop()
+            stop(running)
+            throw XCTSkip("this daemon cannot start a session here: \(error)")
+        }
+
+        let bearer = Claim.newCredential()
+        let current = await ownerHost.epoch()
+        let epoch = try XCTUnwrap(current)
+        _ = try await ownerHost.request("sessions.invite", body: [
+            "session_id": .string(record.id), "principal_id": "watcher-1", "name": "Watcher", "role": "observer",
+            "credential_digest": .string(Claim.digest(of: bearer)), "epoch": .string(epoch),
+        ], priority: .owner)
+        let (observerHost, observer) = try await connect(running, bearer: bearer)
+        return Observed(running: running, owner: owner, ownerHost: ownerHost, observer: observer, observerHost: observerHost, session: InsightSessionID(record.id))
+    }
+
+    private static func close(_ world: Observed) async {
+        await world.observer.close()
+        await world.owner.close()
+        await world.observerHost.stop()
+        await world.ownerHost.stop()
+    }
+
+    /// An observer may read a card's records. A model is never reached, so the session holds no card and no
+    /// record to return, and the case proves the authority and the typed refusals instead: an observer of a
+    /// running session is told the source is not there ("no such source"), where a session it does not hold
+    /// is told there is no such session. Neither is `forbidden` and neither is `off`.
+    func testAnObserversSourceReadPassesTheAuthorityAndRefusesAnUnknownCardByName() async throws {
+        let world = try await observed(port: 17751)
+        defer {
+            stop(world.running)
+            Task { await Self.close(world) }
+        }
+
+        do {
+            _ = try await world.observer.insightSource(session: world.session, card: "f1")
+            XCTFail("a card the session does not hold was answered")
+        } catch let error as InsightsError {
+            if error.refusal == .off { throw XCTSkip("this loomd does not serve insights.source") }
+            XCTAssertEqual(error.refusal, .notFound)
+        }
+
+        // The refusal's own words say which of the two it is, which the typed client does not carry.
+        let current = await world.observerHost.epoch()
+        let epoch = try XCTUnwrap(current)
+        func message(_ session: String) async throws -> String {
+            do {
+                _ = try await world.observerHost.request("insights.source", body: ["session": .string(session), "id": "f1", "epoch": .string(epoch)], priority: .background)
+                XCTFail("the read was answered")
+                return ""
+            } catch LoomError.server(let code, let message, _) {
+                XCTAssertEqual(code, "not_found")
+                return message
+            }
+        }
+        let held = try await message(world.session.rawValue)
+        let stranger = try await message("0198c0de-0000-7000-8000-000000000001")
+        XCTAssertEqual(held, "no such source")
+        XCTAssertEqual(stranger, "no such session")
+    }
+
+    /// The owner turns Insights on and then deletes. The daemon answers with the new generation, and the
+    /// next read of the heads says the session is off. A second
+    /// delete converges, because the control cell is already off.
+    func testTheOwnersDeleteLeavesTheSessionReadingOffAndConvergesWhenRepeated() async throws {
+        let world = try await observed(port: 17752)
+        defer {
+            stop(world.running)
+            Task { await Self.close(world) }
+        }
+
+        let probe = try await world.owner.switchInsightsOn(session: world.session, recipient: InsightsWire.probeRecipient)
+        guard case .needsApproval(let recipient) = probe else { return XCTFail("the probe answered \(probe)") }
+        let approved = try await world.owner.switchInsightsOn(session: world.session, recipient: recipient.json)
+        XCTAssertEqual(approved, .turnedOn)
+
+        // No model is reachable, so no copy has been built yet, and the delete still turns the session off.
+        try await world.owner.deleteInsights(session: world.session)
+        let after = try await world.owner.insightHeads(sessions: [world.session.rawValue])
+        XCTAssertEqual(after.heads.first?.status, .off, "the saved copy is the off stub")
+        let rows = try await world.owner.insightCards(sessions: [world.session.rawValue])
+        XCTAssertTrue(rows.rows.first?.cards.isEmpty ?? true, "no card survives a delete")
+
+        try await world.owner.deleteInsights(session: world.session)
+        let again = try await world.owner.insightHeads(sessions: [world.session.rawValue])
+        XCTAssertEqual(again.heads.first?.status, .off)
+    }
+
+    /// An observer holds the session and is still not its owner, so its delete is `forbidden`, and a delete of
+    /// a session it does not hold is `not_found`. Neither one changes the owner's Insights.
+    func testANonOwnersDeleteIsRefusedAndChangesNothing() async throws {
+        let world = try await observed(port: 17753)
+        defer {
+            stop(world.running)
+            Task { await Self.close(world) }
+        }
+
+        let probe = try await world.owner.switchInsightsOn(session: world.session, recipient: InsightsWire.probeRecipient)
+        guard case .needsApproval(let recipient) = probe else { return XCTFail("the probe answered \(probe)") }
+        _ = try await world.owner.switchInsightsOn(session: world.session, recipient: recipient.json)
+
+        do {
+            try await world.observer.deleteInsights(session: world.session)
+            XCTFail("an observer's delete was served")
+        } catch let error as InsightsError {
+            if error.refusal == .off { throw XCTSkip("this loomd does not serve insights.delete") }
+            XCTAssertEqual(error.refusal, .forbidden)
+        }
+        do {
+            try await world.observer.deleteInsights(session: InsightSessionID("0198c0de-0000-7000-8000-000000000001"))
+            XCTFail("a delete of a session nobody holds was served")
+        } catch let error as InsightsError {
+            XCTAssertEqual(error.refusal, .notFound)
+        }
+        let heads = try await world.owner.insightHeads(sessions: [world.session.rawValue])
+        XCTAssertNotEqual(heads.heads.first?.status, .off, "the refused delete left the owner's Insights on")
     }
 
     /// A running session: a recipient that is not the route's is refused with a conflict, and turning
