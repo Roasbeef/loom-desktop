@@ -127,6 +127,42 @@ final class InsightsCommandTests: XCTestCase {
         }
     }
 
+    /// `insights.source` asks for one card of one session and reads the records of the answer. Fixture:
+    /// client-protocol.md section 3.34a, whose reply is `{"session","id","records":[...]}`. It is a read,
+    /// so it is background traffic that waits behind a person's press, and an answer for another card is not
+    /// an answer to this one.
+    func testASourceReadSendsTheDocumentedBodyAndReadsTheRecords() async throws {
+        let answer = #"{"session":"0198c0de-0000-7000-8000-000000000001","id":"f60","records":[{"entry":"e1","seq":7120,"at":1795518900000,"by":"agent","name":null,"text":"429 twice","clipped":"no"}]}"#
+        let (client, exchange) = client { _, _ in try Self.json(answer) }
+        let read = try await client.insightSource(session: InsightSessionID(session), card: "f60")
+        XCTAssertEqual(read.records.map(\.text), ["429 twice"])
+        let sent = await exchange.sent
+        XCTAssertEqual(sent.map(\.cmd), ["insights.source"])
+        XCTAssertEqual(sent.map(\.priority), [.background])
+        XCTAssertEqual(sent[0].body, try json(#"{"session":"0198c0de-0000-7000-8000-000000000001","id":"f60","epoch":"ep-7f3a"}"#))
+
+        let (other, _) = self.client { _, _ in try Self.json(#"{"session":"0198c0de-0000-7000-8000-000000000001","id":"f61","records":[]}"#) }
+        do {
+            _ = try await other.insightSource(session: InsightSessionID(session), card: "f60")
+            XCTFail("an answer for another card was taken for this one")
+        } catch {
+            XCTAssertNotNil((error as? InsightsError)?.errorDescription)
+        }
+    }
+
+    /// The codes the two commands of this slice add are typed, so a page says what happened in words and
+    /// never shows a code. `busy` is the store and not the allowance, which has its own words.
+    func testTheRefusalsOfSourceAndDeleteAreTyped() {
+        XCTAssertEqual(InsightsRefusal(code: "busy", message: "x"), .storeBusy)
+        XCTAssertEqual(InsightsRefusal(code: "conflict", message: "the session moved away"), .conflict("the session moved away"))
+        XCTAssertEqual(InsightsRefusal(code: "not_resident", message: "open the session first"), .notResident)
+        XCTAssertEqual(InsightsRefusal(code: "unavailable", message: "Insights were read a moment ago; try again shortly."), .busy)
+        for refusal in [InsightsRefusal.storeBusy, .conflict(""), .notResident] {
+            XCTAssertFalse(refusal.words.isEmpty)
+            XCTAssertFalse(refusal.words.contains("_"), "a code was drawn: \(refusal.words)")
+        }
+    }
+
     /// The daemon refuses a list outside 1 to 24 (heads and press) or 1 to 8 (cards), and a repeated
     /// session, whole. The client refuses the same lists itself and sends nothing, so no read is spent.
     func testAListTheDaemonWouldRefuseIsNeverSent() async throws {
