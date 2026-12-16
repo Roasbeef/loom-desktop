@@ -180,6 +180,19 @@ public enum InsightsWire {
         ["session": .string(session), "switch": "off", "epoch": .string(epoch)]
     }
 
+    /// Turns one session's Insights on for a recipient. The daemon accepts only the recipient of the
+    /// route it holds, so a press with any other recipient is how a client reads that one.
+    public static func switchOnBody(session: String, recipient: JSONValue, epoch: String) -> JSONValue {
+        ["session": .string(session), "switch": "on", "recipient": recipient, "epoch": .string(epoch)]
+    }
+
+    /// A deliberately wrong recipient: no route points at this host, so the daemon answers a
+    /// `conflict` that names the real one, and nothing is stored.
+    public static let probeRecipient: JSONValue = [
+        "dialect": "openai", "scheme": "https", "host": "recipient-probe.invalid", "port": 443,
+        "path": "/v1", "key_name": .null, "profile": .null,
+    ]
+
     /// Deletes one session's saved Insights, which the daemon refuses unless `confirm` is the
     /// word it names.
     public static func deleteBody(session: String, epoch: String) -> JSONValue {
@@ -342,6 +355,27 @@ extension ControlClient {
         }
     }
 
+    /// Asks to turn the session's Insights on for `recipient`. The answer says whether it is on, or
+    /// what the owner must approve first, or why it cannot be turned on. Throws `InsightsError` for
+    /// every other failure.
+    public func switchInsightsOn(session: InsightSessionID, recipient: JSONValue) async throws -> InsightsSwitchOn {
+        do {
+            let body = try await request(
+                "insights.switch", body: InsightsWire.switchOnBody(session: session.rawValue, recipient: recipient, epoch: try await currentEpoch()),
+                priority: .owner
+            )
+            guard body["insights_switch"]?["switch"]?.string == "on" else {
+                throw InsightsError.failed(.protocolViolation("insights.switch did not answer on"))
+            }
+            return .turnedOn
+        } catch LoomError.server(let code, let message, let details) {
+            if let answer = InsightsSwitchOn.refusal(code: code, message: message, details: details) { return answer }
+            throw InsightsError(LoomError.server(code: code, message: message, details: details))
+        } catch {
+            throw InsightsError(error)
+        }
+    }
+
     /// Deletes the session's saved Insights. Protocol-change/135 defines it and the daemon
     /// does not serve it yet, so today it answers as an unknown command, which reads as
     /// `InsightsRefusal.off`. Throws `InsightsError`.
@@ -379,4 +413,58 @@ public protocol InsightsControl: Sendable {
 
 extension ControlClient: InsightsControl {
     public func epoch() async -> String? { await exchange.epoch() }
+}
+
+
+// MARK: Turning on
+
+/// What the daemon answered to a press of "turn on" (protocol-change/135, section 9).
+public enum InsightsSwitchOn: Sendable, Equatable {
+    /// The session's Insights are on.
+    case turnedOn
+    /// The press named a recipient that is not the route's. The owner decides whether the route's
+    /// recipient may read the session, and the press is made again with exactly this one.
+    case needsApproval(InsightsRecipient)
+    /// No `summarize` model is routed, so nothing could write the Insights.
+    case noRoute
+    /// The session moved to another daemon.
+    case movedAway
+    /// The route is too long to record.
+    case tooLong
+    /// Any other refusal, in its words.
+    case refused(String)
+
+    /// Sorts a `conflict` refusal of the switch, or nil when the refusal is not one of its answers.
+    /// A `conflict` that names a recipient is the ask for approval, and the four fixed sentences
+    /// are the daemon's own for the others.
+    ///
+    /// ## Examples
+    ///
+    /// ```swift
+    /// InsightsSwitchOn.refusal(code: "conflict", message: "no summarize model is routed", details: nil)  // .noRoute
+    /// ```
+    public static func refusal(code: String, message: String, details: JSONValue?) -> InsightsSwitchOn? {
+        guard code == "conflict" else { return nil }
+        if let recipient = details?["recipient"], case .object = recipient {
+            return .needsApproval(InsightsRecipient(json: recipient, words: details?["words"]?.string ?? ""))
+        }
+        switch message {
+        case "no summarize model is routed": return .noRoute
+        case "the session has moved away": return .movedAway
+        case "the route is too long to record": return .tooLong
+        default: return .refused(message)
+        }
+    }
+}
+
+/// The recipient of a session's route as the daemon described it: the object to send back, and the
+/// sentence that names who would read the session's text.
+public struct InsightsRecipient: Sendable, Equatable {
+    public let json: JSONValue
+    public let words: String
+
+    public init(json: JSONValue, words: String) {
+        self.json = json
+        self.words = words
+    }
 }
