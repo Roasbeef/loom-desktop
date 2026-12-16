@@ -32,10 +32,11 @@ public final class InsightsTurnOnHost {
     }
 
     private func send(_ event: InsightsTurnOn.Event, session: InsightSessionID, control: ControlClient) {
-        let before = core.phase
-        let effects = core.step(event)
-        if core.phase == .done, before != .done { turnedOn?() }
-        for effect in effects {
+        for effect in core.step(event) {
+            if effect == .turnedOn {
+                turnedOn?()
+                continue
+            }
             Task { [weak self] in
                 let answer = await Self.perform(effect, session: session, control: control)
                 self?.send(answer, session: session, control: control)
@@ -51,6 +52,8 @@ public final class InsightsTurnOnHost {
                 return .probed(try await control.switchInsightsOn(session: session, recipient: InsightsWire.probeRecipient))
             case .approve(let recipient):
                 return .answered(try await control.switchInsightsOn(session: session, recipient: recipient.json))
+            case .turnedOn:
+                return .dismissed
             }
         } catch {
             return .failed(SessionInsightsWords.turnOnFailed(InsightsError(error)))

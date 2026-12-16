@@ -50,6 +50,9 @@ public struct InsightsTurnOn: Sendable, Equatable {
         case probe
         /// Send the turn-on press with exactly this recipient.
         case approve(InsightsRecipient)
+        /// The Insights are on, so the page is read again. It is returned once, by the answer that
+        /// finished the flow, and not by the host watching the phase.
+        case turnedOn
     }
 
     public private(set) var phase = Phase.idle
@@ -102,7 +105,9 @@ public struct InsightsTurnOn: Sendable, Equatable {
     /// What an answer does, whichever press it answered.
     private mutating func settle(_ answer: InsightsSwitchOn) -> [Effect] {
         switch answer {
-        case .turnedOn: phase = .done
+        case .turnedOn:
+            phase = .done
+            return [.turnedOn]
         case .needsApproval(let recipient): phase = .offering(recipient)
         case .noRoute: phase = .declined(Self.noRouteWords)
         case .movedAway: phase = .declined(Self.movedAwayWords)

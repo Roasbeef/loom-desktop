@@ -42,6 +42,7 @@ public enum SessionInsightsContent: Sendable, Equatable {
 /// go, so only the owner has the menu or the offer, and only while a daemon is connected.
 public struct SessionInsightsControls: Sendable, Equatable {
     public let menu: Bool
+    public let turnOff: Bool
     public let turnOn: Bool
 
     /// The controls for a viewer's role, whether a daemon is connected, and the session's status.
@@ -54,11 +55,12 @@ public struct SessionInsightsControls: Sendable, Equatable {
     /// SessionInsightsControls.of(role: "observer", connected: true, status: .off)  // no menu, no offer
     /// ```
     public static func of(role: String, connected: Bool, status: InsightStatus) -> SessionInsightsControls {
-        guard role == "owner", connected else { return SessionInsightsControls(menu: false, turnOn: false) }
+        guard role == "owner", connected else { return SessionInsightsControls(menu: false, turnOff: false, turnOn: false) }
         switch status {
-        case .off, .notRead, .consent: return SessionInsightsControls(menu: true, turnOn: true)
+        // Off or never read, there is nothing to turn off. Delete stays in the menu.
+        case .off, .notRead, .consent: return SessionInsightsControls(menu: true, turnOff: false, turnOn: true)
         case .current, .behind, .working, .noRoute, .budget, .limit, .failed, .tooLarge:
-            return SessionInsightsControls(menu: true, turnOn: false)
+            return SessionInsightsControls(menu: true, turnOff: true, turnOn: false)
         }
     }
 }

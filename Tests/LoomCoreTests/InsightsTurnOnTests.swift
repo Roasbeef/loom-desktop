@@ -27,7 +27,7 @@ final class InsightsTurnOnTests: XCTestCase {
 
         // A second press while the first is out sends nothing.
         XCTAssertEqual(flow.step(.approvePressed), [])
-        _ = flow.step(.answered(.turnedOn))
+        XCTAssertEqual(flow.step(.answered(.turnedOn)), [.turnedOn], "the page is told once, by the answer")
         XCTAssertEqual(flow.phase, .done)
     }
 
@@ -86,6 +86,17 @@ final class InsightsTurnOnTests: XCTestCase {
         XCTAssertNil(InsightsSwitchOn.refusal(code: "forbidden", message: "only the owner switches insights", details: nil))
     }
 
+    func testARecipientWithNoWordsIsNeverOfferedForApproval() {
+        for words: JSONValue? in [nil, "", .int(3)] {
+            var details: [String: JSONValue] = ["recipient": ["host": "a.example"]]
+            if let words { details["words"] = words }
+            XCTAssertEqual(
+                InsightsSwitchOn.refusal(code: "conflict", message: "m", details: .object(details)),
+                .refused("The daemon did not say who would read this session.")
+            )
+        }
+    }
+
     func testTheProbeNamesAHostNoRouteHas() {
         XCTAssertEqual(InsightsWire.probeRecipient["host"]?.string, "recipient-probe.invalid")
     }
@@ -114,18 +125,18 @@ final class SessionInsightsPaneRuleTests: XCTestCase {
     func testOnlyTheOwnerHasTheMenuOrTheOffer() {
         for status in [InsightStatus.off, .notRead, .consent, .current] {
             for role in ["observer", "operator", ""] {
-                XCTAssertEqual(SessionInsightsControls.of(role: role, connected: true, status: status), SessionInsightsControls(menu: false, turnOn: false), role)
+                XCTAssertEqual(SessionInsightsControls.of(role: role, connected: true, status: status), SessionInsightsControls(menu: false, turnOff: false, turnOn: false), role)
             }
-            XCTAssertEqual(SessionInsightsControls.of(role: "owner", connected: false, status: status), SessionInsightsControls(menu: false, turnOn: false))
+            XCTAssertEqual(SessionInsightsControls.of(role: "owner", connected: false, status: status), SessionInsightsControls(menu: false, turnOff: false, turnOn: false))
         }
     }
 
     func testTheOwnerIsOfferedTurnOnForAnOffUnreadOrUnapprovedSessionOnly() {
         for status in [InsightStatus.off, .notRead, .consent] {
-            XCTAssertEqual(SessionInsightsControls.of(role: "owner", connected: true, status: status), SessionInsightsControls(menu: true, turnOn: true))
+            XCTAssertEqual(SessionInsightsControls.of(role: "owner", connected: true, status: status), SessionInsightsControls(menu: true, turnOff: false, turnOn: true))
         }
         for status in [InsightStatus.current, .behind, .working, .noRoute, .budget, .limit, .failed, .tooLarge] {
-            XCTAssertEqual(SessionInsightsControls.of(role: "owner", connected: true, status: status), SessionInsightsControls(menu: true, turnOn: false))
+            XCTAssertEqual(SessionInsightsControls.of(role: "owner", connected: true, status: status), SessionInsightsControls(menu: true, turnOff: true, turnOn: false))
         }
     }
 
@@ -141,5 +152,31 @@ final class SessionInsightsPaneRuleTests: XCTestCase {
 
     func testDeleteOnADaemonThatDoesNotServeItSaysSo() {
         XCTAssertEqual(SessionInsightsWords.deleteFailed(.refused(InsightsRefusal(code: "unavailable", message: "not enabled"))), "This daemon cannot delete insights yet.")
+    }
+}
+
+final class InsightsReadersTests: XCTestCase {
+    func testManySelectionsOpenTheHostOnceAndTheLastLeavingClosesIt() {
+        var readers = InsightsReaders()
+        var opens = 0
+        var closes = 0
+        func tally(_ effect: InsightsReaders.Effect?) {
+            if effect == .open { opens += 1 }
+            if effect == .close { closes += 1 }
+        }
+
+        // The inbox is shown, and then twenty threads are selected in turn: each remakes its pane,
+        // which leaves and arrives, with the inbox still there.
+        tally(readers.start())
+        for _ in 0..<20 {
+            tally(readers.start())
+            tally(readers.stop())
+        }
+        XCTAssertEqual(opens, 1)
+        XCTAssertEqual(closes, 0)
+        tally(readers.stop())
+        XCTAssertEqual(closes, 1)
+        XCTAssertNil(readers.stop(), "a stop with no reader does nothing")
+        XCTAssertEqual(readers.count, 0)
     }
 }
