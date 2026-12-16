@@ -106,7 +106,7 @@ struct InsightsScreen: View {
     private var page: some View {
         let clock = InsightsClock(now: Int(Date().timeIntervalSince1970 * 1000))
         let board = InsightsRule.board(
-            sessions: InsightsSessions.build(records: app.sessions, activity: app.activity, feed: app.attentionRows, saved: saved),
+            sessions: InsightsSessions.build(records: app.sessions, activity: app.activity, feed: app.attentionRows, saved: app.savedAttention),
             heads: host.feed.heads, rows: host.feed.rows, failedReads: host.feed.failedReads, clock: clock
         )
         return VStack(alignment: .leading, spacing: 0) {
@@ -123,19 +123,6 @@ struct InsightsScreen: View {
                 send: { handle($0) }
             )
         }
-    }
-
-    /// The catalogue's counts for saved sessions, across daemons. A daemon whose read
-    /// has not answered adds none, and its saved sessions are then "not checked".
-    private var saved: SavedReading {
-        var rows: [String: SavedAttention] = [:]
-        var anyRead = false
-        for daemon in app.daemons {
-            guard case .read(let read) = daemon.savedReading else { continue }
-            anyRead = true
-            rows.merge(read) { _, new in new }
-        }
-        return anyRead ? .read(rows) : .unchecked
     }
 
     /// What the page asks of the app. Marks never arrive here: the page saves them itself.

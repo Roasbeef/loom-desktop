@@ -1,0 +1,275 @@
+import LoomKit
+import MissionKit
+import SwiftUI
+
+// The Insights tab of a session's panel (docs/design-notes/session-insights.md in Loom,
+// section 9.2), and the same cards above an inbox timeline (section 9.3). Which words and
+// which cards the tab shows is `MissionKit.SessionInsightsPage`, worked out from the feed's
+// reads for this one session. This file draws, and it draws with the views the Agent feed
+// already has: `CalloutView`, `GroupView` and `InsightCardView`. It adds nothing to a card.
+//
+// Every word a session wrote is drawn with `Text(verbatim:)` by those views, so a model's
+// text is plain text here too: never Markdown, never a link.
+//
+// ## Flow
+//
+// `SessionInsightsView` owns the page's `InsightsPageState` and runs the same reducer the
+// feed does for a card, a fold and a mark. A press of "Mark caught up" leaves through
+// `catchUp`, which the host sends, and the tab changes only when the next read shows it. The
+// menu's two commands leave through `turnOff` and `deleteInsights`, which answer with words
+// when they failed. `SessionInsightsThread` draws the thread of an inbox row from the same page.
+
+/// What the tab's menu can do. Each answers nil when it worked, and the words when it did not.
+struct SessionInsightsMenu {
+    let turnOff: () async -> String?
+    let deleteInsights: () async -> String?
+}
+
+struct SessionInsightsView: View {
+    enum Layout {
+        case scrolling
+        case fullHeight
+    }
+
+    let page: SessionInsightsPage
+    let clock: InsightsClock
+    let sources: [InsightCardRef: [InsightSourceRecord]]
+    let menu: SessionInsightsMenu?
+    let saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)?
+    let catchUp: (InsightsMarkRequest) -> Void
+    let open: (InsightsOpen) -> Void
+
+    @State private var state: InsightsPageState
+    @State private var isSettledOpen = false
+    @State private var isConfirmingDelete = false
+    @State private var notice: String?
+
+    init(
+        page: SessionInsightsPage, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]] = [:],
+        initial: InsightsPageState = InsightsPageState(), menu: SessionInsightsMenu? = nil,
+        saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)? = nil,
+        catchUp: @escaping (InsightsMarkRequest) -> Void = { _ in }, open: @escaping (InsightsOpen) -> Void = { _ in },
+        settledOpen: Bool = false
+    ) {
+        self.page = page
+        self.clock = clock
+        self.sources = sources
+        self.menu = menu
+        self.saveMark = saveMark
+        self.catchUp = catchUp
+        self.open = open
+        _state = State(initialValue: initial)
+        _isSettledOpen = State(initialValue: settledOpen)
+    }
+
+    private var card: InsightsSessionCard { page.card }
+
+    private func act(_ action: InsightsAction) {
+        let outcome = InsightsPage.reduce(state, action, board: page.board)
+        state = outcome.state
+        guard let event = outcome.event else { return }
+        switch event {
+        case .cardMark(let mark):
+            guard let saveMark else { return }
+            let ref = InsightCardRef(session: mark.session, id: mark.card)
+            Task { act(.markAnswered(ref, await saveMark(mark))) }
+        case .open(let target):
+            open(target)
+        case .openNowChanged, .markAllCaughtUp:
+            break
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            if let notice {
+                Text(verbatim: notice).font(Theme.caption.weight(.semibold))
+            }
+            markRow
+            if let words = page.emptyWords {
+                Text(verbatim: words)
+                    .font(Theme.body)
+                    .foregroundStyle(InsightsText.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if hasBody { content }
+        }
+        .confirmationDialog("Delete this session's insights?", isPresented: $isConfirmingDelete) {
+            Button("Delete insights", role: .destructive) { Task { notice = await menu?.deleteInsights() } }
+        } message: {
+            Text("They are written again from the transcript the next time Insights are on. Your marks on them are lost.")
+        }
+    }
+
+    private var hasBody: Bool {
+        !card.callouts.isEmpty || !card.notes.isEmpty || !page.groups.isEmpty || page.fold != nil || page.settled != nil
+    }
+
+    // MARK: Header
+
+    /// The name, the state, what the Insights cover, and the menu.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                InsightStateGlyph(run: card.run)
+                Text(verbatim: card.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+                if let words = card.workspaceWords {
+                    Text(verbatim: words).font(Theme.caption).foregroundStyle(InsightsText.quiet).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Text(SessionInsightsPage.trialWords)
+                    .font(Theme.caption.weight(.semibold))
+                    .foregroundStyle(InsightsText.quiet)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+                    .accessibilityLabel("Trial feature")
+                if menu != nil { actions }
+            }
+            InsightsHeadLine(card: card, parts: .withoutWorkspace)
+                .padding(.leading, 18)
+        }
+    }
+
+    private var actions: some View {
+        Menu {
+            Button("Turn off for this session") { Task { notice = await menu?.turnOff() } }
+            Button("Delete insights\u{2026}", role: .destructive) { isConfirmingDelete = true }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Insights for this session")
+        .accessibilityLabel("Insights menu")
+    }
+
+    /// "5 new since Mon 18:00", and the one press that moves the mark.
+    @ViewBuilder
+    private var markRow: some View {
+        if card.pillWords != nil || page.markWords != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { markParts }
+                VStack(alignment: .leading, spacing: 6) { markParts }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var markParts: some View {
+        HStack(spacing: 8) {
+            if let pill = card.pillWords {
+                Text(verbatim: pill)
+                    .font(Theme.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+                    .fixedSize()
+            }
+            if let since = page.sinceWords {
+                Text(verbatim: since).font(Theme.caption).foregroundStyle(InsightsText.quiet)
+            }
+        }
+        if let words = page.markWords, let request = page.mark {
+            Spacer(minLength: 0)
+            Button { catchUp(request) } label: { Text(verbatim: words) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Moves your place to here. Opening the tab never does.")
+        }
+    }
+
+    // MARK: Cards
+
+    private var content: some View {
+        let openCard = page.board.openCard(state)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(card.callouts) { callout in
+                CalloutView(callout: callout, act: act)
+            }
+            ForEach(card.notes, id: \.self) { words in note(words) }
+            ForEach(page.groups) { group in
+                GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
+            }
+            if let fold = page.fold {
+                folded(fold, isOpen: Binding(get: { state.openFolds.contains(card.id) }, set: { _ in act(.toggleFold(card.id)) }), openCard: openCard)
+            }
+            if let settled = page.settled {
+                folded(settled, isOpen: $isSettledOpen, openCard: openCard)
+            }
+            if let words = card.incompleteWords { note(words) }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .surface()
+        .clipShape(.rect(cornerRadius: Theme.radius))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func note(_ words: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            Text(verbatim: words)
+                .font(Theme.caption)
+                .foregroundStyle(InsightsText.quiet)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func folded(_ fold: InsightsFold, isOpen: Binding<Bool>, openCard: InsightCardRef?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            DisclosureGroup(isExpanded: isOpen) {
+                ForEach(fold.groups) { group in
+                    GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(verbatim: fold.title).font(Theme.label)
+                    Text(verbatim: fold.detail).font(Theme.caption).foregroundStyle(InsightsText.quiet)
+                }
+            }
+            .padding(12)
+        }
+    }
+}
+
+/// The thread an inbox update or review opens with: "Where it stands" and the cards that are
+/// new, drawn with the same card views as the tab, and nothing else of it.
+struct SessionInsightsThread: View {
+    let page: SessionInsightsPage
+    let clock: InsightsClock
+    let saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)?
+
+    @State private var state = InsightsPageState()
+
+    private func act(_ action: InsightsAction) {
+        let outcome = InsightsPage.reduce(state, action, board: page.board)
+        state = outcome.state
+        guard case .cardMark(let mark)? = outcome.event, let saveMark else { return }
+        let ref = InsightCardRef(session: mark.session, id: mark.card)
+        Task { act(.markAnswered(ref, await saveMark(mark))) }
+    }
+
+    var body: some View {
+        let groups = page.thread
+        let openCard = page.board.openCard(state)
+        if !groups.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(groups) { group in
+                    GroupView(group: group, clock: clock, sources: [:], state: state, openCard: openCard, act: act)
+                }
+            }
+            .padding(.bottom, 4)
+            .surface()
+            .clipShape(.rect(cornerRadius: Theme.radius))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Insights for this session")
+        }
+    }
+}
