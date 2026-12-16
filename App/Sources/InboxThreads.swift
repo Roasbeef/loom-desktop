@@ -253,12 +253,22 @@ struct InboxPane: View {
         }
     }
 
+    /// A thread window is not under the inbox, so the thread section opens the read it draws from.
+    /// The host counts its readers, so the inbox and a thread window never close it on each other.
+    private var insightsReading: some View {
+        Color.clear.frame(height: 0)
+            .onAppear { model.startReadingInboxInsights() }
+            .task(id: model.insightSourceKey) { await model.syncInboxInsights() }
+            .onDisappear { model.stopReadingInboxInsights() }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
                     insightsThread
+                    insightsReading
                     content
                     HStack {
                         Button("Open Session") { model.destination = .session(sessionID) }

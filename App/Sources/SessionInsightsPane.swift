@@ -72,8 +72,26 @@ extension AppModel {
         )
     }
 
-    /// The new cards of each session, by id, which the inbox shows and never counts as a need.
-    var insightsNewCards: [String: Int] { InboxInsights.newCards(inboxInsights.feed.heads) }
+    /// The new cards of each session, by id, which the inbox shows and never counts as a need. It is
+    /// the count the session's own tab shows, read from the same heads and rows.
+    var insightsNewCards: [String: Int] { InboxInsights.newCards(heads: inboxInsights.feed.heads, rows: inboxInsights.feed.rows) }
+
+    /// A view that reads `inboxInsights` is on screen. The host opens with the first one.
+    func startReadingInboxInsights() {
+        inboxInsightsReaders += 1
+    }
+
+    /// A view that read `inboxInsights` left. The host closes with the last one.
+    func stopReadingInboxInsights() {
+        inboxInsightsReaders = max(0, inboxInsightsReaders - 1)
+        if inboxInsightsReaders == 0 { inboxInsights.close() }
+    }
+
+    /// Tells the host which sessions to read, and opens it while a view reads it.
+    func syncInboxInsights() async {
+        await inboxInsights.sync(insightSources)
+        if inboxInsightsReaders > 0 { inboxInsights.open() }
+    }
 }
 
 /// Sends one card's mark through a host. It is saved only once the daemon said so.
@@ -94,20 +112,22 @@ struct SessionInsightsPane: View {
     let host: InsightsHost
     let control: ControlClient?
 
+    /// The viewer's role on the session. Only the owner has the menu and the offer to turn on.
+    let role: String
+    @State private var turnOn = InsightsTurnOnHost()
+
     var body: some View {
-        switch host.feed.phase {
-        case .closed, .waiting, .empty:
-            message("Waiting for the daemon", "Insights are read once it is connected.")
-        case .loading where !hasData:
+        switch SessionInsightsContent.of(host.feed.phase, hasData: hasData) {
+        case .waiting(let title, let detail), .off(let title, let detail):
+            message(title, detail)
+        case .reading:
             ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-        case .off:
-            message("Insights are off", "This daemon does not serve Insights.")
-        case .failed(let words):
+        case .failed(let title, let detail):
             VStack(alignment: .leading, spacing: 8) {
-                message("Insights could not be read", words)
+                message(title, detail)
                 Button("Try again") { host.refresh() }
             }
-        case .loading, .loaded:
+        case .tab:
             tab
         }
     }
@@ -126,16 +146,21 @@ struct SessionInsightsPane: View {
         let id = InsightSessionID(record.id)
         let clock = InsightsClock(now: Int(Date().timeIntervalSince1970 * 1000))
         let page = model.insightsPage(for: record, in: host, clock: clock)
+        let controls = SessionInsightsControls.of(role: role, connected: control != nil, status: page.status)
         return VStack(alignment: .leading, spacing: 8) {
             if let note = host.feed.note {
                 Text(verbatim: note).font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
             SessionInsightsView(
-                page: page, clock: clock, menu: control == nil ? nil : menu(id),
+                page: page, clock: clock, menu: controls.menu ? menu(id) : nil,
                 saveMark: { await save($0) },
                 catchUp: { host.catchUp([InsightCaughtUpEntry(session: $0.session, markTo: $0.markTo, view: $0.view)]) },
                 open: { handle($0) }
             )
+            if controls.turnOn, let control {
+                TurnOnOffer(host: turnOn, session: id, control: control)
+                    .onAppear { turnOn.turnedOn = { host.refresh() } }
+            }
         }
     }
 
@@ -160,7 +185,7 @@ struct SessionInsightsPane: View {
                     host.refresh()
                     return nil
                 } catch {
-                    return InsightsError(error).errorDescription ?? "Insights could not be turned off."
+                    return SessionInsightsWords.turnOffFailed(InsightsError(error))
                 }
             },
             deleteInsights: {
@@ -170,9 +195,7 @@ struct SessionInsightsPane: View {
                     host.refresh()
                     return nil
                 } catch {
-                    // The daemon answers an unknown command as "off", and it has no delete yet.
-                    if InsightsError(error).refusal == .off { return "This daemon cannot delete insights yet." }
-                    return InsightsError(error).errorDescription ?? "Insights could not be deleted."
+                    return SessionInsightsWords.deleteFailed(InsightsError(error))
                 }
             }
         )

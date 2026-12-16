@@ -642,6 +642,13 @@ final class AppModel {
     /// thread an update opens with. It is not the Agent feed's, which closes when its page does.
     let inboxInsights = InsightsHost()
 
+    /// How many views read `inboxInsights` now: the inbox, and each thread window. The host is open
+    /// while any is on screen, so closing one view never stops the read another still needs.
+    @ObservationIgnored var inboxInsightsReaders = 0
+
+    /// The phase of the open session panel's own Insights feed, as a word, for the debug snapshot.
+    @ObservationIgnored var inspectorInsightsPhase = ""
+
     var destination: Destination? = .mission
 
     /// Rename, stop, archive and delete in flight, with the question each asks.

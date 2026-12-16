@@ -1,4 +1,6 @@
+import LoomCore
 import LoomKit
+import LoomShell
 import MissionKit
 import SwiftUI
 
@@ -288,5 +290,39 @@ struct NewCardsBadge: View {
             .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
             .fixedSize()
             .accessibilityLabel(words)
+    }
+}
+
+/// The offer to turn a session's Insights on, which names who would read the session before the
+/// owner approves. What it shows and when is `LoomCore.InsightsTurnOn`; this view draws it.
+struct TurnOnOffer: View {
+    let host: InsightsTurnOnHost
+    let session: InsightSessionID
+    let control: ControlClient
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch host.core.phase {
+            case .idle, .done:
+                Button("Turn on Insights for this session…") { host.ask(session: session, control: control) }
+            case .probing:
+                ProgressView().controlSize(.small)
+            case .offering(let recipient), .approving(let recipient):
+                Text("Turn on Insights?").font(Theme.label)
+                Text(verbatim: recipient.words).font(Theme.body).foregroundStyle(InsightsText.quiet)
+                HStack {
+                    Button("Approve and turn on") { host.approve(session: session, control: control) }
+                        .disabled(host.core.isBusy)
+                    Button("Not now") { host.dismiss(session: session, control: control) }
+                        .disabled(host.core.isBusy)
+                }
+            case .declined(let words), .failed(let words):
+                Text(verbatim: words).font(Theme.body).foregroundStyle(InsightsText.quiet)
+                Button("Try again") { host.ask(session: session, control: control) }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surface(fill: Theme.tint, radius: Theme.radius)
     }
 }

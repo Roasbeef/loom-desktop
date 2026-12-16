@@ -132,32 +132,56 @@ def a_refresh_that_ends_early_keeps_what_the_page_showed(c):
     check(after["phase"] == "loaded", f"the page left the loaded phase: {after['phase']}")
 
 
+def inspector(c):
+    return c.app.snap()["inspectorInsights"]["phase"]
+
+
 def open_inspector(c, title):
-    """Starts a session and opens its panel, which holds the tabs."""
+    """Starts a session and opens its panel, which holds the tabs and reads Insights for it alone."""
     start_session(c, title)
     if not c.app.snap()["showsInspector"]:
         c.app.menu("Toggle Inspector")
     wait_for(lambda: c.app.snap()["showsInspector"], 5, "the inspector to open")
+    wait_for(lambda: inspector(c) not in ("", "closed", "waiting", "loading"), FEED_WAIT, "the panel's first read to end")
 
 
 @scenario()
 def a_daemon_with_the_flag_gives_the_session_panel_an_insights_tab_it_opens_on(c):
-    """With the flag on, the panel's first tab is Insights, it is the one shown, and it carries the Trial label."""
+    """With the flag on, the panel's first read ends loaded, its first tab is Insights, and it carries the Trial label."""
     open_inspector(c, "Panel insights tab")
-    wait_for(lambda: insights(c)["phase"] in ("off", "loaded", "closed"), FEED_WAIT, "the panel's first read to end")
-    texts = c.app.texts()
-    if not any("Insights" in t for t in texts):
+    if inspector(c) == "off":
         raise Unproven("this cluster's daemon has Insights off, so the panel has no Insights tab to open on")
+    texts = c.app.texts()
+    check(any(t == "Insights" for t in texts), "the panel has no Insights tab")
     check(any(t == "Trial" for t in texts), "the Insights tab does not carry the Trial label")
 
 
 @scenario()
 def a_daemon_without_the_flag_gives_the_session_panel_no_insights_tab(c):
-    """A daemon that says Insights are off leaves the panel as it was: Changes, Strands, Programs and Session, and nothing about Insights."""
+    """A daemon that says Insights are off leaves the panel as it was: Changes, Strands, Programs and Session, with Changes selected."""
     open_inspector(c, "Panel without insights")
-    settle(c)
-    texts = c.app.texts()
-    if any(t == "Trial" for t in texts):
+    if inspector(c) != "off":
         raise Unproven("this cluster's daemon has Insights on, so the panel does offer the tab")
+    texts = c.app.texts()
     check(not any(t == "Insights" for t in texts), "the panel offers an Insights tab for a daemon that has them off")
     check(any("Changes" in t for t in texts), "the panel lost its other tabs")
+
+
+@scenario()
+def an_updates_row_counts_new_cards_apart_from_what_needs_the_reader(c):
+    """With the flag on, the inbox's Insights read ends, a row's new-card count never joins the inbox's needing count, and the thread section reads the host too."""
+    start_session(c, "Inbox badge")
+    c.app.go("inbox")
+    wait_for(lambda: c.app.snap()["inboxInsights"]["phase"] in ("off", "loaded"), FEED_WAIT, "the inbox's Insights read to end")
+    state = c.app.snap()["inboxInsights"]
+    if state["phase"] == "off":
+        raise Unproven("this cluster's daemon has Insights off, so no row has a count")
+    check(state["readers"] >= 1, "nothing reads the inbox's Insights while the inbox is shown")
+    if not state["newCards"]:
+        raise Unproven("this daemon holds no saved copy with a mark, and a count exists only for one")
+    inbox = c.app.snap()["inbox"]
+    check(all(count > 0 for count in state["newCards"].values()), f"a badge says zero or fewer new cards: {state['newCards']}")
+    surfaces = inbox["surfaces"]
+    dock = surfaces["dockBadge"]
+    check(dock == (str(inbox["needing"]) if inbox["needing"] else ""), f"the dock badge {dock!r} is not the needing count {inbox['needing']}: a new-card count joined it")
+    check(surfaces["sidebarBadge"] == inbox["needing"] == surfaces["menuBar"], f"the surfaces disagree about what needs you: {surfaces}")

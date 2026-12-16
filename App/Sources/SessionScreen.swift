@@ -1170,6 +1170,10 @@ private struct SessionInspector: View {
 
     private var tabs: [InspectorTab] { InspectorTab.shown(offer) }
 
+    /// The pickers show the tab the panel draws, not the remembered one: with Insights off, a first
+    /// visit remembers Insights and draws Changes, and the segment selected must be Changes.
+    private var shownTab: Binding<InspectorTab> { Binding(get: { tab }, set: { chosen = $0 }) }
+
     /// Held here and not in the pane, which is made again on every change of tab.
     @State private var folds = ChangeFolds()
 
@@ -1180,7 +1184,11 @@ private struct SessionInspector: View {
                 await insights.sync([InsightsHost.Source(id: record.id, control: control, sessions: [record.id])])
                 insights.open()
             }
-            .onDisappear { insights.close() }
+            .onChange(of: insights.feed.phase, initial: true) { _, phase in model.inspectorInsightsPhase = phase.word }
+            .onDisappear {
+                insights.close()
+                model.inspectorInsightsPhase = ""
+            }
     }
 
     private var inspector: some View {
@@ -1191,13 +1199,13 @@ private struct SessionInspector: View {
             // segments of symbols, which keep their titles for VoiceOver and as
             // tooltips, and a pop-up menu only below that.
             ViewThatFits(in: .horizontal) {
-                Picker("Inspector", selection: $chosen) { tabLabels(.titleOnly) }
+                Picker("Inspector", selection: shownTab) { tabLabels(.titleOnly) }
                     .pickerStyle(.segmented)
                     .fixedSize()
-                Picker("Inspector", selection: $chosen) { tabLabels(.iconOnly) }
+                Picker("Inspector", selection: shownTab) { tabLabels(.iconOnly) }
                     .pickerStyle(.segmented)
                     .fixedSize()
-                Picker("Inspector", selection: $chosen) { tabLabels(.titleOnly) }
+                Picker("Inspector", selection: shownTab) { tabLabels(.titleOnly) }
                     .pickerStyle(.menu)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1208,7 +1216,7 @@ private struct SessionInspector: View {
             ScrollView {
                 Group {
                     switch tab {
-                    case .insights: SessionInsightsPane(record: record, host: insights, control: control)
+                    case .insights: SessionInsightsPane(record: record, host: insights, control: control, role: controller.role)
                     case .changes: ChangesPane(controller: controller, folds: $folds)
                     case .agents: StrandsPane(controller: controller)
                     case .details: DetailsPane(record: record, controller: controller, placement: placement)

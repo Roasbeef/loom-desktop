@@ -304,7 +304,7 @@ enum InsightsPreview {
             let first = sources.keys.first { $0.session == session.session }?.id ?? page.groups.first?.cards.first?.ref.id ?? ""
             initial = InsightsPage.reduce(initial, .toggleCard(InsightCardRef(session: session.session, id: first)), board: page.board).state
         }
-        let newCounts = InboxInsights.newCards(heads)
+        let newCounts = InboxInsights.newCards(heads: heads, rows: rows)
 
         return Group {
             if request.name == .updateRow {
