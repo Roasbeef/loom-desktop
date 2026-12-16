@@ -43,7 +43,9 @@ public enum InspectorTab: String, CaseIterable, Identifiable, Sendable {
 
     /// Whether the daemon holding the session serves Insights.
     public enum Offer: Sendable, Equatable {
-        /// Not asked yet, or no daemon connected. The tab is drawn and says it is reading.
+        /// Not asked yet, or no daemon connected. The tab is drawn and says it is reading. This is
+        /// deliberate: the panel opens before the first read answers, and Insights stays first so the
+        /// panel does not shift under the reader. A daemon that then says off removes the tab once.
         case unknown
         case present
         /// The daemon answered that Insights are off. There is no tab, and nothing about it.
@@ -85,17 +87,8 @@ public struct SessionInsightsPage: Sendable, Equatable {
     public let settled: InsightsFold?
     /// Why the tab holds no cards, in words, or nil when it holds some.
     public let emptyWords: String?
-
-    /// How many records of Loom's own say the reader is needed. It is never a count of cards.
-    public var needsCount: Int { card.callouts.count }
-
-    public var needsWords: String? {
-        switch needsCount {
-        case 0: return nil
-        case 1: return "1 thing needs you"
-        default: return "\(needsCount) things need you"
-        }
-    }
+    /// The session's Insights status, which decides whether the turn-on offer is made.
+    public let status: InsightStatus
 
     /// "Where it stands" and the cards new since the mark, for the thread above an inbox
     /// timeline. Nil when the session has neither.
@@ -116,8 +109,7 @@ public struct SessionInsightsPage: Sendable, Equatable {
         let entry = InsightsRule.Entry(session: session, head: head, row: row, readFailed: readFailed)
         let card = InsightsRule.sessionCard(entry, clock: clock)
         let marking = InsightsRule.marking(carded: [entry], others: [], clock: clock)
-        var count: Int?
-        if case .known(let known) = entry.newCount { count = known }
+        let count = newCards(head: head, row: row)
         let target = marking.targets.first
         let (groups, settled) = taking(settled: card.groups, session: card.id)
         let (older, oldSettled) = taking(settled: card.fold?.groups ?? [], session: card.id)
@@ -152,8 +144,27 @@ public struct SessionInsightsPage: Sendable, Equatable {
             mark: count == 0 ? nil : marking.requests.first,
             markWords: count == 0 ? nil : target.map { "Mark caught up " + $0.toWords },
             groups: groups, fold: fold, settled: settledFold,
-            emptyWords: isBare ? emptyWords(entry) : nil
+            emptyWords: isBare ? emptyWords(entry) : nil, status: entry.status
         )
+    }
+
+    /// The new cards since the reader's mark, or nil when there is no mark or the count is not
+    /// known. This is the one count: the tab's "N new" and the Updates row's badge both read it,
+    /// so the two cannot disagree about the same session.
+    ///
+    /// ## Examples
+    ///
+    /// ```swift
+    /// SessionInsightsPage.newCards(head: head, row: row)  // 8
+    /// ```
+    public static func newCards(head: InsightHead?, row: InsightRow?) -> Int? {
+        let placeholder = InsightsSession(
+            session: head?.session ?? row?.session ?? InsightSessionID(""), name: "", workspace: "", run: .unknown, runAt: nil,
+            needs: .notChecked, asks: [], approvals: 0, stuck: 0
+        )
+        let entry = InsightsRule.Entry(session: placeholder, head: head, row: row, readFailed: false)
+        if case .known(let known) = entry.newCount { return known }
+        return nil
     }
 
     /// The cards of kind `settled` taken out of some groups, which keep the rest.
@@ -195,7 +206,9 @@ public struct SessionInsightsPage: Sendable, Equatable {
         case .working:
             if let count = entry.head?.newerRecords, count > 0 { return "Catching up: \(count) records to read." }
             return "Catching up."
-        case .current, .behind: return "Nothing to show yet."
+        case .current, .behind:
+            // A copy with cards whose row could not be read is not an empty one.
+            return entry.row == nil && entry.readFailed ? "The cards could not be read." : "Nothing to show yet."
         }
     }
 }

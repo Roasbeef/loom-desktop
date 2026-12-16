@@ -56,22 +56,26 @@ final class SessionInsightsPageTests: XCTestCase {
         XCTAssertEqual(SessionInsightsPage.trialWords, "Trial")
     }
 
-    func testWhatNeedsTheReaderIsACountOfLoomsRecordsAndNeverOfCards() throws {
-        let page = try page()
-        XCTAssertEqual(page.needsCount, 1)
-        XCTAssertEqual(page.needsWords, "1 thing needs you")
-        XCTAssertEqual(page.card.callouts.first?.tagWords, "Needs you")
+    func testTheTabsPillAndTheUpdatesBadgeAreOneCount() throws {
+        let heads = try InsightsSample.sampleHeads().heads
+        let rows = try InsightsSample.sampleRows().rows
+        let badges = InboxInsights.newCards(heads: heads, rows: rows)
+        for head in heads {
+            let page = SessionInsightsPage.make(
+                session: InsightsSample.session(head.session.rawValue, "n", "w", .running), head: head,
+                row: rows.first { $0.session == head.session }, readFailed: false, clock: InsightsSample.clock
+            )
+            XCTAssertEqual(badges[head.session.rawValue], (page.newCards ?? 0) > 0 ? page.newCards : nil, head.session.rawValue)
+        }
+    }
 
-        // A session with eight new cards and nothing from Loom's records needs no one.
-        let quiet = SessionInsightsPage.make(
-            session: InsightsSample.session("s-gateway", "gateway-retries", "loom", .running),
-            head: try InsightsSample.sampleHeads().heads.first { $0.session.rawValue == "s-gateway" },
-            row: try InsightsSample.sampleRows().rows.first { $0.session.rawValue == "s-gateway" },
-            readFailed: false, clock: InsightsSample.clock
-        )
-        XCTAssertEqual(quiet.newCards, 8)
-        XCTAssertEqual(quiet.needsCount, 0)
-        XCTAssertNil(quiet.needsWords)
+    func testAMissingRowThatFailedToReadIsNotAnEmptyTab() throws {
+        let head = try XCTUnwrap(InsightsSample.sampleHeads().heads.first { $0.status == .current || $0.status == .behind })
+        let session = InsightsSample.session(head.session.rawValue, "docs", "w", .running)
+        let failed = SessionInsightsPage.make(session: session, head: head, row: nil, readFailed: true, clock: InsightsSample.clock)
+        let waiting = SessionInsightsPage.make(session: session, head: head, row: nil, readFailed: false, clock: InsightsSample.clock)
+        XCTAssertEqual(failed.emptyWords, "The cards could not be read.")
+        XCTAssertEqual(waiting.emptyWords, "Nothing to show yet.")
     }
 
     func testNewCardsAndOpenProblemsComeFirstAndTheRestIsFolded() throws {
@@ -160,7 +164,7 @@ final class SessionInsightsPageTests: XCTestCase {
 
     func testAnUpdateRowCountsNewCardsAndNeverJoinsTheNeedCount() throws {
         let heads = try InsightsSample.sampleHeads().heads
-        let counts = InboxInsights.newCards(heads)
+        let counts = InboxInsights.newCards(heads: heads, rows: [])
         XCTAssertEqual(counts["s-gateway"], 8)
         XCTAssertNil(counts["s-docs"])
         XCTAssertEqual(InboxInsights.words(8), "8 new cards")
@@ -178,7 +182,7 @@ final class SessionInsightsPageTests: XCTestCase {
     func testAHeadWithoutAMarkOrRepeatedCountsNothing() throws {
         let heads = try InsightsSample.sampleHeads().heads
         XCTAssertTrue(heads.contains { $0.mark == nil })
-        let counts = InboxInsights.newCards(heads)
+        let counts = InboxInsights.newCards(heads: heads, rows: [])
         for head in heads where head.mark == nil { XCTAssertNil(counts[head.session.rawValue]) }
     }
 }

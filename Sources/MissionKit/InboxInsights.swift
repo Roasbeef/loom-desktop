@@ -7,18 +7,21 @@ import LoomKit
 // "waiting" subtitle, and nothing here can add to `InboxBoard.needing`.
 
 public enum InboxInsights {
-    /// The new cards of each session whose head gives a count above zero, by session id.
-    /// A head with no mark, no count or a repeated copy says nothing, and so has no entry.
+    /// The new cards of each session that has a count above zero, by session id, from the heads
+    /// and rows a host read. It is `SessionInsightsPage.newCards`, the count the tab's pill shows, so
+    /// a session's badge and its tab say the same number. A session with no mark or no known
+    /// count says nothing, and so has no entry.
     ///
     /// ## Examples
     ///
     /// ```swift
-    /// InboxInsights.newCards(heads)["s-gateway"]  // 5
+    /// InboxInsights.newCards(heads: heads, rows: rows)["s-gateway"]  // 8
     /// ```
-    public static func newCards(_ heads: [InsightHead]) -> [String: Int] {
+    public static func newCards(heads: [InsightHead], rows: [InsightRow]) -> [String: Int] {
         var found: [String: Int] = [:]
-        for head in heads where !head.isRepeated && head.mark != nil {
-            if let count = head.newCards, count > 0 { found[head.session.rawValue] = count }
+        for head in heads {
+            let row = rows.first { $0.session == head.session }
+            if let count = SessionInsightsPage.newCards(head: head, row: row), count > 0 { found[head.session.rawValue] = count }
         }
         return found
     }
