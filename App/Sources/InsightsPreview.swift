@@ -46,7 +46,7 @@ import SwiftUI
 enum InsightsPreview {
     static let flag = "--insights-preview"
 
-    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty|session-tab|session-tab-open|thread|window|window-open|update-row> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
+    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty|session-tab|session-tab-open|thread|window|window-open|update-row|turn-on> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
 
     enum Name: String {
         case feed
@@ -67,6 +67,8 @@ enum InsightsPreview {
         case window
         case windowOpen = "window-open"
         case updateRow = "update-row"
+        /// The tab of a session that has not been read, with the offer to turn Insights on.
+        case turnOn = "turn-on"
     }
 
     enum Scheme: String {
@@ -175,11 +177,11 @@ enum InsightsPreview {
             apply(.askToConfirm)
         case .otherOpen:
             if let session = board.others.first?.id { apply(.toggleOther(session)) }
-        case .sessionTab, .sessionTabOpen, .thread, .window, .windowOpen, .updateRow:
+        case .sessionTab, .sessionTabOpen, .thread, .window, .windowOpen, .updateRow, .turnOn:
             break
         }
 
-        if [.window, .windowOpen, .updateRow].contains(request.name) {
+        if [.window, .windowOpen, .updateRow, .turnOn].contains(request.name) {
             let picture = windowPicture(request, sample: sample, clock: clock, sources: sources)
             guard let png = render(picture, width: request.width, scheme: request.scheme) else {
                 fail("insights preview: the picture could not be drawn")
@@ -294,10 +296,12 @@ enum InsightsPreview {
         let known = sample.map(sessions) ?? []
         let heads = sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? []
         let rows = sample?["cards"].map { InsightsFeedReader.cards($0).rows } ?? []
-        let session = known[0]
+
+        // The turn-on picture is of a session with no head and no row, which is not read yet.
+        let session = request.name == .turnOn ? known[known.count - 1] : known[0]
         let page = SessionInsightsPage.make(
-            session: session, head: heads.first { $0.session == session.session },
-            row: rows.first { $0.session == session.session }, readFailed: false, clock: clock
+            session: session, head: request.name == .turnOn ? nil : heads.first { $0.session == session.session },
+            row: request.name == .turnOn ? nil : rows.first { $0.session == session.session }, readFailed: false, clock: clock
         )
         var initial = InsightsPageState()
         if request.name == .windowOpen {
@@ -357,10 +361,20 @@ enum InsightsPreview {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         ScrollView {
-                            SessionInsightsView(
-                                page: page, clock: clock, sources: sources, initial: initial,
-                                menu: SessionInsightsMenu(turnOff: { nil }, deleteInsights: { nil })
-                            )
+                            VStack(alignment: .leading, spacing: 8) {
+                                SessionInsightsView(
+                                    page: page, clock: clock, sources: sources, initial: initial,
+                                    menu: SessionInsightsMenu(turnOff: { nil }, deleteInsights: { nil })
+                                )
+                                if request.name == .turnOn {
+                                    TurnOnOfferView(
+                                        phase: .offering(InsightsRecipient(
+                                            json: [:], words: "OpenAI-compatible API at https://inference.example.invalid/v1, model glm-5.2, using the key named EXAMPLE_API_KEY."
+                                        )),
+                                        isBusy: false, ask: {}, approve: {}, dismiss: {}
+                                    )
+                                }
+                            }
                         }
                     }
                     .padding(12)

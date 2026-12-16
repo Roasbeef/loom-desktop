@@ -301,24 +301,40 @@ struct TurnOnOffer: View {
     let control: ControlClient
 
     var body: some View {
+        TurnOnOfferView(
+            phase: host.core.phase, isBusy: host.core.isBusy,
+            ask: { host.ask(session: session, control: control) },
+            approve: { host.approve(session: session, control: control) },
+            dismiss: { host.dismiss(session: session, control: control) }
+        )
+    }
+}
+
+/// The offer drawn from a phase, so the debug preview draws the same view with no daemon.
+struct TurnOnOfferView: View {
+    let phase: InsightsTurnOn.Phase
+    let isBusy: Bool
+    let ask: () -> Void
+    let approve: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            switch host.core.phase {
+            switch phase {
             case .idle, .done:
-                Button("Turn on Insights for this session…") { host.ask(session: session, control: control) }
+                Button("Turn on Insights for this session…", action: ask)
             case .probing:
                 ProgressView().controlSize(.small)
             case .offering(let recipient), .approving(let recipient):
                 Text("Turn on Insights?").font(Theme.label)
                 Text(verbatim: recipient.words).font(Theme.body).foregroundStyle(InsightsText.quiet)
                 HStack {
-                    Button("Approve and turn on") { host.approve(session: session, control: control) }
-                        .disabled(host.core.isBusy)
-                    Button("Not now") { host.dismiss(session: session, control: control) }
-                        .disabled(host.core.isBusy)
+                    Button("Approve and turn on", action: approve).disabled(isBusy)
+                    Button("Not now", action: dismiss).disabled(isBusy)
                 }
             case .declined(let words), .failed(let words):
                 Text(verbatim: words).font(Theme.body).foregroundStyle(InsightsText.quiet)
-                Button("Try again") { host.ask(session: session, control: control) }
+                Button("Try again", action: ask)
             }
         }
         .padding(10)
