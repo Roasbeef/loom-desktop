@@ -91,6 +91,9 @@ public struct InsightsFeed: Sendable, Equatable {
         /// A card was opened, so the records it rests on are wanted. One that is already being
         /// asked for is not asked for again.
         case sourceWanted(InsightCardRef)
+        /// The daemon deleted this session's insights. Card ids can repeat when they are turned on
+        /// again, so nothing kept or asked for under the old set may be shown for the new one.
+        case insightsDeleted(InsightSessionID)
     }
 
     public enum MarkResult: Sendable, Equatable {
@@ -171,7 +174,8 @@ public struct InsightsFeed: Sendable, Equatable {
         case read(DaemonID)
         case mark(DaemonID, MarkPress)
         case catchUp(DaemonID)
-        case source(DaemonID, InsightCardRef)
+        /// The card is nil once its session's insights were deleted: the answer only frees the place.
+        case source(DaemonID, InsightCardRef?)
     }
 
     private var isOpen = false
@@ -231,7 +235,7 @@ public struct InsightsFeed: Sendable, Equatable {
     /// The cards whose records are queued or out to a daemon.
     private var asking: Set<InsightCardRef> {
         var refs = Set(daemons.values.flatMap(\.wanted))
-        for case .source(_, let ref) in pending.values { refs.insert(ref) }
+        for case .source(_, let ref?) in pending.values { refs.insert(ref) }
         return refs
     }
 
@@ -322,6 +326,8 @@ public struct InsightsFeed: Sendable, Equatable {
             catchUpPressed(entries, now: now)
         case .sourceWanted(let ref):
             sourceWanted(ref)
+        case .insightsDeleted(let session):
+            insightsDeleted(session)
         }
         for id in daemons.keys.sorted() { pump(id, now: now, into: &effects) }
         return effects
@@ -505,6 +511,7 @@ public struct InsightsFeed: Sendable, Equatable {
             guard var daemon = daemons[id], daemon.outstanding == token else { return }
             daemon.outstanding = nil
             daemons[id] = daemon
+            guard let ref else { return }
             switch answer {
             case .source(let read): sources[ref] = .read(read)
             case .error(let error): sources[ref] = .refused(SessionInsightsWords.sourceFailed(error))
@@ -536,6 +543,16 @@ public struct InsightsFeed: Sendable, Equatable {
         let token = take()
         pending[token] = .mark(holder, press)
         effects.append(.sendMark(token, holder, press))
+    }
+
+    /// Forgets every record kept, queued or out for the session. A read already out still holds the
+    /// daemon's place until it answers, and its answer is dropped.
+    private mutating func insightsDeleted(_ session: InsightSessionID) {
+        sources = sources.filter { $0.key.session != session }
+        for id in daemons.keys { daemons[id]?.wanted.removeAll { $0.session == session } }
+        for (token, what) in pending {
+            if case .source(let id, let ref?) = what, ref.session == session { pending[token] = .source(id, nil) }
+        }
     }
 
     /// Queues one card's records for the daemon that holds its session. A session no connected

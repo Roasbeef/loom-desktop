@@ -196,6 +196,30 @@ final class InsightsHostTests: XCTestCase {
         await s.daemon.stop()
     }
 
+    /// After a delete, the same card id opened again reads afresh and shows no record of the deleted set.
+    func testADeleteDropsTheKeptRecordsBeforeTheSameIdIsOpenedAgain() async {
+        let s = await setup(seeded())
+        s.host.open()
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        let card = InsightCardRef(session: InsightSessionID("a1"), id: "a")
+        s.host.wantSources(card)
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await until(s) { self.count(s, "insights.source") >= 1 && !s.host.feed.isReadingSource(card) }
+        guard case .read? = s.host.feed.sourceReadings[card] else { return XCTFail("no records were read") }
+
+        s.host.insightsDeleted(card.session)
+        XCTAssertNil(s.host.feed.sourceReadings[card], "the deleted set is not drawn")
+        s.host.wantSources(card)
+        XCTAssertEqual(s.host.feed.sourceReadings[card], .reading, "the reopened card shows a read under way, not the old quotes")
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await until(s) { self.count(s, "insights.source") >= 2 }
+        XCTAssertEqual(count(s, "insights.source"), 2)
+        await s.daemon.stop()
+    }
+
     /// A refusal of the records is kept for the card in words, and does not touch the page's own reads.
     func testARefusedSourceReadIsWordsInTheCardAndLeavesThePageAlone() async {
         var fake = seeded()

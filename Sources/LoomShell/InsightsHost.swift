@@ -80,6 +80,9 @@ public final class InsightsHost {
 
     public func catchUp(_ entries: [InsightCaughtUpEntry]) { send(.catchUpPressed(entries)) }
 
+    /// Reports that a session's insights were deleted, so records kept for its cards are dropped.
+    public func insightsDeleted(_ session: InsightSessionID) { send(.insightsDeleted(session)) }
+
     /// Reports that a card was opened, so its records are read. The answer is in `feed.sourceReadings`.
     public func wantSources(_ card: InsightCardRef) { send(.sourceWanted(card)) }
 
