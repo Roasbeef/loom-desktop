@@ -1,0 +1,14 @@
+# test: SessionInsightsModelTests
+diff --git a/Sources/LoomCore/SessionInsightsOffer.swift b/Sources/LoomCore/SessionInsightsOffer.swift
+index d0c6dae..79487af 100644
+--- a/Sources/LoomCore/SessionInsightsOffer.swift
++++ b/Sources/LoomCore/SessionInsightsOffer.swift
+@@ -20,7 +20,7 @@ extension InspectorTab.Offer {
+         switch phase {
+         case .off: self = .absent
+         case .loaded, .failed: self = .present
+-        case .closed, .waiting, .empty, .loading: self = .unknown
++        case .closed, .waiting, .empty, .loading: self = .absent
+         }
+     }
+ }
