@@ -313,7 +313,7 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | G14 | Once a daemon is up and no read is out the page is never drawn as waiting or reading, and a page whose connected daemons hold no session says so. | `InsightsFeedModelTests` |
 | T1 | The panel offers no Insights tab exactly when the feed says Insights are off, and Insights is the first tab otherwise. | `SessionInsightsModelTests` |
 | T2 | Opening, reading and time never move the reader's mark. | `SessionInsightsModelTests` |
-| T3 | What needs the reader counts Loom's own records and never the new cards. | `SessionInsightsModelTests` |
+| T3 | The Updates badge and the tab's new pill are one count. | `SessionInsightsModelTests` |
 | T4 | A "Mark caught up" press exists only with new cards and names the tab's session. | `SessionInsightsModelTests` |
 | T5 | An empty tab has words, and a tab with cards has none. | `SessionInsightsModelTests` |
 | cleanup | A session made without the worktree the form asked for is not left behind. | `DispatchModelTests` |
