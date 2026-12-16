@@ -1009,7 +1009,13 @@ struct InsightCardView: View {
     }
 
     private var sourcesHeader: some View {
-        Text("Sources").font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
+        Text("Sources")
+            .font(.system(size: 11, weight: .semibold))
+            .textCase(.uppercase)
+            .tracking(0.6)
+            .foregroundStyle(InsightsText.quiet)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func sourcesNote(_ words: String) -> some View {

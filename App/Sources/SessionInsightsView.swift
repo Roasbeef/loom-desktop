@@ -264,7 +264,10 @@ struct DeleteInsightsConfirmView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("This removes").font(Theme.label).foregroundStyle(InsightsText.quiet)
                 ForEach(SessionInsightsWords.DeleteConfirmation.removes, id: \.self) { words in
-                    Text(verbatim: words).font(Theme.body).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: "\u{2022}").foregroundStyle(InsightsText.quiet)
+                        Text(verbatim: words).font(Theme.body).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Text(SessionInsightsWords.DeleteConfirmation.keeps).font(Theme.body).fixedSize(horizontal: false, vertical: true)
@@ -276,13 +279,16 @@ struct DeleteInsightsConfirmView: View {
                 Spacer(minLength: 0)
                 Button("Cancel", role: .cancel) { cancel() }
                     .keyboardShortcut(.cancelAction)
+
+                // Return does not delete: the destructive button is pressed on purpose.
                 Button(SessionInsightsWords.DeleteConfirmation.button, role: .destructive) { confirm() }
-                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
                     .accessibilityLabel("Delete this session's insights")
             }
         }
         .padding(20)
-        .frame(width: 440)
+        .frame(minWidth: 300, idealWidth: 440, maxWidth: 440)
     }
 }
 
