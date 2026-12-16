@@ -17,7 +17,7 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `Daemon` | `LoomCore/Daemon.swift` | the poll saga, the catalogue, epochs, which sessions need a lane, the periodic reads, the reconnect | `LoomShell/DaemonHost`, beneath `DaemonConnection` and the app's `ControlClient` |
 | `Dispatch` | `LoomCore/Dispatch.swift` | create, open, attach, first prompt | `DaemonConnection.dispatch` |
 | `AppCore` | `LoomCore/AppCore.swift` | the board, the open thread, the folder, the project selection, notices, what is persisted | `AppModel` |
-| `InsightsFeed` | `LoomCore/InsightsFeed.swift` | what the Agent feed reads from each daemon (heads, then cards, 400 ms apart, one read out per daemon), when it reads again (open, refresh, a minute after the last, a catch-up), what the page keeps of a read that ends early, whether a mark is saved, and that the flag being off is not an error | `LoomShell/InsightsHost`; `InsightsScreen` draws `host.feed` |
+| `InsightsFeed` | `LoomCore/InsightsFeed.swift` | what the Agent feed reads from each daemon (heads, then cards, 400 ms apart, one read out per daemon), when it reads again (open, refresh, a minute after the last, a catch-up), what the page keeps of a read that ends early, whether a mark is saved, that the flag being off is not an error, and when a card's records (`insights.source`) are read: once for each opening, behind the page's own reads, in the same one place and gap | `LoomShell/InsightsHost`; `InsightsScreen` draws `host.feed` |
 | `InspectorTab.Offer(phase)` | `LoomCore/SessionInsightsOffer.swift` | whether the session panel offers its Insights tab: absent only when the feed's phase is `off`, present once it has read, unknown before | `SessionInsightsPane` hosts one `InsightsHost` per panel; `InspectorTab.shown` makes the tab list |
 | `InsightsTurnOn`, `InsightsReaders`, `SessionInsightsContent`, `SessionInsightsControls` | `LoomCore/InsightsTurnOn.swift`, `SessionInsightsPaneRule.swift` | the owner's consent flow for turning a session's Insights on (a probe that reads the route's recipient, then an approval of exactly that recipient, asked again when the route changes), which of its states the panel is in, which controls only the owner gets, and when the shared inbox host opens (the first reader) and closes (the last) | `LoomShell/InsightsTurnOnHost` sends the two presses; `SessionInsightsPane` draws. It has unit, host and contract tests and no sim model: its state is seven phases with one press out at a time, and a unit test per transition covers them, where a swarm would add no schedules a person can make |
 | `Readers` | `LoomCore/Readers.swift` | which background reads are due, within the daemon's budgets | `LoomShell/ReadHost`; the thread pane, the update cards, the rail, an ask's record, the jobs tab and the side question hold surfaces there |
@@ -69,7 +69,7 @@ and clearing fault bits while the same rule keeps failing.
 | `DispatchModel` | create reply lost, create refused, open fails, first prompt refused or lost, worktree ignored |
 | `AppCoreModel` | session vanishes, feed row gone, app restart from persisted digests, reply changes |
 | `ReadersModel` | read fails, slow read |
-| `InsightsFeedModel` | the next read refused, the next read fails, a mark stored and its reply lost, a caught-up press stored and its reply lost, the flag turned off, the daemon restarts (new epoch), a rebuilt copy carries `mark_reset: "rewind"`, a caught-up mark skipped as `unavailable` |
+| `InsightsFeedModel` | the next read refused, the next read fails, a mark stored and its reply lost, a caught-up press stored and its reply lost, the flag turned off, the daemon restarts (new epoch), a rebuilt copy carries `mark_reset: "rewind"`, a caught-up mark skipped as `unavailable`, a card's records refused as `not_resident` |
 | `SessionInsightsModel` | the flag turned off or on, a rebuilt copy that rewinds the reader's mark; the swarm presses "Mark caught up" through the page's own request |
 | `DispatchFormModel` | create reply lost, worktree ignored, first prompt lost, create refused |
 
@@ -94,6 +94,10 @@ The rest are this app's:
   (first prompt, owner before background), R0 to R3, R5 and R6 (reads; a surface that becomes shown is read at
   once unless it settles first, and never before its settle time), and liveness after the heal.
 
+- S1 to S3 (`InsightsFeedModelTests`): a card's records are read once for each time it is opened, never while the
+  page is closed and never for a card nobody opened (S1); a read of records shares the daemon's one place in
+  flight and its spacing with the page's reads, which G1 holds (S2); a refusal of the records is words in the
+  card and is never the page's error, and the flag being off is not drawn as one (S3).
 - G1 to G14 (`InsightsFeedModelTests`; G rather than F, which `DaemonModel` already uses): never two reads
   out to one daemon (G1); a refused or failed read never removes a head or a row the page was showing, which
   is the web view's bug (G2); a mark is reported saved only after the daemon stored it (G3); a catch-up sends
