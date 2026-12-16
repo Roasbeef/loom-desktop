@@ -138,6 +138,33 @@ final class InsightsContractTests: XCTestCase {
         await control.close()
     }
 
+    /// The session panel's menu: turning a session off by the typed client is served and refuses a
+    /// session nobody holds with `not_found`, and deleting is answered as the refusal that today means
+    /// an unknown command (`insights.delete` is defined by 135 and not served yet), never as a crash.
+    func testTheMenusSwitchOffAndDeleteAreTypedAgainstARealDaemon() async throws {
+        let running = try await launch(port: 17748, insights: true)
+        defer { stop(running) }
+        let (host, control) = try await connect(running)
+        defer { Task { await host.stop() } }
+        let stranger = InsightSessionID("0198c0de-0000-7000-8000-000000000001")
+
+        do {
+            try await control.switchInsightsOff(session: stranger)
+            XCTFail("a switch on a session nobody holds was served")
+        } catch let error as InsightsError {
+            // A daemon built before the Insights door answers an unknown command, which reads as off.
+            if error.refusal == .off { throw XCTSkip("this loomd does not serve insights.switch") }
+            XCTAssertEqual(error.refusal, .notFound)
+        }
+        do {
+            try await control.deleteInsights(session: stranger)
+            XCTFail("a delete on a session nobody holds was served")
+        } catch let error as InsightsError {
+            XCTAssertNotNil(error.refusal, "the refusal is typed: \(error)")
+        }
+        await control.close()
+    }
+
     /// A running session: a recipient that is not the route's is refused with a conflict, and turning
     /// the session on with the route's own is served. It needs a daemon that can start a session, so
     /// it is skipped where the daemon says it has no sandbox helper.
