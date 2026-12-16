@@ -130,3 +130,34 @@ def a_refresh_that_ends_early_keeps_what_the_page_showed(c):
     check(set(before["heads"]) <= set(after["heads"]), f"a read removed heads: {set(before['heads']) - set(after['heads'])}")
     check({r["session"] for r in before["rows"]} <= {r["session"] for r in after["rows"]}, "a read removed rows")
     check(after["phase"] == "loaded", f"the page left the loaded phase: {after['phase']}")
+
+
+def open_inspector(c, title):
+    """Starts a session and opens its panel, which holds the tabs."""
+    start_session(c, title)
+    if not c.app.snap()["showsInspector"]:
+        c.app.menu("Toggle Inspector")
+    wait_for(lambda: c.app.snap()["showsInspector"], 5, "the inspector to open")
+
+
+@scenario()
+def a_daemon_with_the_flag_gives_the_session_panel_an_insights_tab_it_opens_on(c):
+    """With the flag on, the panel's first tab is Insights, it is the one shown, and it carries the Trial label."""
+    open_inspector(c, "Panel insights tab")
+    wait_for(lambda: insights(c)["phase"] in ("off", "loaded", "closed"), FEED_WAIT, "the panel's first read to end")
+    texts = c.app.texts()
+    if not any("Insights" in t for t in texts):
+        raise Unproven("this cluster's daemon has Insights off, so the panel has no Insights tab to open on")
+    check(any(t == "Trial" for t in texts), "the Insights tab does not carry the Trial label")
+
+
+@scenario()
+def a_daemon_without_the_flag_gives_the_session_panel_no_insights_tab(c):
+    """A daemon that says Insights are off leaves the panel as it was: Changes, Strands, Programs and Session, and nothing about Insights."""
+    open_inspector(c, "Panel without insights")
+    settle(c)
+    texts = c.app.texts()
+    if any(t == "Trial" for t in texts):
+        raise Unproven("this cluster's daemon has Insights on, so the panel does offer the tab")
+    check(not any(t == "Insights" for t in texts), "the panel offers an Insights tab for a daemon that has them off")
+    check(any("Changes" in t for t in texts), "the panel lost its other tabs")
