@@ -1,4 +1,5 @@
 import LoomKit
+import MissionKit
 
 /// What the Agent feed reads from each daemon, when, and what the page shows of it.
 ///
@@ -27,6 +28,10 @@ import LoomKit
 /// - Nothing is read while the page is closed.
 /// - A mark is reported saved only once the daemon said it stored it. Every mark press gets
 ///   exactly one result, and a mark whose daemon went away is reported failed by the core.
+/// - A card's records are read once for each time the card is opened. They share the daemon's one
+///   read in flight and its spacing with the page's reads, and a whole read of the page goes
+///   first. An answer or a refusal is kept for the card until the next opening replaces it, and a
+///   refusal is kept in words and never retried by itself.
 /// - A catch-up sends batches of at most 24 distinct sessions, one at a time, and then asks for
 ///   exactly one re-read.
 /// - A quiet re-read comes `quietRefreshMs` after the last one ended. A daemon that said it is off
@@ -66,6 +71,7 @@ public struct InsightsFeed: Sendable, Equatable {
         case cards(InsightCardsRead)
         case marked
         case caughtUp(InsightsCaughtUpRead)
+        case source(InsightSourcesRead)
         case error(InsightsError)
     }
 
@@ -82,6 +88,9 @@ public struct InsightsFeed: Sendable, Equatable {
         case answered(Token, Answer)
         case markPressed(MarkPress)
         case catchUpPressed([InsightCaughtUpEntry])
+        /// A card was opened, so the records it rests on are wanted. One that is already being
+        /// asked for is not asked for again.
+        case sourceWanted(InsightCardRef)
     }
 
     public enum MarkResult: Sendable, Equatable {
@@ -93,6 +102,7 @@ public struct InsightsFeed: Sendable, Equatable {
         case readCards(Token, DaemonID, sessions: [String], cause: Cause)
         case sendMark(Token, DaemonID, MarkPress)
         case sendCaughtUp(Token, DaemonID, [InsightCaughtUpEntry])
+        case readSource(Token, DaemonID, InsightCardRef)
         /// The one answer to a mark press, for the page's reducer.
         case markResult(session: InsightSessionID, card: String, MarkResult)
     }
@@ -153,17 +163,21 @@ public struct InsightsFeed: Sendable, Equatable {
         var lastEnd: Int?
         var catchUp: CatchUp?
         var skipped: [String] = []
+        /// The cards whose records are wanted and not yet sent, in the order they were opened.
+        var wanted: [InsightCardRef] = []
     }
 
     private enum Pending: Sendable, Equatable {
         case read(DaemonID)
         case mark(DaemonID, MarkPress)
         case catchUp(DaemonID)
+        case source(DaemonID, InsightCardRef)
     }
 
     private var isOpen = false
     private var daemons: [DaemonID: Daemon] = [:]
     private var pending: [Token: Pending] = [:]
+    private var sources: [InsightCardRef: InsightsSourceReading] = [:]
     private var nextToken = 1
 
     public init() {}
@@ -203,6 +217,24 @@ public struct InsightsFeed: Sendable, Equatable {
         return nil
     }
 
+    /// What each opened card's records read as. A card asked about and not yet answered is
+    /// `reading` unless an earlier answer is still held for it.
+    public var sourceReadings: [InsightCardRef: InsightsSourceReading] {
+        var all = sources
+        for ref in asking where all[ref] == nil { all[ref] = .reading }
+        return all
+    }
+
+    /// Whether the card's records are queued or out to a daemon.
+    public func isReadingSource(_ card: InsightCardRef) -> Bool { asking.contains(card) }
+
+    /// The cards whose records are queued or out to a daemon.
+    private var asking: Set<InsightCardRef> {
+        var refs = Set(daemons.values.flatMap(\.wanted))
+        for case .source(_, let ref) in pending.values { refs.insert(ref) }
+        return refs
+    }
+
     /// The reasons the last catch-up skipped sessions, which is an open set of words.
     public var skippedReasons: [String] { ordered.flatMap(\.skipped) }
 
@@ -221,6 +253,9 @@ public struct InsightsFeed: Sendable, Equatable {
         var soonest: Int?
         for daemon in daemons.values where daemon.isUp {
             if daemon.load != nil, daemon.outstanding == nil {
+                soonest = min(soonest ?? daemon.nextRead, daemon.nextRead)
+            }
+            if daemon.outstanding == nil, !daemon.wanted.isEmpty {
                 soonest = min(soonest ?? daemon.nextRead, daemon.nextRead)
             }
             if daemon.load == nil, daemon.rerun == nil, !daemon.sessions.isEmpty, let end = daemon.lastEnd {
@@ -244,7 +279,12 @@ public struct InsightsFeed: Sendable, Equatable {
             for id in daemons.keys.sorted() { begin(id, .opened, now: now) }
         case .closed:
             isOpen = false
-            for id in daemons.keys { daemons[id]?.load = nil; daemons[id]?.rerun = nil; daemons[id]?.catchUp?.chunks = [] }
+            for id in daemons.keys {
+                daemons[id]?.load = nil
+                daemons[id]?.rerun = nil
+                daemons[id]?.catchUp?.chunks = []
+                daemons[id]?.wanted = []
+            }
         case .refreshPressed:
             for id in daemons.keys.sorted() { begin(id, .refresh, now: now) }
         case .tick:
@@ -280,6 +320,8 @@ public struct InsightsFeed: Sendable, Equatable {
             markPressed(press, into: &effects)
         case .catchUpPressed(let entries):
             catchUpPressed(entries, now: now)
+        case .sourceWanted(let ref):
+            sourceWanted(ref)
         }
         for id in daemons.keys.sorted() { pump(id, now: now, into: &effects) }
         return effects
@@ -328,6 +370,16 @@ public struct InsightsFeed: Sendable, Equatable {
             daemon.outstanding = token
             daemon.nextRead = now + Self.readGapMs
             pending[token] = .read(id)
+        }
+        if isOpen, daemon.outstanding == nil, now >= daemon.nextRead, !daemon.wanted.isEmpty {
+            // A card's records go out only when the page's own read has nothing to send, so a whole
+            // read of the page is never held up by the cards a person opens.
+            let ref = daemon.wanted.removeFirst()
+            let token = take()
+            effects.append(.readSource(token, id, ref))
+            daemon.outstanding = token
+            daemon.nextRead = now + Self.readGapMs
+            pending[token] = .source(id, ref)
         }
         if var catchUp = daemon.catchUp, catchUp.inFlight == nil {
             if catchUp.index < catchUp.chunks.count {
@@ -449,6 +501,15 @@ public struct InsightsFeed: Sendable, Equatable {
             default:
                 effects.append(.markResult(session: press.session, card: press.card, .failed))
             }
+        case .source(let id, let ref):
+            guard var daemon = daemons[id], daemon.outstanding == token else { return }
+            daemon.outstanding = nil
+            daemons[id] = daemon
+            switch answer {
+            case .source(let read): sources[ref] = .read(read)
+            case .error(let error): sources[ref] = .refused(SessionInsightsWords.sourceFailed(error))
+            default: sources[ref] = .refused(SessionInsightsWords.sourceFailed(.failed(.protocolViolation("an answer of the wrong kind"))))
+            }
         case .catchUp(let id):
             guard var daemon = daemons[id], var catchUp = daemon.catchUp, catchUp.inFlight == token else { return }
             catchUp.inFlight = nil
@@ -475,6 +536,18 @@ public struct InsightsFeed: Sendable, Equatable {
         let token = take()
         pending[token] = .mark(holder, press)
         effects.append(.sendMark(token, holder, press))
+    }
+
+    /// Queues one card's records for the daemon that holds its session. A session no connected
+    /// daemon holds has no one to ask, and the card says so.
+    private mutating func sourceWanted(_ ref: InsightCardRef) {
+        guard isOpen, !asking.contains(ref) else { return }
+        let holder = daemons.keys.sorted().first { daemons[$0]?.isUp == true && daemons[$0]?.sessions.contains(ref.session.rawValue) == true }
+        guard let holder else {
+            sources[ref] = .refused(SessionInsightsWords.noDaemonForSource)
+            return
+        }
+        daemons[holder]?.wanted.append(ref)
     }
 
     private mutating func catchUpPressed(_ entries: [InsightCaughtUpEntry], now: Int) {
@@ -504,6 +577,18 @@ public struct InsightsFeed: Sendable, Equatable {
         daemon.load = nil
         daemon.rerun = nil
         daemon.catchUp = nil
+        daemon.wanted = []
         daemons[id] = daemon
     }
+}
+
+/// What one opened card's records read as. The records are kept apart from the page's cards,
+/// because they are read when a card is opened and not with the page.
+public enum InsightsSourceReading: Sendable, Equatable {
+    /// The daemon has been asked and has not answered.
+    case reading
+    /// The records the daemon returned, which may be none.
+    case read(InsightSourcesRead)
+    /// The daemon refused or the read failed, in the words to show in the card.
+    case refused(String)
 }

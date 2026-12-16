@@ -133,7 +133,8 @@ struct SessionInsightsModel: SimSpec {
             switch effect {
             case .readHeads(let token, _, _, _), .readCards(let token, _, _, _), .sendCaughtUp(let token, _, _), .sendMark(let token, _, _):
                 world.outbox.append((token, effect, world.fake.epoch))
-            case .markResult:
+            case .markResult, .readSource:
+                // This model never opens a card, so the core sends no read of records.
                 break
             }
         }

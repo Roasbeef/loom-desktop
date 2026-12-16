@@ -89,8 +89,8 @@ struct FakeControl: Equatable {
                 version += 1
             }
             return [Frames.envelope(replyTo: id, event: "session", body: record(sessions.first { $0.id == sessionID }!))]
-        case "sessions.insight_heads", "sessions.insight_cards", "insights.mark", "insights.caught_up", "insights.switch":
-            // These four are checked for their own rules (allowance, bounds, views), not for a reply owed.
+        case "sessions.insight_heads", "sessions.insight_cards", "insights.source", "insights.mark", "insights.caught_up", "insights.switch":
+            // These are checked for their own rules (allowance, bounds, views), not for a reply owed.
             owed = 0
             return [insights.reply(command.cmd, body: command.body, id: id)]
         case "sessions.review":

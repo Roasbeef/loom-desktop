@@ -1635,6 +1635,9 @@ public enum InsightsEvent: Sendable, Equatable {
     case cardMark(InsightsCardMark)
     /// The reader followed a link.
     case open(InsightsOpen)
+    /// The reader opened a card that rests on records, so the host reads them once. Opening the
+    /// card again after it was closed reads them again. A card that rests on none sends nothing.
+    case cardOpened(InsightCardRef)
 }
 
 public struct InsightsOutcome: Sendable, Equatable {
@@ -1698,6 +1701,11 @@ public enum InsightsPage {
             event = .markAllCaughtUp(list.requests)
         case .open(let target):
             event = .open(target)
+        }
+
+        // A card that has just become the open one, by any route, wants its records read.
+        if event == nil, let opened = board.openCard(next), opened != board.openCard(state), board.card(opened)?.source.hasSources == true {
+            event = .cardOpened(opened)
         }
         return InsightsOutcome(state: next, event: event)
     }

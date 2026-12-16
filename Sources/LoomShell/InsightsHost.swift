@@ -1,5 +1,6 @@
 import LoomCore
 import LoomKit
+import MissionKit
 import Observation
 
 /// The shell around `LoomCore.InsightsFeed`: the one place the Agent feed's commands are sent.
@@ -14,7 +15,7 @@ import Observation
 /// ## Flow
 ///
 /// `open` and `sync` report the page and the daemons, `run` performs the effects a step returned,
-/// `arm` sets the one timer, and `mark` and `catchUp` are the two presses. A mark's caller waits
+/// `arm` sets the one timer, `mark` and `catchUp` are the two presses, and `wantSources` reports an opened card. A mark's caller waits
 /// for the core's `markResult` effect, which the core produces once, so a press is never left
 /// without an answer.
 @MainActor
@@ -79,6 +80,9 @@ public final class InsightsHost {
 
     public func catchUp(_ entries: [InsightCaughtUpEntry]) { send(.catchUpPressed(entries)) }
 
+    /// Reports that a card was opened, so its records are read. The answer is in `feed.sourceReadings`.
+    public func wantSources(_ card: InsightCardRef) { send(.sourceWanted(card)) }
+
     private static func key(_ session: InsightSessionID, _ card: String) -> String { session.rawValue + "\u{0}" + card }
 
     private func send(_ event: InsightsFeed.Event) {
@@ -102,6 +106,8 @@ public final class InsightsHost {
                 }
             case .sendCaughtUp(let token, let id, let entries):
                 perform(token, id) { .caughtUp(try await $0.insightsCaughtUp(entries)) }
+            case .readSource(let token, let id, let card):
+                perform(token, id) { .source(try await $0.insightSource(session: card.session, card: card.id)) }
             case .markResult(let session, let card, let result):
                 let key = Self.key(session, card)
                 if var queue = waiters[key], !queue.isEmpty {

@@ -36,11 +36,14 @@ struct SessionInsightsView: View {
 
     let page: SessionInsightsPage
     let clock: InsightsClock
-    let sources: [InsightCardRef: [InsightSourceRecord]]
+    let sources: [InsightCardRef: InsightsSourceReading]
     let menu: SessionInsightsMenu?
     let saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)?
     let catchUp: (InsightsMarkRequest) -> Void
     let open: (InsightsOpen) -> Void
+
+    /// Reports that a card was opened, so its records are read. Nil in a view with no daemon.
+    let wantSources: ((InsightCardRef) -> Void)?
 
     @State private var state: InsightsPageState
     @State private var isSettledOpen = false
@@ -48,11 +51,11 @@ struct SessionInsightsView: View {
     @State private var notice: String?
 
     init(
-        page: SessionInsightsPage, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]] = [:],
+        page: SessionInsightsPage, clock: InsightsClock, sources: [InsightCardRef: InsightsSourceReading] = [:],
         initial: InsightsPageState = InsightsPageState(), menu: SessionInsightsMenu? = nil,
         saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)? = nil,
         catchUp: @escaping (InsightsMarkRequest) -> Void = { _ in }, open: @escaping (InsightsOpen) -> Void = { _ in },
-        settledOpen: Bool = false
+        settledOpen: Bool = false, wantSources: ((InsightCardRef) -> Void)? = nil
     ) {
         self.page = page
         self.clock = clock
@@ -61,6 +64,7 @@ struct SessionInsightsView: View {
         self.saveMark = saveMark
         self.catchUp = catchUp
         self.open = open
+        self.wantSources = wantSources
         _state = State(initialValue: initial)
         _isSettledOpen = State(initialValue: settledOpen)
     }
@@ -78,6 +82,8 @@ struct SessionInsightsView: View {
             Task { act(.markAnswered(ref, await saveMark(mark))) }
         case .open(let target):
             open(target)
+        case .cardOpened(let ref):
+            wantSources?(ref)
         case .openNowChanged, .markAllCaughtUp:
             break
         }
@@ -98,10 +104,14 @@ struct SessionInsightsView: View {
             }
             if hasBody { content }
         }
-        .confirmationDialog("Delete this session's insights?", isPresented: $isConfirmingDelete) {
-            Button("Delete insights", role: .destructive) { Task { notice = await menu?.deleteInsights() } }
-        } message: {
-            Text("They are written again from the transcript the next time Insights are on. Your marks on them are lost.")
+        .sheet(isPresented: $isConfirmingDelete) {
+            DeleteInsightsConfirmView(
+                confirm: {
+                    isConfirmingDelete = false
+                    Task { notice = await menu?.deleteInsights() }
+                },
+                cancel: { isConfirmingDelete = false }
+            )
         }
     }
 
@@ -239,6 +249,40 @@ struct SessionInsightsView: View {
             }
             .padding(12)
         }
+    }
+}
+
+/// The confirmation before a session's insights are deleted. It says what goes and what stays, and
+/// the button is the only way through: nothing is deleted by opening the menu.
+struct DeleteInsightsConfirmView: View {
+    let confirm: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(SessionInsightsWords.DeleteConfirmation.title).font(.headline).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("This removes").font(Theme.label).foregroundStyle(InsightsText.quiet)
+                ForEach(SessionInsightsWords.DeleteConfirmation.removes, id: \.self) { words in
+                    Text(verbatim: words).font(Theme.body).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Text(SessionInsightsWords.DeleteConfirmation.keeps).font(Theme.body).fixedSize(horizontal: false, vertical: true)
+            Text(SessionInsightsWords.DeleteConfirmation.afterwards)
+                .font(Theme.caption)
+                .foregroundStyle(InsightsText.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer(minLength: 0)
+                Button("Cancel", role: .cancel) { cancel() }
+                    .keyboardShortcut(.cancelAction)
+                Button(SessionInsightsWords.DeleteConfirmation.button, role: .destructive) { confirm() }
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityLabel("Delete this session's insights")
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
     }
 }
 

@@ -152,10 +152,10 @@ struct SessionInsightsPane: View {
                 Text(verbatim: note).font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
             SessionInsightsView(
-                page: page, clock: clock, menu: controls.menu ? menu(id, canTurnOff: controls.turnOff) : nil,
+                page: page, clock: clock, sources: host.feed.sourceReadings, menu: controls.menu ? menu(id, canTurnOff: controls.turnOff) : nil,
                 saveMark: { await save($0) },
                 catchUp: { host.catchUp([InsightCaughtUpEntry(session: $0.session, markTo: $0.markTo, view: $0.view)]) },
-                open: { handle($0) }
+                open: { handle($0) }, wantSources: { host.wantSources($0) }
             )
             if controls.turnOn, let control {
                 TurnOnOffer(host: turnOn, session: id, control: control)
@@ -195,6 +195,9 @@ struct SessionInsightsPane: View {
                 guard let control else { return nil }
                 do {
                     try await control.deleteInsights(session: id)
+
+                    // What was deleted is read again, which finds the session off, and the offer to turn it on starts afresh.
+                    turnOn.dismiss(session: id, control: control)
                     host.refresh()
                     return nil
                 } catch {

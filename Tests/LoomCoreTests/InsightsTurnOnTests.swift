@@ -150,6 +150,42 @@ final class SessionInsightsPaneRuleTests: XCTestCase {
         XCTAssertEqual(InspectorTab.effective(.insights, .unknown), .insights, "Insights stays first while the daemon has not answered")
     }
 
+    /// Each refusal the daemon makes of a delete has its own sentence, and none draws a code. `unavailable`
+    /// is the one that says some of it was already done.
+    func testEveryRefusalOfADeleteHasItsOwnWords() {
+        let refusals: [(InsightsRefusal, String)] = [
+            (.storeBusy, "The daemon could not use the Insights store just now. Nothing was deleted. Try again."),
+            (.conflict("the session moved away"), "The session changed or moved while its insights were being deleted. Nothing was deleted. Try again."),
+            (.unavailable("the stub could not be written"), "The insights were removed, but the saved copy could not be replaced. Delete again to finish."),
+            (.notResident, "This session is not open on its daemon. Open it first, then delete its insights."),
+            (.forbidden, "Only the session's owner can delete its insights."),
+            (.notFound, "The daemon no longer holds this session."),
+        ]
+        for (refusal, words) in refusals {
+            XCTAssertEqual(SessionInsightsWords.deleteFailed(.refused(refusal)), words)
+        }
+        XCTAssertEqual(Set(refusals.map { SessionInsightsWords.deleteFailed(.refused($0.0)) }).count, refusals.count)
+    }
+
+    /// The confirmation says what is removed and that the transcript is not.
+    func testTheDeleteConfirmationNamesWhatGoesAndWhatStays() {
+        let removed = SessionInsightsWords.DeleteConfirmation.removes.joined(separator: " ")
+        XCTAssertTrue(removed.contains("cards"))
+        XCTAssertTrue(removed.contains("saved copy"))
+        XCTAssertTrue(removed.contains("every reader's marks") || removed.contains("Every reader's marks"))
+        XCTAssertTrue(SessionInsightsWords.DeleteConfirmation.keeps.contains("transcript is not touched"))
+    }
+
+    /// A read of a card's records that is refused says why in words, for the refusals the daemon makes of it.
+    func testEveryRefusalOfASourceReadHasWords() {
+        XCTAssertEqual(SessionInsightsWords.sourceFailed(.refused(.notResident)), "Sources are read while the session is open. Open it first.")
+        XCTAssertEqual(SessionInsightsWords.sourceFailed(.refused(.notFound)), "The daemon no longer holds the records for this card.")
+        XCTAssertEqual(SessionInsightsWords.sourceFailed(.refused(.busy)), "Sources were read a moment ago. Open this card again shortly.")
+        XCTAssertEqual(SessionInsightsWords.sourceFailed(.failed(.closed("socket"))), InsightsError.failed(.closed("socket")).errorDescription)
+        XCTAssertEqual(InsightsSourceWords.skipped(1), "1 record could not be read.")
+        XCTAssertEqual(InsightsSourceWords.skipped(3), "3 records could not be read.")
+    }
+
     func testDeleteOnADaemonThatDoesNotServeItSaysSo() {
         XCTAssertEqual(SessionInsightsWords.deleteFailed(.refused(InsightsRefusal(code: "unavailable", message: "not enabled"))), "This daemon cannot delete insights yet.")
     }

@@ -104,7 +104,7 @@ struct InsightsScreen: View {
                     .padding(.top, 10)
             }
             InsightsView(
-                board: board, clock: clock, initial: InsightsPageState(showsOpenNow: remembersOpenNow),
+                board: board, clock: clock, sources: host.feed.sourceReadings, initial: InsightsPageState(showsOpenNow: remembersOpenNow),
                 saveMark: { await save($0) },
                 send: { handle($0) }
             )
@@ -122,6 +122,8 @@ struct InsightsScreen: View {
             app.destination = .session(session.rawValue)
         case .open(.ask(let session, let id)):
             app.openInbox(.ask(session: session.rawValue, id: id))
+        case .cardOpened(let card):
+            host.wantSources(card)
         case .cardMark:
             break
         }

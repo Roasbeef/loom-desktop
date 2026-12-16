@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import LoomKit
 import MissionKit
 import SwiftUI
@@ -96,7 +97,7 @@ struct InsightsView: View {
     let clock: InsightsClock
 
     /// The records behind a card, for the cards the host has read them for.
-    let sources: [InsightCardRef: [InsightSourceRecord]]
+    let sources: [InsightCardRef: InsightsSourceReading]
     let layout: Layout
 
     /// Takes each event the page sends. It has no default, because a mark whose event
@@ -109,7 +110,7 @@ struct InsightsView: View {
     @State private var state: InsightsPageState
 
     init(
-        board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]] = [:],
+        board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: InsightsSourceReading] = [:],
         initial: InsightsPageState = InsightsPageState(), layout: Layout = .scrolling,
         saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)? = nil,
         send: @escaping (InsightsEvent) -> Void
@@ -406,7 +407,7 @@ struct InsightStateGlyph: View {
 struct SessionCardView: View {
     let card: InsightsSessionCard
     let clock: InsightsClock
-    let sources: [InsightCardRef: [InsightSourceRecord]]
+    let sources: [InsightCardRef: InsightsSourceReading]
     let state: InsightsPageState
     let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
@@ -762,7 +763,7 @@ struct CalloutView: View {
 struct GroupView: View {
     let group: InsightsGroup
     let clock: InsightsClock
-    let sources: [InsightCardRef: [InsightSourceRecord]]
+    let sources: [InsightCardRef: InsightsSourceReading]
     let state: InsightsPageState
     let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
@@ -778,7 +779,7 @@ struct GroupView: View {
                 .accessibilityAddTraits(.isHeader)
             ForEach(group.cards) { card in
                 if card.ref != group.cards.first?.ref { Divider().padding(.horizontal, 12) }
-                InsightCardView(card: card, clock: clock, records: sources[card.ref], state: state, openCard: openCard, act: act)
+                InsightCardView(card: card, clock: clock, reading: sources[card.ref], state: state, openCard: openCard, act: act)
             }
             if let words = group.leftWords {
                 Text(verbatim: words)
@@ -854,7 +855,7 @@ struct InsightDisclosureStyle: DisclosureGroupStyle {
 struct InsightCardView: View {
     let card: InsightsCardModel
     let clock: InsightsClock
-    let records: [InsightSourceRecord]?
+    let reading: InsightsSourceReading?
     let state: InsightsPageState
     let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
@@ -960,14 +961,7 @@ struct InsightCardView: View {
     /// What an open card adds: the records it rests on, and the marks.
     private var expanded: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let records, !records.isEmpty {
-                Text("Sources").font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
-                ForEach(Array(records.enumerated()), id: \.offset) { _, record in
-                    recordView(record)
-                }
-            } else if card.source.hasSources {
-                Text("No sources are loaded").font(Theme.caption).foregroundStyle(InsightsText.quiet)
-            }
+            sources
             if card.canMark {
                 HStack(spacing: 8) {
                     markButton(.useful)
@@ -987,6 +981,39 @@ struct InsightCardView: View {
         }
         .padding(.top, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The records the card rests on. The daemon is asked once each time the card is opened, so
+    /// the block says it is reading, shows what came back, or says in words why nothing did.
+    @ViewBuilder
+    private var sources: some View {
+        switch reading {
+        case .reading?:
+            Text("Reading the sources\u{2026}").font(Theme.caption).foregroundStyle(InsightsText.quiet)
+        case .read(let read)?:
+            if read.records.isEmpty {
+                sourcesNote(InsightsSourceWords.empty)
+            } else {
+                sourcesHeader
+                ForEach(Array(read.records.enumerated()), id: \.offset) { _, record in
+                    recordView(record)
+                }
+                if read.skipped > 0 { sourcesNote(InsightsSourceWords.skipped(read.skipped)) }
+            }
+        case .refused(let words)?:
+            sourcesHeader
+            Text(verbatim: words).font(Theme.caption).foregroundStyle(InsightsText.quiet).fixedSize(horizontal: false, vertical: true)
+        case nil:
+            if card.source.hasSources { sourcesNote(InsightsSourceWords.notLoaded) }
+        }
+    }
+
+    private var sourcesHeader: some View {
+        Text("Sources").font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
+    }
+
+    private func sourcesNote(_ words: String) -> some View {
+        Text(verbatim: words).font(Theme.caption).foregroundStyle(InsightsText.quiet)
     }
 
     private func recordView(_ record: InsightSourceRecord) -> some View {
