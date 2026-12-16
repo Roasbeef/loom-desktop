@@ -174,6 +174,18 @@ public enum InsightsWire {
         return ["marks": .array(marks), "epoch": .string(epoch)]
     }
 
+    /// Turns one session's Insights off. `off` needs no route, and the daemon serves it with
+    /// its flag on or off.
+    public static func switchOffBody(session: String, epoch: String) -> JSONValue {
+        ["session": .string(session), "switch": "off", "epoch": .string(epoch)]
+    }
+
+    /// Deletes one session's saved Insights, which the daemon refuses unless `confirm` is the
+    /// word it names.
+    public static func deleteBody(session: String, epoch: String) -> JSONValue {
+        ["session": .string(session), "confirm": "delete_insights", "epoch": .string(epoch)]
+    }
+
     /// The ids in the order given, each once, split into requests of at most `size`.
     /// The daemon refuses a repeated id and an over-long list whole, so a caller
     /// plans with this and never sends a list it built by hand.
@@ -317,6 +329,29 @@ extension ControlClient {
             throw InsightsError.failed(.protocolViolation("insights.caught_up returned no caught_up"))
         }
         return read
+    }
+
+    /// Turns the session's Insights off. Only the owner may, and the session must be open on
+    /// its daemon. Throws `InsightsError`. A reply that names another switch is not an answer.
+    public func switchInsightsOff(session: InsightSessionID) async throws {
+        let body = try await insightsRequest("insights.switch", priority: .owner) {
+            InsightsWire.switchOffBody(session: session.rawValue, epoch: $0)
+        }
+        guard body["insights_switch"]?["switch"]?.string == "off" else {
+            throw InsightsError.failed(.protocolViolation("insights.switch did not answer off"))
+        }
+    }
+
+    /// Deletes the session's saved Insights. Protocol-change/135 defines it and the daemon
+    /// does not serve it yet, so today it answers as an unknown command, which reads as
+    /// `InsightsRefusal.off`. Throws `InsightsError`.
+    public func deleteInsights(session: InsightSessionID) async throws {
+        let body = try await insightsRequest("insights.delete", priority: .owner) {
+            InsightsWire.deleteBody(session: session.rawValue, epoch: $0)
+        }
+        guard body["insights_delete"]?["session"]?.string == session.rawValue else {
+            throw InsightsError.failed(.protocolViolation("insights.delete answered for another session"))
+        }
     }
 
     /// One command with the current epoch in its body, whose every failure is an `InsightsError`.

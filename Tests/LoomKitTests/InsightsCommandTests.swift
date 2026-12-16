@@ -103,6 +103,30 @@ final class InsightsCommandTests: XCTestCase {
         XCTAssertEqual(sent[1].body["marks"]?.array?.first?["mark_to"], try json(#"{"seq":1,"brief":1,"at":2}"#))
     }
 
+    /// Fixture: the `off` example of client-protocol.md line 2389, and the delete body of 135.
+    /// Both are a person's action, and a reply that names another switch is a violation.
+    func testSwitchingOffAndDeletingAreOwnerCommandsWithTheirDocumentedBodies() async throws {
+        let (client, exchange) = client { cmd, _ in
+            cmd == "insights.switch"
+                ? try Self.json(#"{"insights_switch":{"session":"0198c0de-0000-7000-8000-000000000001","switch":"off"}}"#)
+                : try Self.json(#"{"insights_delete":{"session":"0198c0de-0000-7000-8000-000000000001","generation":3}}"#)
+        }
+        try await client.switchInsightsOff(session: InsightSessionID(session))
+        try await client.deleteInsights(session: InsightSessionID(session))
+        let sent = await exchange.sent
+        XCTAssertEqual(sent.map(\.priority), [.owner, .owner])
+        XCTAssertEqual(sent[0].body, try json(#"{"session":"0198c0de-0000-7000-8000-000000000001","switch":"off","epoch":"ep-7f3a"}"#))
+        XCTAssertEqual(sent[1].body, try json(#"{"session":"0198c0de-0000-7000-8000-000000000001","confirm":"delete_insights","epoch":"ep-7f3a"}"#))
+
+        let (wrong, _) = self.client { _, _ in try Self.json(#"{"insights_switch":{"session":"x","switch":"on"}}"#) }
+        do {
+            try await wrong.switchInsightsOff(session: InsightSessionID(session))
+            XCTFail("a reply that did not say off was taken for one that did")
+        } catch {
+            XCTAssertNotNil((error as? InsightsError)?.errorDescription)
+        }
+    }
+
     /// The daemon refuses a list outside 1 to 24 (heads and press) or 1 to 8 (cards), and a repeated
     /// session, whole. The client refuses the same lists itself and sends nothing, so no read is spent.
     func testAListTheDaemonWouldRefuseIsNeverSent() async throws {
