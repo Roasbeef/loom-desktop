@@ -526,7 +526,7 @@ struct InsightsFeedModel: SimSpec {
             throw Sim.Violation("S1", "the records of \(ref.session.rawValue)/\(ref.id) were read for an opening nobody made")
         }
         for reading in world.core.sourceReadings.values {
-            if case .refused(let words) = reading, words.contains("not enabled") {
+            if case .refused(let words) = reading, words == InsightsRefusal.off.words {
                 throw Sim.Violation("S3", "the flag being off is drawn as a refusal of the records: \(words)")
             }
         }

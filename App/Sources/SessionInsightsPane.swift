@@ -198,11 +198,17 @@ struct SessionInsightsPane: View {
 
                     // What was deleted is read again, which finds the session off, and the offer to turn it on starts afresh.
                     turnOn.dismiss(session: id, control: control)
-                    host.insightsDeleted(id)
+                    for feed in [host, model.insights, model.inboxInsights] { feed.insightsDeleted(id) }
                     host.refresh()
                     return nil
                 } catch {
-                    return SessionInsightsWords.deleteFailed(InsightsError(error))
+                    // A lost reply or an `unavailable` leaves the outcome unknown, so what is kept is dropped and read again.
+                    let failure = InsightsError(error)
+                    if SessionInsightsWords.deleteOutcomeIsUnknown(failure) {
+                        host.insightsDeleted(id)
+                        host.refresh()
+                    }
+                    return SessionInsightsWords.deleteFailed(failure)
                 }
             }
         )

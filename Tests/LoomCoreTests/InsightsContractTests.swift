@@ -292,9 +292,10 @@ final class InsightsContractTests: XCTestCase {
         // No model is reachable, so no copy has been built yet, and the delete still turns the session off.
         try await world.owner.deleteInsights(session: world.session)
         let after = try await world.owner.insightHeads(sessions: [world.session.rawValue])
-        XCTAssertEqual(after.heads.first?.status, .off, "the saved copy is the off stub")
+        XCTAssertEqual(try XCTUnwrap(after.heads.first).status, .off, "the saved copy is the off stub")
         let rows = try await world.owner.insightCards(sessions: [world.session.rawValue])
-        XCTAssertTrue(rows.rows.first?.cards.isEmpty ?? true, "no card survives a delete")
+        // No model ran, so there was never a card to delete: this shows the read still answers after a delete, not that a delete removed cards.
+        XCTAssertEqual(rows.rows.first?.cards.count ?? 0, 0, "the read after a delete holds no card")
 
         try await world.owner.deleteInsights(session: world.session)
         let again = try await world.owner.insightHeads(sessions: [world.session.rawValue])
@@ -328,7 +329,7 @@ final class InsightsContractTests: XCTestCase {
             XCTAssertEqual(error.refusal, .notFound)
         }
         let heads = try await world.owner.insightHeads(sessions: [world.session.rawValue])
-        XCTAssertNotEqual(heads.heads.first?.status, .off, "the refused delete left the owner's Insights on")
+        XCTAssertNotEqual(try XCTUnwrap(heads.heads.first).status,.off, "the refused delete left the owner's Insights on")
     }
 
     /// A running session: a recipient that is not the route's is refused with a conflict, and turning

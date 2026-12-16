@@ -86,6 +86,16 @@ public enum SessionInsightsWords {
         public static let button = "Delete insights"
     }
 
+    /// Whether a failed delete may still have removed the cards: a lost reply or a transport failure,
+    /// and `unavailable`, which the daemon answers after the cells are gone as well as before any work.
+    /// What the client kept is dropped and read again in either case.
+    public static func deleteOutcomeIsUnknown(_ error: InsightsError) -> Bool {
+        switch error {
+        case .failed, .refused(.unavailable): return true
+        case .refused: return false
+        }
+    }
+
     /// A failed delete, in words for each refusal the daemon makes of it. A daemon that predates
     /// the command answers it as an unknown one, which the client reads as `off`.
     ///
@@ -99,9 +109,9 @@ public enum SessionInsightsWords {
         switch refusal {
         case .off: return "This daemon cannot delete insights yet."
         case .busy, .storeBusy: return "The daemon could not use the Insights store just now. Nothing was deleted. Try again."
-        case .conflict: return "The session changed or moved while its insights were being deleted. Nothing was deleted. Try again."
-        // The cells were already removed and only the saved copy could not be replaced, so a second delete finishes it.
-        case .unavailable: return "The insights were removed, but the saved copy could not be replaced. Delete again to finish."
+        case .conflict: return "The session changed or moved while its insights were being deleted. Try again."
+        // The daemon answers this both before any work, when its control state cannot be read, and after the cells were removed, when only the saved copy could not be replaced. The words are true of both.
+        case .unavailable: return "The deletion may not have finished. Delete again to make sure."
         case .notResident: return "This session is not open on its daemon. Open it first, then delete its insights."
         case .forbidden: return "Only the session's owner can delete its insights."
         case .notFound: return "The daemon no longer holds this session."
@@ -121,6 +131,8 @@ public enum SessionInsightsWords {
         switch refusal {
         case .notResident: return "Sources are read while the session is open. Open it first."
         case .notFound: return "The daemon no longer holds the records for this card."
+        case .off: return "This daemon cannot read sources yet."
+        case .staleEpoch: return "The daemon restarted. Open this card again."
         case .busy: return "Sources were read a moment ago. Open this card again shortly."
         case .storeBusy: return "The daemon could not read the sources just now. Open this card again."
         default: return error.errorDescription ?? "The sources could not be read."

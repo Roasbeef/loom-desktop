@@ -155,8 +155,8 @@ final class SessionInsightsPaneRuleTests: XCTestCase {
     func testEveryRefusalOfADeleteHasItsOwnWords() {
         let refusals: [(InsightsRefusal, String)] = [
             (.storeBusy, "The daemon could not use the Insights store just now. Nothing was deleted. Try again."),
-            (.conflict("the session moved away"), "The session changed or moved while its insights were being deleted. Nothing was deleted. Try again."),
-            (.unavailable("the stub could not be written"), "The insights were removed, but the saved copy could not be replaced. Delete again to finish."),
+            (.conflict("the session moved away"), "The session changed or moved while its insights were being deleted. Try again."),
+            (.unavailable("the stub could not be written"), "The deletion may not have finished. Delete again to make sure."),
             (.notResident, "This session is not open on its daemon. Open it first, then delete its insights."),
             (.forbidden, "Only the session's owner can delete its insights."),
             (.notFound, "The daemon no longer holds this session."),

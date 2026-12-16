@@ -107,6 +107,7 @@ struct SessionInsightsView: View {
         .sheet(isPresented: $isConfirmingDelete) {
             DeleteInsightsConfirmView(
                 confirm: {
+                    guard isConfirmingDelete else { return }
                     isConfirmingDelete = false
                     Task { notice = await menu?.deleteInsights() }
                 },

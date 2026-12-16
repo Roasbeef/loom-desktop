@@ -545,11 +545,15 @@ public struct InsightsFeed: Sendable, Equatable {
         effects.append(.sendMark(token, holder, press))
     }
 
-    /// Forgets every record kept, queued or out for the session. A read already out still holds the
+    /// Forgets every card row and record kept, queued or out for the session, so a refused follow-up
+    /// read cannot merge the old cards back. A read already out still holds the
     /// daemon's place until it answers, and its answer is dropped.
     private mutating func insightsDeleted(_ session: InsightSessionID) {
         sources = sources.filter { $0.key.session != session }
-        for id in daemons.keys { daemons[id]?.wanted.removeAll { $0.session == session } }
+        for id in daemons.keys {
+            daemons[id]?.wanted.removeAll { $0.session == session }
+            daemons[id]?.rows.removeAll { $0.session == session }
+        }
         for (token, what) in pending {
             if case .source(let id, let ref?) = what, ref.session == session { pending[token] = .source(id, nil) }
         }
@@ -564,6 +568,9 @@ public struct InsightsFeed: Sendable, Equatable {
             sources[ref] = .refused(SessionInsightsWords.noDaemonForSource)
             return
         }
+
+        // A refusal kept from an earlier opening gives way to "Reading" for this one.
+        sources[ref] = nil
         daemons[holder]?.wanted.append(ref)
     }
 

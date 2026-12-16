@@ -184,6 +184,8 @@ final class InsightsHostTests: XCTestCase {
         await s.time.settle()
         await s.time.advance(by: InsightsFeed.readGapMs)
         await until(s) { self.count(s, "insights.source") >= 1 }
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await s.time.settle()
         XCTAssertEqual(count(s, "insights.source"), 1, "two presses were one opening")
         guard case .read(let read)? = s.host.feed.sourceReadings[card] else { return XCTFail("\(String(describing: s.host.feed.sourceReadings[card]))") }
         XCTAssertEqual(read.records.map(\.text), ["quote of a"])
@@ -217,6 +219,28 @@ final class InsightsHostTests: XCTestCase {
         await s.time.advance(by: InsightsFeed.readGapMs)
         await until(s) { self.count(s, "insights.source") >= 2 }
         XCTAssertEqual(count(s, "insights.source"), 2)
+        await s.daemon.stop()
+    }
+
+    /// A delete that lands while a read of the session's records is queued leaves no record
+    /// for the card, and the read is never sent. A read already out is dropped by the core, which the feed model checks.
+    func testADeleteWhileASourceReadIsQueuedSendsNothingAndDrawsNothing() async {
+        let s = await setup(seeded())
+        s.host.open()
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        let card = InsightCardRef(session: InsightSessionID("a1"), id: "a")
+        s.host.wantSources(card)
+        await s.time.settle()
+
+        // The read is queued behind the gap, so the delete finds it waiting.
+        s.host.insightsDeleted(card.session)
+        XCTAssertNil(s.host.feed.sourceReadings[card])
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await s.time.settle()
+        XCTAssertNil(s.host.feed.sourceReadings[card], "no record is drawn for the deleted set")
+        XCTAssertEqual(count(s, "insights.source"), 0, "a read queued before the delete is never sent")
         await s.daemon.stop()
     }
 
