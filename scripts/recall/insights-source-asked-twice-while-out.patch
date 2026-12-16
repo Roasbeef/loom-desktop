@@ -1,0 +1,14 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index d2e76fd..997e89d 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -541,7 +541,7 @@ public struct InsightsFeed: Sendable, Equatable {
+     /// Queues one card's records for the daemon that holds its session. A session no connected
+     /// daemon holds has no one to ask, and the card says so.
+     private mutating func sourceWanted(_ ref: InsightCardRef) {
+-        guard isOpen, !asking.contains(ref) else { return }
++        guard isOpen else { return }
+         let holder = daemons.keys.sorted().first { daemons[$0]?.isUp == true && daemons[$0]?.sessions.contains(ref.session.rawValue) == true }
+         guard let holder else {
+             sources[ref] = .refused(SessionInsightsWords.noDaemonForSource)
