@@ -165,6 +165,34 @@ final class InsightsContractTests: XCTestCase {
         await control.close()
     }
 
+    /// Which of the commands the session tab would like are served. With the flag on, `sessions.insights`
+    /// (the model and the two facts folds), `insights.source` (a card's records) and `insights.delete` are
+    /// answered as an unknown command by the daemon this suite is pointed at, which the client types as off.
+    /// The case states that, so the day a daemon serves one the case fails and says so.
+    func testTheCommandsTheTabCannotUseYetAreUnknownToTheDaemon() async throws {
+        let running = try await launch(port: 17749, insights: true)
+        defer { stop(running) }
+        let (host, control) = try await connect(running)
+        defer { Task { await host.stop() } }
+        let current = await host.epoch()
+        let epoch = try XCTUnwrap(current)
+        let session = "0198c0de-0000-7000-8000-000000000001"
+        let bodies: [(String, JSONValue)] = [
+            ("sessions.insights", ["session": .string(session), "epoch": .string(epoch)]),
+            ("insights.source", ["session": .string(session), "id": "f1", "epoch": .string(epoch)]),
+            ("insights.delete", ["session": .string(session), "confirm": "delete_insights", "epoch": .string(epoch)]),
+        ]
+        for (command, body) in bodies {
+            do {
+                _ = try await host.request(command, body: body, priority: .owner)
+                XCTFail("\(command) was served, so the tab can use it now")
+            } catch LoomError.server(let code, let message, _) {
+                XCTAssertEqual(message, "unsupported control command", "\(command) (\(code))")
+            }
+        }
+        await control.close()
+    }
+
     /// A running session: a recipient that is not the route's is refused with a conflict, and turning
     /// the session on with the route's own is served. It needs a daemon that can start a session, so
     /// it is skipped where the daemon says it has no sandbox helper.
