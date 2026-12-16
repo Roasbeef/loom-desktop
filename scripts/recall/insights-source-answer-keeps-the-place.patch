@@ -1,0 +1,13 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index acb9077..1724832 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -509,7 +509,6 @@ public struct InsightsFeed: Sendable, Equatable {
+             }
+         case .source(let id, let ref):
+             guard var daemon = daemons[id], daemon.outstanding == token else { return }
+-            daemon.outstanding = nil
+             daemons[id] = daemon
+             guard let ref else { return }
+             switch answer {

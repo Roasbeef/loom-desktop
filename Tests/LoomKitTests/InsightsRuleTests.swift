@@ -29,6 +29,31 @@ final class InsightsRuleTests: XCTestCase {
         )
     }
 
+    // MARK: Opening a card asks for its records
+
+    /// A card that rests on records sends one event each time it becomes the open card, whether a person
+    /// pressed it, a key opened it or a line of "Open now" revealed it, and closing it sends nothing.
+    /// A card with no records behind it (a count or a gap) sends none.
+    func testOpeningACardWithRecordsSendsOneEventAndClosingSendsNone() throws {
+        let board = try InsightsSample.board()
+        let cards = board.cards.flatMap { $0.groups + ($0.fold?.groups ?? []) }.flatMap(\.cards)
+        let withRecords = try XCTUnwrap(cards.first { $0.source.hasSources })
+        let ref = withRecords.ref
+
+        let opened = InsightsPage.reduce(InsightsPageState(), .toggleCard(ref), board: board)
+        XCTAssertEqual(opened.event, .cardOpened(ref))
+        let closed = InsightsPage.reduce(opened.state, .toggleCard(ref), board: board)
+        XCTAssertNil(closed.event)
+        let again = InsightsPage.reduce(closed.state, .toggleCard(ref), board: board)
+        XCTAssertEqual(again.event, .cardOpened(ref), "opening it again is a new opening")
+        let revealed = InsightsPage.reduce(InsightsPageState(), .pressLine(.card(ref)), board: board)
+        XCTAssertEqual(revealed.event, .cardOpened(ref))
+
+        if let bare = cards.first(where: { !$0.source.hasSources }) {
+            XCTAssertNil(InsightsPage.reduce(InsightsPageState(), .toggleCard(bare.ref), board: board).event)
+        }
+    }
+
     // MARK: The title
 
     /// The page counts 8 + 2 + 6 + 5 new cards, and says which session was left out

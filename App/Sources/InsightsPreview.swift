@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import LoomCore
 import LoomKit
 import MissionKit
 import SwiftUI
@@ -70,6 +71,8 @@ enum InsightsPreview {
         /// The tab of a session that has not been read, with the offer to turn Insights on.
         case turnOn = "turn-on"
         case turnOnDone = "turn-on-done"
+        /// The sheet that asks before a session's insights are deleted.
+        case deleteConfirm = "delete-confirm"
     }
 
     enum Scheme: String {
@@ -178,7 +181,7 @@ enum InsightsPreview {
             apply(.askToConfirm)
         case .otherOpen:
             if let session = board.others.first?.id { apply(.toggleOther(session)) }
-        case .sessionTab, .sessionTabOpen, .thread, .window, .windowOpen, .updateRow, .turnOn, .turnOnDone:
+        case .sessionTab, .sessionTabOpen, .thread, .window, .windowOpen, .updateRow, .turnOn, .turnOnDone, .deleteConfirm:
             break
         }
 
@@ -193,7 +196,7 @@ enum InsightsPreview {
             exit(0)
         }
 
-        if [.sessionTab, .sessionTabOpen, .thread].contains(request.name) {
+        if [.sessionTab, .sessionTabOpen, .thread, .deleteConfirm].contains(request.name) {
             let picture = sessionPicture(request, sample: sample, clock: clock, sources: sources)
             guard let png = render(picture, width: request.width, scheme: request.scheme) else {
                 fail("insights preview: the picture could not be drawn")
@@ -222,7 +225,7 @@ enum InsightsPreview {
     /// never says this. The confirmation's own view stands in for its sheet, and shows
     /// the list the reducer fixed.
     private static func framed(
-        _ request: Request, board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]],
+        _ request: Request, board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: InsightsSourceReading],
         state: InsightsPageState
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -249,7 +252,7 @@ enum InsightsPreview {
 
     /// One session's tab or thread, for the first session the sample lists, at the width asked for.
     private static func sessionPicture(
-        _ request: Request, sample: JSONValue?, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]]
+        _ request: Request, sample: JSONValue?, clock: InsightsClock, sources: [InsightCardRef: InsightsSourceReading]
     ) -> some View {
         let known = sample.map(sessions) ?? []
         let heads = sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? []
@@ -273,6 +276,13 @@ enum InsightsPreview {
             Group {
                 if request.name == .thread {
                     SessionInsightsThread(page: page, clock: clock, saveMark: nil)
+                } else if request.name == .deleteConfirm {
+                    // A sheet is not drawn off-screen, so its own view stands in for it, beside the tab it covers.
+                    VStack(alignment: .leading, spacing: 12) {
+                        DeleteInsightsConfirmView(confirm: {}, cancel: {})
+                            .surface(fill: Theme.tint, radius: Theme.radius)
+                        Text("Preview: nothing was deleted").font(Theme.caption)
+                    }
                 } else {
                     SessionInsightsView(
                         page: page, clock: clock, sources: sources, initial: initial,
@@ -292,7 +302,7 @@ enum InsightsPreview {
     /// Only the Insights views are the product's own; the sidebar and transcript are stand-ins. The same
     /// function draws an Updates row with its count of new cards, from the product's badge view.
     private static func windowPicture(
-        _ request: Request, sample: JSONValue?, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]]
+        _ request: Request, sample: JSONValue?, clock: InsightsClock, sources: [InsightCardRef: InsightsSourceReading]
     ) -> some View {
         let known = sample.map(sessions) ?? []
         let heads = sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? []
@@ -413,7 +423,7 @@ enum InsightsPreview {
 
     /// The card `card-open` opens: the first one the sample has records for, else
     /// the first card there is.
-    private static func cardToOpen(_ board: InsightsBoard, sources: [InsightCardRef: [InsightSourceRecord]]) -> InsightCardRef? {
+    private static func cardToOpen(_ board: InsightsBoard, sources: [InsightCardRef: InsightsSourceReading]) -> InsightCardRef? {
         let all = everyCard(board).map(\.ref)
         return all.first { sources[$0] != nil } ?? all.first
     }
@@ -483,11 +493,13 @@ enum InsightsPreview {
     }
 
     /// The records the sample holds for cards, by card.
-    private static func sourceRecords(_ sample: JSONValue?) -> [InsightCardRef: [InsightSourceRecord]] {
-        var found: [InsightCardRef: [InsightSourceRecord]] = [:]
+    private static func sourceRecords(_ sample: JSONValue?) -> [InsightCardRef: InsightsSourceReading] {
+        var found: [InsightCardRef: InsightsSourceReading] = [:]
         for item in sample?["sources"]?.array ?? [] {
             guard let session = item["session"]?.string, let id = item["id"]?.string else { continue }
-            found[InsightCardRef(session: InsightSessionID(session), id: id)] = InsightsFeedReader.sourceRecords(item["records"]).records
+            // A sample entry with `refused` stands for a daemon that refused the read, in its words.
+            found[InsightCardRef(session: InsightSessionID(session), id: id)] = item["refused"]?.string.map { .refused($0) }
+                ?? .read(InsightsFeedReader.sourceRecords(item["records"]))
         }
         return found
     }

@@ -8,7 +8,9 @@ import LoomKit
 /// with "not enabled" while the flag is off, and spends nothing. Otherwise it spends one place of
 /// the allowance, 12 reads in any 4,000 ms, and a read with none left is refused with the
 /// spent-allowance words before the catalogue is touched. Lists are bounded: 24 sessions of heads,
-/// 8 of cards, 24 of caught-up entries, each distinct. A mark names the view it was read from, and
+/// 8 of cards, 24 of caught-up entries, each distinct. A source read spends the same allowance,
+/// names a card the session holds and is answered `not_found` otherwise, and is `not_resident` for
+/// a session that is saved and not running. A mark names the view it was read from, and
 /// a view that moved is `stale_view`. The page's marks have a book of their own, 12 in 4,000 ms.
 /// Whatever the model does against these rules is counted in `violations`, and the daemon
 /// refuses it as the real one would.
@@ -23,6 +25,12 @@ struct FakeInsights: Equatable {
     }
 
     var isOn = true
+
+    /// The session is saved and not running, so its records cannot be read (`not_resident`).
+    var sourcesAreNotResident = false
+
+    /// Every `insights.source` ask that was answered with records, as `session/card`.
+    var sourceAsks: [String] = []
 
     /// The recipient of the one route the fake holds, which a press to turn on must name.
     static let route: JSONValue = ["dialect": "openai", "scheme": "https", "host": "route.example", "port": 443, "path": "/v1", "key_name": "KEY", "profile": .null]
@@ -111,11 +119,23 @@ struct FakeInsights: Equatable {
         Frames.error(replyTo: id, code: code, message: message)
     }
 
-    /// One of the four commands, as the daemon answers it.
+    /// The records behind one card: its quote, from the person who wrote it.
+    private mutating func source(_ body: JSONValue, id: Int) -> String {
+        let session = body["session"]?.string ?? ""
+        let card = body["id"]?.string ?? ""
+        guard let copy = copies[session], ids.contains(session) else { return Self.refusal(id, "not_found", "no such session") }
+        guard !sourcesAreNotResident else { return Self.refusal(id, "not_resident", "open the session first") }
+        guard copy.cards.contains(card) else { return Self.refusal(id, "not_found", "no such card") }
+        sourceAsks.append(session + "/" + card)
+        let record: [String: JSONValue] = ["entry": .string("e-\(card)"), "seq": 5, "at": 1_000, "by": "owner", "name": "Alice", "text": .string("quote of \(card)"), "clipped": "no"]
+        return Frames.envelope(replyTo: id, event: "insights.source", body: ["session": .string(session), "id": .string(card), "records": .array([.object(record)])])
+    }
+
+    /// One of the commands, as the daemon answers it.
     mutating func reply(_ cmd: String, body: JSONValue, id: Int) -> String {
         let sessions = (body["sessions"]?.array ?? []).compactMap(\.string)
         switch cmd {
-        case "sessions.insight_heads", "sessions.insight_cards":
+        case "sessions.insight_heads", "sessions.insight_cards", "insights.source":
             guard isOn else { return Self.refusal(id, "unavailable", "insights are not enabled on this daemon") }
             readTimes = readTimes.filter { $0 > now - Self.window }
             guard readTimes.count < Self.readsPerWindow else {
@@ -125,6 +145,7 @@ struct FakeInsights: Equatable {
             }
             readTimes.append(now)
             reads += 1
+            if cmd == "insights.source" { return source(body, id: id) }
             let most = cmd == "sessions.insight_heads" ? 24 : 8
             guard (1...most).contains(sessions.count), Set(sessions).count == sessions.count else {
                 violations.append(Sim.Violation("G8", "\(cmd) named \(sessions.count) sessions (\(Set(sessions).count) distinct); the bound is \(most)"))

@@ -1,5 +1,6 @@
 import XCTest
 import LoomKit
+import MissionKit
 @testable import LoomKit
 @testable import LoomCore
 
@@ -15,7 +16,8 @@ import LoomKit
 /// Faults, one bit each: 0 the next read is refused, 1 the next read fails in transport, 2 a mark
 /// is stored and its reply is lost, 3 a caught-up press is stored and its reply is lost, 4 the
 /// flag is turned off, 5 the daemon restarts with a new epoch, 6 a rebuilt copy carries
-/// `mark_reset: "rewind"`, 7 a caught-up mark is skipped with `unavailable`.
+/// `mark_reset: "rewind"`, 7 a caught-up mark is skipped with `unavailable`, 8 a card's records are
+/// refused as `not_resident`.
 ///
 /// Rules, checked after every step. G1 never two reads out to one daemon. G2 a refused or failed
 /// read never removes a head or a row the page was showing. G3 a mark is reported saved only after
@@ -23,15 +25,18 @@ import LoomKit
 /// asks for exactly one re-read. G5 no read is sent while the page is closed. G6 the flag being
 /// off is never drawn as an error. G7 no read is refused for the allowance. G8 every list is
 /// within the daemon's bound. G9 a quiet read comes a full period after the last read ended. G10
-/// every mark press gets exactly one result. G13 no command goes to a daemon that is down. G14 once a daemon is up and no read is out, the page is never drawn as waiting or reading. In the
-/// heal: G11 every daemon that is up and has the flag on is shown whole and equal to what it
+/// every mark press gets exactly one result. G13 no command goes to a daemon that is down. G14 once a daemon is up and no read is out, the page is never drawn as waiting or reading. S1 a
+/// card's records are read once for each time it is opened, and never while the page is closed or for a
+/// card nobody opened. S2 a read of records shares the daemon's one place in flight and its spacing
+/// with the page's reads (G1). S3 a refusal of the records is words in the card and never an error
+/// of the page. In the heal: G11 every daemon that is up and has the flag on is shown whole and equal to what it
 /// holds, and every daemon with it off is said to be off.
 struct InsightsFeedModel: SimSpec {
     static let modes = 4
     static let maxSteps = 80
 
     enum Fault: Int {
-        case refuse = 0, fail, lostMark, lostCaughtUp, flagOff, restart, rewind, skipUnavailable
+        case refuse = 0, fail, lostMark, lostCaughtUp, flagOff, restart, rewind, skipUnavailable, notResident
     }
 
     static let names = ["d1", "d2"]
@@ -68,6 +73,8 @@ struct InsightsFeedModel: SimSpec {
         var lastEnd: [String: Int] = [:]
         /// When each daemon was last sent a read, which two reads are held at least the gap apart from.
         var lastSend: [String: Int] = [:]
+        /// How many reads of a card's records the page is owed: one for each press the core took.
+        var sourceOwed: [InsightCardRef: Int] = [:]
 
         mutating func count(_ key: String) { census[key, default: 0] += 1 }
     }
@@ -104,7 +111,9 @@ struct InsightsFeedModel: SimSpec {
                 feed(&world, .closed)
             } else { deliver(&world, name, rng: &rng) }
         case 2: feed(&world, .refreshPressed)
-        case 3, 4, 5: deliver(&world, name, rng: &rng)
+        case 3, 4: deliver(&world, name, rng: &rng)
+        case 5:
+            if arg % 2 == 0 { pressSource(&world, arg) } else { deliver(&world, name, rng: &rng) }
         case 6:
             world.now += [50, 400, 1_000, 5_000, 60_000][arg % 5]
             feed(&world, .tick)
@@ -162,6 +171,13 @@ struct InsightsFeedModel: SimSpec {
             throw Sim.Violation("G4", "\(name) finished a catch-up and was not read again exactly once (\(owed) owed)")
         }
         guard !world.core.isReading else { throw Sim.Violation("G11", "the feed was still reading after the heal") }
+        for (ref, reading) in world.core.sourceReadings.sorted(by: { $0.key.session.rawValue + $0.key.id < $1.key.session.rawValue + $1.key.id }) {
+            switch reading {
+            case .reading: throw Sim.Violation("S1", "the records of \(ref.session.rawValue)/\(ref.id) were still being read after the heal")
+            case .refused(let words) where words.isEmpty: throw Sim.Violation("S3", "a refusal of the records has no words")
+            case .refused, .read: break
+            }
+        }
         let up = Self.names.filter { world.isUp[$0] == true }
         if !up.isEmpty, up.allSatisfy({ world.daemons[$0]?.insights.ids.isEmpty == true }), world.core.heads.isEmpty {
             guard world.core.phase == .empty else { throw Sim.Violation("G14", "every daemon that is up holds no session and the page says \(world.core.phase)") }
@@ -201,7 +217,7 @@ struct InsightsFeedModel: SimSpec {
                 (world.daemons[name]?.insights.copies[id]?.marks.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",") ?? "")
             }.joined(separator: "|") ?? "")
         }
-        return "now=\(world.now) open=\(world.isOpen) phase=\(core.phase) heads=\(core.heads.map(\.session.rawValue)) rows=\(core.rows.map { $0.session.rawValue + ":" + ($0.view ?? "") + ":" + $0.cards.map { $0.id + String(describing: $0.myMark) }.joined() }) failed=\(core.failedReads.map(\.rawValue).sorted()) note=\(core.note ?? "") outbox=\(world.outbox.map { "\($0.token)\($0.daemon)\(Self.label($0.effect))\($0.isDead ? "x" : "")" }) owed=\(world.owedReread.sorted { $0.key < $1.key }) marks=\(marks) census=\(world.census.sorted { $0.key < $1.key })"
+        return "now=\(world.now) open=\(world.isOpen) phase=\(core.phase) heads=\(core.heads.map(\.session.rawValue)) rows=\(core.rows.map { $0.session.rawValue + ":" + ($0.view ?? "") + ":" + $0.cards.map { $0.id + String(describing: $0.myMark) }.joined() }) failed=\(core.failedReads.map(\.rawValue).sorted()) note=\(core.note ?? "") outbox=\(world.outbox.map { "\($0.token)\($0.daemon)\(Self.label($0.effect))\($0.isDead ? "x" : "")" }) sources=\(core.sourceReadings.map { "\($0.key.session.rawValue)/\($0.key.id)=\($0.value)" }.sorted()) owed=\(world.owedReread.sorted { $0.key < $1.key }) marks=\(marks) census=\(world.census.sorted { $0.key < $1.key })"
     }
 
     func tallies(_ world: World) -> [String: Int] { world.census }
@@ -222,7 +238,7 @@ struct InsightsFeedModel: SimSpec {
                         if case .readHeads = effect { world.count("heads_\(cause)_\(name)") }
                 if !world.isOpen { world.violations.append(Sim.Violation("G5", "a read of \(name) was sent while the page was closed")) }
                 if world.isUp[name] != true { world.violations.append(Sim.Violation("G13", "a read was sent to \(name), which is down")) }
-                if world.outbox.contains(where: { $0.daemon == name && !$0.isDead && Self.isRead($0.effect) }) {
+                if world.outbox.contains(where: { $0.daemon == name && !$0.isDead && Self.usesPlace($0.effect) }) {
                     world.violations.append(Sim.Violation("G1", "a second read was sent to \(name) while one was out"))
                 }
                 if let last = world.lastSend[name], world.now - last < InsightsFeed.readGapMs {
@@ -253,6 +269,20 @@ struct InsightsFeedModel: SimSpec {
                 }
                 if world.isUp[name] != true { world.violations.append(Sim.Violation("G13", "a catch-up was sent to \(name), which is down")) }
                 send(&world, token, name, effect)
+            case .readSource(let token, let name, let ref):
+                world.count("source")
+                if !world.isOpen { world.violations.append(Sim.Violation("S1", "the records of \(ref.id) were asked for while the page was closed")) }
+                if world.isUp[name] != true { world.violations.append(Sim.Violation("G13", "a read of records was sent to \(name), which is down")) }
+                // The press that asked for this read is counted after the step that sent it, so the debt is checked at the end of the step.
+                world.sourceOwed[ref, default: 0] -= 1
+                if world.outbox.contains(where: { $0.daemon == name && !$0.isDead && Self.usesPlace($0.effect) }) {
+                    world.violations.append(Sim.Violation("G1", "a read of records was sent to \(name) while a read was out"))
+                }
+                if let last = world.lastSend[name], world.now - last < InsightsFeed.readGapMs {
+                    world.violations.append(Sim.Violation("G1", "a read of records of \(name) was sent \(world.now - last) ms after a read"))
+                }
+                world.lastSend[name] = world.now
+                send(&world, token, name, effect)
             case .markResult(let session, let card, let result):
                 let key = Self.key(session, card)
                 world.markOwed[key, default: 0] -= 1
@@ -274,7 +304,16 @@ struct InsightsFeedModel: SimSpec {
         case .readCards(_, _, _, let cause): return "C.\(cause)"
         case .sendMark: return "M"
         case .sendCaughtUp: return "U"
+        case .readSource: return "S"
         case .markResult: return "R"
+        }
+    }
+
+    /// Whether the command takes the daemon's one place in flight, which the page's reads and a card's records share.
+    private static func usesPlace(_ effect: InsightsFeed.Effect) -> Bool {
+        switch effect {
+        case .readHeads, .readCards, .readSource: return true
+        default: return false
         }
     }
 
@@ -330,10 +369,11 @@ struct InsightsFeedModel: SimSpec {
         case .sendMark(_, _, let press):
             command = Self.text(1, "insights.mark", InsightsWire.markBody(session: press.session.rawValue, card: press.card, kind: press.kind, view: press.view, epoch: sent.epoch))
         case .sendCaughtUp(_, _, let entries): command = Self.text(1, "insights.caught_up", InsightsWire.caughtUpBody(entries, epoch: sent.epoch))
+        case .readSource(_, _, let ref): command = Self.text(1, "insights.source", InsightsWire.sourceBody(session: ref.session.rawValue, card: ref.id, epoch: sent.epoch))
         case .markResult: return .error(.failed(.closed("not a command")))
         }
 
-        if isRead {
+        if isRead || sent.effect.isSource {
             if world.refuseNext.remove(name) != nil {
                 world.count("refused")
                 return .error(.refused(rng.oneIn(2) ? .busy : .forbidden))
@@ -343,8 +383,9 @@ struct InsightsFeedModel: SimSpec {
                 return .error(.failed(.closed("socket")))
             }
         }
-        let lose = !isRead && world.faults.has(sent.effect.isMark ? Fault.lostMark.rawValue : Fault.lostCaughtUp.rawValue) && rng.oneIn(2)
+        let lose = !isRead && !sent.effect.isSource && world.faults.has(sent.effect.isMark ? Fault.lostMark.rawValue : Fault.lostCaughtUp.rawValue) && rng.oneIn(2)
         fake.insights.skipsUnavailable = world.faults.has(Fault.skipUnavailable.rawValue)
+        fake.insights.sourcesAreNotResident = world.faults.has(Fault.notResident.rawValue)
         let frames = fake.receive(command: command)
         guard let frame = frames.first, let value = try? JSONValue.parse(Data(frame.utf8)) else {
             return .error(.failed(.closed("no reply")))
@@ -364,6 +405,7 @@ struct InsightsFeedModel: SimSpec {
         case .readCards: return .cards(InsightsFeedReader.cards(body))
         case .sendMark: return .marked
         case .sendCaughtUp: return InsightsCaughtUpRead(body).map { .caughtUp($0) } ?? .error(.failed(.protocolViolation("no caught_up")))
+        case .readSource: return .source(InsightsFeedReader.sourceRecords(body["records"]))
         case .markResult: return .error(.failed(.closed("not a command")))
         }
     }
@@ -447,6 +489,22 @@ struct InsightsFeedModel: SimSpec {
         feed(&world, .markPressed(press))
     }
 
+    /// Opens a card of a row the page shows. The core takes the press unless the card's records are
+    /// already being asked for, or no connected daemon holds the session, and the model owes the
+    /// page one read for each press it took.
+    private func pressSource(_ world: inout World, _ arg: Int) {
+        let rows = world.core.rows.filter { !$0.cards.isEmpty }
+        guard !rows.isEmpty else { return }
+        let row = rows[(arg + world.presses) % rows.count]
+        let card = row.cards[(arg + world.presses / 2) % row.cards.count]
+        world.presses += 1
+        let ref = InsightCardRef(session: row.session, id: card.id)
+        let alreadyAsking = world.core.isReadingSource(ref)
+        feed(&world, .sourceWanted(ref))
+        if !alreadyAsking, world.core.isReadingSource(ref) { world.sourceOwed[ref, default: 0] += 1 }
+        world.count("source_press")
+    }
+
     private func pressCatchUp(_ world: inout World, _ arg: Int) {
         let rows = world.core.rows.filter { $0.markTo != nil && $0.view != nil }
         guard !rows.isEmpty else { return }
@@ -464,6 +522,14 @@ struct InsightsFeedModel: SimSpec {
             if let violation = world.daemons[name]?.insights.violations.first { throw violation }
         }
         if let violation = world.violations.first { throw violation }
+        if let (ref, _) = world.sourceOwed.first(where: { $0.value < 0 }) {
+            throw Sim.Violation("S1", "the records of \(ref.session.rawValue)/\(ref.id) were read for an opening nobody made")
+        }
+        for reading in world.core.sourceReadings.values {
+            if case .refused(let words) = reading, words == InsightsRefusal.off.words {
+                throw Sim.Violation("S3", "the flag being off is drawn as a refusal of the records: \(words)")
+            }
+        }
         if case .failed(let words) = world.core.phase, words.contains("not enabled") {
             throw Sim.Violation("G6", "the flag being off is drawn as an error: \(words)")
         }
@@ -486,6 +552,11 @@ struct InsightsFeedModel: SimSpec {
 }
 
 private extension InsightsFeed.Effect {
+    var isSource: Bool {
+        if case .readSource = self { return true }
+        return false
+    }
+
     var isMark: Bool {
         if case .sendMark = self { return true }
         return false
@@ -517,7 +588,7 @@ final class InsightsFeedModelTests: XCTestCase {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
-        for key in ["first_session", "read", "mark", "saved", "mark_failed", "caught_up", "catchup_press", "refused", "read_failed", "lost_reply", "off_answer", "restart", "rewind", "down"]
+        for key in ["first_session", "read", "source", "source_press", "mark", "saved", "mark_failed", "caught_up", "catchup_press", "refused", "read_failed", "lost_reply", "off_answer", "restart", "rewind", "down"]
         where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key)")
         }

@@ -1,0 +1,14 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index d2e76fd..d6902fe 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -371,7 +371,7 @@ public struct InsightsFeed: Sendable, Equatable {
+             daemon.nextRead = now + Self.readGapMs
+             pending[token] = .read(id)
+         }
+-        if isOpen, daemon.outstanding == nil, now >= daemon.nextRead, !daemon.wanted.isEmpty {
++        if isOpen, !daemon.wanted.isEmpty {
+             // A card's records go out only when the page's own read has nothing to send, so a whole
+             // read of the page is never held up by the cards a person opens.
+             let ref = daemon.wanted.removeFirst()

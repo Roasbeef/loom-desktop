@@ -6,7 +6,7 @@ import Foundation
 // how many cards are new), `sessions.insight_cards` (the cards of each session, in
 // groups) and `insights.source` (the records one card rests on). The commands
 // are sent by `ControlClient+Insights.swift`, which hands each reply to a decoder
-// here; `insights.source` is not sent yet, since the daemon does not serve it. This
+// here; `insights.source` is read once for each time a card is opened. This
 // file is the typed values and the decoders.
 //
 // Every decoder here is total. A field that is missing, null or of the wrong type

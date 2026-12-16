@@ -167,6 +167,103 @@ final class InsightsHostTests: XCTestCase {
         await s.daemon.stop()
     }
 
+    // MARK: A card's records
+
+    /// A card opened reads its records once, after the gap that follows the read before it, and the
+    /// answer is in the feed for the card. Opening it again reads again, and a second press while the
+    /// first read is out adds no read.
+    func testAnOpenedCardReadsItsRecordsOncePerOpeningAfterTheGap() async {
+        let s = await setup(seeded())
+        s.host.open()
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        let card = InsightCardRef(session: InsightSessionID("a1"), id: "a")
+
+        s.host.wantSources(card)
+        s.host.wantSources(card)
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await until(s) { self.count(s, "insights.source") >= 1 }
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await s.time.settle()
+        XCTAssertEqual(count(s, "insights.source"), 1, "two presses were one opening")
+        guard case .read(let read)? = s.host.feed.sourceReadings[card] else { return XCTFail("\(String(describing: s.host.feed.sourceReadings[card]))") }
+        XCTAssertEqual(read.records.map(\.text), ["quote of a"])
+
+        s.host.wantSources(card)
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await until(s) { self.count(s, "insights.source") >= 2 }
+        XCTAssertEqual(count(s, "insights.source"), 2, "an opening of the card after it was closed is a new read")
+        await s.daemon.stop()
+    }
+
+    /// After a delete, the same card id opened again reads afresh and shows no record of the deleted set.
+    func testADeleteDropsTheKeptRecordsBeforeTheSameIdIsOpenedAgain() async {
+        let s = await setup(seeded())
+        s.host.open()
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        let card = InsightCardRef(session: InsightSessionID("a1"), id: "a")
+        s.host.wantSources(card)
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await until(s) { self.count(s, "insights.source") >= 1 && !s.host.feed.isReadingSource(card) }
+        guard case .read? = s.host.feed.sourceReadings[card] else { return XCTFail("no records were read") }
+
+        s.host.insightsDeleted(card.session)
+        XCTAssertNil(s.host.feed.sourceReadings[card], "the deleted set is not drawn")
+        s.host.wantSources(card)
+        XCTAssertEqual(s.host.feed.sourceReadings[card], .reading, "the reopened card shows a read under way, not the old quotes")
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await until(s) { self.count(s, "insights.source") >= 2 }
+        XCTAssertEqual(count(s, "insights.source"), 2)
+        await s.daemon.stop()
+    }
+
+    /// A delete that lands while a read of the session's records is queued leaves no record
+    /// for the card, and the read is never sent. A read already out is dropped by the core, which the feed model checks.
+    func testADeleteWhileASourceReadIsQueuedSendsNothingAndDrawsNothing() async {
+        let s = await setup(seeded())
+        s.host.open()
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        let card = InsightCardRef(session: InsightSessionID("a1"), id: "a")
+        s.host.wantSources(card)
+        await s.time.settle()
+
+        // The read is queued behind the gap, so the delete finds it waiting.
+        s.host.insightsDeleted(card.session)
+        XCTAssertNil(s.host.feed.sourceReadings[card])
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await s.time.settle()
+        XCTAssertNil(s.host.feed.sourceReadings[card], "no record is drawn for the deleted set")
+        XCTAssertEqual(count(s, "insights.source"), 0, "a read queued before the delete is never sent")
+        await s.daemon.stop()
+    }
+
+    /// A refusal of the records is kept for the card in words, and does not touch the page's own reads.
+    func testARefusedSourceReadIsWordsInTheCardAndLeavesThePageAlone() async {
+        var fake = seeded()
+        fake.insights.sourcesAreNotResident = true
+        let s = await setup(fake)
+        s.host.open()
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        let card = InsightCardRef(session: InsightSessionID("a2"), id: "a")
+        s.host.wantSources(card)
+        await s.time.settle()
+        await s.time.advance(by: InsightsFeed.readGapMs)
+        await until(s) { self.count(s, "insights.source") >= 1 }
+        await until(s) { !s.host.feed.isReadingSource(card) }
+        XCTAssertEqual(s.host.feed.sourceReadings[card], .refused("Sources are read while the session is open. Open it first."))
+        XCTAssertEqual(s.host.feed.phase, .loaded)
+        XCTAssertNil(s.host.feed.note, "the refusal is said in the card and not as the page's line")
+        await s.daemon.stop()
+    }
+
     func testAQuietReadComesAMinuteAfterTheLastOneEnded() async {
         let s = await setup(seeded())
         s.host.open()

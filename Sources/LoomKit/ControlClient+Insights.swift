@@ -2,8 +2,8 @@ import Foundation
 
 // The control commands behind the Insights feed (loom docs/client-protocol.md section
 // 3.34a and protocol-change/135): `sessions.insight_heads`, `sessions.insight_cards`,
-// `insights.mark` and `insights.caught_up`. `insights.source` is not sent, because the
-// daemon does not serve it yet and would answer it as an unknown command.
+// `insights.source`, `insights.mark` and `insights.caught_up`, and the owner's `insights.switch`
+// and `insights.delete`.
 //
 // Every command takes the epoch the last `hello` named. The daemon serves them only
 // behind its development flag, and with the flag off it answers each one `unavailable`
@@ -13,9 +13,9 @@ import Foundation
 // refusal is a typed `InsightsRefusal`, and any other error is `InsightsError.failed`.
 // Nothing here traps on a reply the client does not expect.
 //
-// The two reads share one allowance for the credential: 12 reads in 4,000 ms, taken
-// before the registry is asked anything. `insights.mark` and `insights.caught_up` are
-// not counted. The caller paces the reads; `InsightsFeed` in LoomCore does it for the app.
+// The three reads (`sessions.insight_heads`, `sessions.insight_cards` and `insights.source`)
+// share one allowance for the credential: 12 reads in 4,000 ms, taken before the registry
+// is asked anything. `insights.mark` and `insights.caught_up` are not counted. The caller paces the reads; `InsightsFeed` in LoomCore does it for the app.
 //
 // ## Flow
 //
@@ -40,6 +40,15 @@ public enum InsightsRefusal: Sendable, Equatable {
     case staleEpoch
     /// The cards the reader marked from have since been replaced by a newer copy.
     case staleView
+    /// The store could not be read or written just now (`busy`). Nothing was changed, and the press
+    /// may be made again.
+    case storeBusy
+    /// The session moved away, or a record kept changing under the command (`conflict`), with the
+    /// daemon's words.
+    case conflict(String)
+    /// The session is saved and not running, so the daemon has no store to read or change
+    /// (`not_resident`: open the session first).
+    case notResident
     /// The session or the card is not one this credential holds.
     case notFound
     case forbidden
@@ -69,6 +78,9 @@ public enum InsightsRefusal: Sendable, Equatable {
             }
         case "stale_epoch": self = .staleEpoch
         case "stale_view": self = .staleView
+        case "busy": self = .storeBusy
+        case "conflict": self = .conflict(message)
+        case "not_resident": self = .notResident
         case "not_found": self = .notFound
         case "forbidden": self = .forbidden
         default: self = .other(code: code, message: message)
@@ -83,6 +95,9 @@ public enum InsightsRefusal: Sendable, Equatable {
         case .unavailable(let message): return message.isEmpty ? "The daemon could not read Insights." : message
         case .staleEpoch: return "The daemon restarted. Insights will be read again."
         case .staleView: return "These cards changed. They will be read again."
+        case .storeBusy: return "The daemon could not use the Insights store just now. Nothing was changed."
+        case .conflict(let message): return message.isEmpty ? "The session changed while this was done. Nothing was changed." : message
+        case .notResident: return "This session is not open on its daemon. Open it first."
         case .notFound: return "The daemon has no such session or card."
         case .forbidden: return "This account cannot do that."
         case .badRequest(let message): return "The daemon could not read the request: \(message)"
@@ -192,6 +207,11 @@ public enum InsightsWire {
         "dialect": "openai", "scheme": "https", "host": "recipient-probe.invalid", "port": 443,
         "path": "/v1", "key_name": .null, "profile": .null,
     ]
+
+    /// Reads the records behind one card. `card` is the card's id as the read gave it.
+    public static func sourceBody(session: String, card: String, epoch: String) -> JSONValue {
+        ["session": .string(session), "id": .string(card), "epoch": .string(epoch)]
+    }
 
     /// Deletes one session's saved Insights, which the daemon refuses unless `confirm` is the
     /// word it names.
@@ -312,6 +332,22 @@ extension ControlClient {
         return InsightsFeedReader.cards(body)
     }
 
+    /// The records and quotes behind one card (at most 5), which the daemon reads from the running
+    /// session's store. One read of the allowance. Any reader may ask: an observer reads them too.
+    /// A session that is saved and not running is `not_resident`, and a card the session does not
+    /// hold is `not_found`. Throws `InsightsError`.
+    public func insightSource(session: InsightSessionID, card: String) async throws -> InsightSourcesRead {
+        let body = try await insightsRequest("insights.source", priority: .background) {
+            InsightsWire.sourceBody(session: session.rawValue, card: card, epoch: $0)
+        }
+
+        // The answer names the session and card it read, and one that names others is not an answer to this ask.
+        guard body["session"]?.string == session.rawValue, body["id"]?.string == card, body["records"]?.array != nil else {
+            throw InsightsError.failed(.protocolViolation("insights.source answered for another card"))
+        }
+        return InsightsFeedReader.sourceRecords(body["records"])
+    }
+
     /// Marks one card `useful`, `noise` or `wrong`, or clears the mark when `kind` is
     /// nil. `view` is the token of the row the card came from. The daemon refuses a
     /// view that is no longer the copy's (`stale_view`), a card the view does not hold
@@ -376,8 +412,9 @@ extension ControlClient {
         }
     }
 
-    /// Deletes the session's saved Insights. Protocol-change/135 defines it and the daemon
-    /// does not serve it yet, so today it answers as an unknown command, which reads as
+    /// Deletes the session's saved Insights: the cards, the saved copy and every reader's marks.
+    /// The transcript is untouched. Only the owner may, the daemon serves it with its flag on or
+    /// off, and a daemon that predates it answers as an unknown command, which reads as
     /// `InsightsRefusal.off`. Throws `InsightsError`.
     public func deleteInsights(session: InsightSessionID) async throws {
         let body = try await insightsRequest("insights.delete", priority: .owner) {
@@ -400,13 +437,14 @@ extension ControlClient {
 
 // MARK: What a host needs to run the feed
 
-/// The five things the Agent feed's host asks of a daemon's control connection. `ControlClient`
+/// The six things the Agent feed's host asks of a daemon's control connection. `ControlClient`
 /// is the one real conformer, and a test stands in with a fake that answers as the daemon does.
 public protocol InsightsControl: Sendable {
     /// The epoch the last `hello` named, or nil before one.
     func epoch() async -> String?
     func insightHeads(sessions: [String]) async throws -> InsightHeadsRead
     func insightCards(sessions: [String]) async throws -> InsightCardsRead
+    func insightSource(session: InsightSessionID, card: String) async throws -> InsightSourcesRead
     func markInsightCard(session: InsightSessionID, card: String, kind: InsightMarkKind?, view: String) async throws
     func insightsCaughtUp(_ entries: [InsightCaughtUpEntry]) async throws -> InsightsCaughtUpRead
 }
