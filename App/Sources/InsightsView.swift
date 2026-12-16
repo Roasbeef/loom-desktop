@@ -380,7 +380,7 @@ struct InsightsOpenNowView: View {
 
 /// The state glyph. Its shape differs as well as its colour, and the state is also
 /// written in words beside it.
-private struct InsightStateGlyph: View {
+struct InsightStateGlyph: View {
     let run: InsightsRun
 
     var body: some View {
@@ -440,47 +440,6 @@ struct SessionCardView: View {
     /// as a localized key.
     private var spokenName: String { "Session " + card.name }
 
-    /// How a part of the head line is drawn. The state is in medium weight, and a count
-    /// of records the Insights do not cover is in the attention colour. "Covers
-    /// everything" is not coloured.
-    private enum HeadRole {
-        case plain, state, uncovered
-    }
-
-    private var headParts: [(words: String, role: HeadRole)] {
-        var found: [(words: String, role: HeadRole)] = []
-        if let words = card.workspaceWords { found.append((words, .plain)) }
-        found.append((card.stateWords, .state))
-        if let words = card.coversWords { found.append((words, .plain)) }
-        if let note = card.newer {
-            if case .uncovered = note { found.append((note.words, .uncovered)) } else { found.append((note.words, .plain)) }
-        }
-        return found
-    }
-
-    /// The head line. A line breaks between its parts and never inside one, so "at
-    /// least 14 newer records" stays whole when it can. Each part but the first is
-    /// preceded by a dot that is a subview of its own, and `HeadLineLayout` draws it
-    /// only when the part is on the same line as the part before, so a dot never ends
-    /// a line. The dots are hidden from a screen reader, which reads the parts as one
-    /// line.
-    private var headLine: some View {
-        let parts = headParts
-        return HeadLineLayout(spacing: 4) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { position, part in
-                if position > 0 {
-                    HeadLineDot().layoutValue(key: HeadLineRoleKey.self, value: .dot)
-                }
-                Text(verbatim: part.words)
-                    .font(part.role == .state ? Theme.caption.weight(.medium) : Theme.caption)
-                    .foregroundStyle(part.role == .uncovered ? InsightsText.uncovered : InsightsText.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -499,7 +458,7 @@ struct SessionCardView: View {
                         .fixedSize()
                 }
             }
-            headLine
+            InsightsHeadLine(card: card)
         }
         .padding(12)
     }
@@ -532,6 +491,57 @@ struct SessionCardView: View {
             }
             .padding(12)
         }
+    }
+}
+
+/// A session's head line: its workspace, its state, what its Insights cover and the records
+/// newer than that, which the session card and the session tab both draw.
+struct InsightsHeadLine: View {
+    /// Which parts the line holds. The tab draws the workspace beside the name instead.
+    enum Parts { case all, withoutWorkspace }
+
+    let card: InsightsSessionCard
+    var parts: Parts = .all
+
+    /// How a part of the head line is drawn. The state is in medium weight, and a count
+    /// of records the Insights do not cover is in the attention colour. "Covers
+    /// everything" is not coloured.
+    private enum HeadRole {
+        case plain, state, uncovered
+    }
+
+    private var headParts: [(words: String, role: HeadRole)] {
+        var found: [(words: String, role: HeadRole)] = []
+        if parts == .all, let words = card.workspaceWords { found.append((words, .plain)) }
+        found.append((card.stateWords, .state))
+        if let words = card.coversWords { found.append((words, .plain)) }
+        if let note = card.newer {
+            if case .uncovered = note { found.append((note.words, .uncovered)) } else { found.append((note.words, .plain)) }
+        }
+        return found
+    }
+
+    /// The head line. A line breaks between its parts and never inside one, so "at
+    /// least 14 newer records" stays whole when it can. Each part but the first is
+    /// preceded by a dot that is a subview of its own, and `HeadLineLayout` draws it
+    /// only when the part is on the same line as the part before, so a dot never ends
+    /// a line. The dots are hidden from a screen reader, which reads the parts as one
+    /// line.
+    var body: some View {
+        let shown = headParts
+        return HeadLineLayout(spacing: 4) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { position, part in
+                if position > 0 {
+                    HeadLineDot().layoutValue(key: HeadLineRoleKey.self, value: .dot)
+                }
+                Text(verbatim: part.words)
+                    .font(part.role == .state ? Theme.caption.weight(.medium) : Theme.caption)
+                    .foregroundStyle(part.role == .uncovered ? InsightsText.uncovered : InsightsText.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -683,7 +693,7 @@ private struct HeadLineLayout: Layout {
 /// or a stopped run. Its only control is a link. An ask's options are plain text in a
 /// tinted shape, side by side, and never buttons, because nothing in this feed decides
 /// anything.
-private struct CalloutView: View {
+struct CalloutView: View {
     let callout: InsightsCallout
     let act: (InsightsAction) -> Void
 
@@ -749,7 +759,7 @@ private struct CalloutView: View {
 }
 
 /// A titled group of cards, and the count of cards the row left out of it.
-private struct GroupView: View {
+struct GroupView: View {
     let group: InsightsGroup
     let clock: InsightsClock
     let sources: [InsightCardRef: [InsightSourceRecord]]
@@ -786,7 +796,7 @@ private struct GroupView: View {
 /// The buttons inside a card that can hold keyboard focus. A card records which one
 /// does in a `FocusState`, so that it can leave Return and Space to that button. The
 /// value is nil when focus is on the card itself or is outside it.
-private enum CardButton: Hashable {
+enum CardButton: Hashable {
     case toggle, useful, noise, wrong
 
     init(_ kind: InsightMarkKind) {
@@ -801,7 +811,7 @@ private enum CardButton: Hashable {
 /// A disclosure whose arrow sits on the card's first line and not at the middle of
 /// its text. The arrow is an ordinary button, so it keeps the keyboard and VoiceOver
 /// behaviour of one, and it says whether the card is open.
-private struct InsightDisclosureStyle: DisclosureGroupStyle {
+struct InsightDisclosureStyle: DisclosureGroupStyle {
     /// Which button of the card holds focus, written by this arrow and read by the card.
     let focus: FocusState<CardButton?>.Binding
 

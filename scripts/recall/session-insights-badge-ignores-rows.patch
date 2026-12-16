@@ -1,0 +1,14 @@
+# test: SessionInsightsModelTests
+diff --git a/Sources/MissionKit/InboxInsights.swift b/Sources/MissionKit/InboxInsights.swift
+index 8caefec..e79600e 100644
+--- a/Sources/MissionKit/InboxInsights.swift
++++ b/Sources/MissionKit/InboxInsights.swift
+@@ -21,7 +21,7 @@ public enum InboxInsights {
+         var found: [String: Int] = [:]
+         for head in heads {
+             let row = rows.first { $0.session == head.session }
+-            if let count = SessionInsightsPage.newCards(head: head, row: row), count > 0 { found[head.session.rawValue] = count }
++            if let count = head.newCards, count > 0 { found[head.session.rawValue] = count }
+         }
+         return found
+     }

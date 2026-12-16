@@ -309,6 +309,9 @@ struct InboxView: View {
         }
         .navigationTitle("Inbox")
         .navigationSubtitle(model.board.subtitle)
+        .onAppear { model.startReadingInboxInsights() }
+        .task(id: model.insightSourceKey) { await model.syncInboxInsights() }
+        .onDisappear { model.stopReadingInboxInsights() }
         .toolbar {
             ToolbarItem {
                 Toggle(isOn: Binding(get: { model.inboxWatching }, set: { model.inboxWatching = $0 })) {

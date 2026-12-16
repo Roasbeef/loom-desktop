@@ -18,6 +18,8 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `Dispatch` | `LoomCore/Dispatch.swift` | create, open, attach, first prompt | `DaemonConnection.dispatch` |
 | `AppCore` | `LoomCore/AppCore.swift` | the board, the open thread, the folder, the project selection, notices, what is persisted | `AppModel` |
 | `InsightsFeed` | `LoomCore/InsightsFeed.swift` | what the Agent feed reads from each daemon (heads, then cards, 400 ms apart, one read out per daemon), when it reads again (open, refresh, a minute after the last, a catch-up), what the page keeps of a read that ends early, whether a mark is saved, and that the flag being off is not an error | `LoomShell/InsightsHost`; `InsightsScreen` draws `host.feed` |
+| `InspectorTab.Offer(phase)` | `LoomCore/SessionInsightsOffer.swift` | whether the session panel offers its Insights tab: absent only when the feed's phase is `off`, present once it has read, unknown before | `SessionInsightsPane` hosts one `InsightsHost` per panel; `InspectorTab.shown` makes the tab list |
+| `InsightsTurnOn`, `InsightsReaders`, `SessionInsightsContent`, `SessionInsightsControls` | `LoomCore/InsightsTurnOn.swift`, `SessionInsightsPaneRule.swift` | the owner's consent flow for turning a session's Insights on (a probe that reads the route's recipient, then an approval of exactly that recipient, asked again when the route changes), which of its states the panel is in, which controls only the owner gets, and when the shared inbox host opens (the first reader) and closes (the last) | `LoomShell/InsightsTurnOnHost` sends the two presses; `SessionInsightsPane` draws. It has unit, host and contract tests and no sim model: its state is seven phases with one press out at a time, and a unit test per transition covers them, where a swarm would add no schedules a person can make |
 | `Readers` | `LoomCore/Readers.swift` | which background reads are due, within the daemon's budgets | `LoomShell/ReadHost`; the thread pane, the update cards, the rail, an ask's record, the jobs tab and the side question hold surfaces there |
 | `DispatchForm` | `LoomCore/DispatchForm.swift` | the new-session form's rules and its idempotency key | `DispatchSheet` |
 
@@ -68,6 +70,7 @@ and clearing fault bits while the same rule keeps failing.
 | `AppCoreModel` | session vanishes, feed row gone, app restart from persisted digests, reply changes |
 | `ReadersModel` | read fails, slow read |
 | `InsightsFeedModel` | the next read refused, the next read fails, a mark stored and its reply lost, a caught-up press stored and its reply lost, the flag turned off, the daemon restarts (new epoch), a rebuilt copy carries `mark_reset: "rewind"`, a caught-up mark skipped as `unavailable` |
+| `SessionInsightsModel` | the flag turned off or on, a rebuilt copy that rewinds the reader's mark; the swarm presses "Mark caught up" through the page's own request |
 | `DispatchFormModel` | create reply lost, worktree ignored, first prompt lost, create refused |
 
 ## Rules

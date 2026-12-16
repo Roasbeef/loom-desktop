@@ -2,6 +2,7 @@ import XCTest
 import LoomCore
 import LoomKit
 import LoomShell
+import MissionKit
 
 /// The app's real `InsightsHost`, run over a real `ControlClient` and `DaemonHost`, a fake control
 /// socket whose far end is a `FakeControl` with the Insights half, and a virtual clock. The
@@ -48,6 +49,92 @@ final class InsightsHostTests: XCTestCase {
     /// move, so a wait here is only for the tasks the last step started.
     private func until(_ s: Setup, _ done: () -> Bool) async {
         for _ in 0..<200 where !done() { await s.time.settle() }
+    }
+
+    // MARK: The session panel's host
+
+    /// The panel reads one session through a host of its own, which is the same host with one
+    /// source holding one session: the daemon is asked for that session alone, and its page is
+    /// the one `SessionInsightsPage` is made from.
+    func testAPanelHostReadsOnlyItsOwnSession() async {
+        let fake = seeded(3)
+        let time = VirtualClock()
+        let socket = FakeControlSocket(daemon: fake)
+        let daemon = DaemonHost(clock: time.clock) {
+            socket.greet()
+            return (DaemonEndpoint(host: "127.0.0.1", port: 1, token: "t"), socket)
+        }
+        await daemon.start()
+        await time.settle()
+        let host = InsightsHost(clock: time.clock)
+        await host.sync([.init(id: "a2", control: ControlClient(exchange: daemon), sessions: ["a2"])])
+        host.open()
+        await time.settle()
+        await time.advance(by: InsightsFeed.readGapMs)
+        XCTAssertEqual(host.feed.heads.map(\.session.rawValue), ["a2"])
+        XCTAssertEqual(host.feed.rows.map(\.session.rawValue), ["a2"])
+        XCTAssertEqual(InspectorTab.Offer(host.feed.phase), .present)
+        await daemon.stop()
+    }
+
+    /// A daemon that has Insights off answers the first read `unavailable`, and the panel's host
+    /// then says so, which removes the tab and shows nothing about it.
+    func testAPanelHostOfADaemonWithInsightsOffOffersNoTab() async {
+        var fake = seeded(1)
+        fake.insights.isOn = false
+        let s = await setup(fake)
+        s.host.open()
+        await s.time.settle()
+        XCTAssertEqual(s.host.feed.phase, .off)
+        XCTAssertEqual(InspectorTab.Offer(s.host.feed.phase), .absent)
+        XCTAssertFalse(InspectorTab.shown(InspectorTab.Offer(s.host.feed.phase)).contains(.insights))
+        await s.daemon.stop()
+    }
+
+    // MARK: Turning on
+
+    /// The probe never turns Insights on, and approving sends exactly the recipient the daemon
+    /// named. The fake holds its own copy of the daemon's `insights.switch`, so what was sent is read
+    /// from it, and turning off and on again goes round the same flow.
+    func testTheProbeNeverTurnsInsightsOnAndApprovingSendsTheNamedRecipient() async {
+        var fake = seeded(1)
+        fake.insights.copies["a1"]?.isOff = true
+        let s = await setup(fake)
+        let turnOn = InsightsTurnOnHost()
+        var turnedOn = 0
+        turnOn.turnedOn = { turnedOn += 1 }
+        let id = InsightSessionID("a1")
+
+        turnOn.ask(session: id, control: s.control)
+        await until(s) { turnOn.core.phase != .probing }
+        XCTAssertEqual(turnOn.core.phase, .offering(InsightsRecipient(json: FakeInsights.route, words: FakeInsights.routeWords)))
+        XCTAssertEqual(turnedOn, 0, "the probe turned nothing on")
+
+        turnOn.approve(session: id, control: s.control)
+        await until(s) { turnOn.core.phase == .done }
+        XCTAssertEqual(turnOn.core.phase, .done)
+        XCTAssertEqual(turnedOn, 1)
+
+        // Off again, then on again by the same two presses.
+        try? await s.control.switchInsightsOff(session: id)
+        turnOn.dismiss(session: id, control: s.control)
+        turnOn.ask(session: id, control: s.control)
+        await until(s) { turnOn.core.phase != .probing && turnOn.core.phase != .idle }
+        turnOn.approve(session: id, control: s.control)
+        await until(s) { turnOn.core.phase == .done && turnedOn == 2 }
+        XCTAssertEqual(turnedOn, 2)
+        await s.daemon.stop()
+    }
+
+    func testAFlagThatIsOffIsAFailureOfTheTurnOnPressAndNotAnOffer() async {
+        var fake = seeded(1)
+        fake.insights.isOn = false
+        let s = await setup(fake)
+        let turnOn = InsightsTurnOnHost()
+        turnOn.ask(session: InsightSessionID("a1"), control: s.control)
+        await until(s) { turnOn.core.phase != .probing }
+        if case .failed = turnOn.core.phase {} else { XCTFail("\(turnOn.core.phase)") }
+        await s.daemon.stop()
     }
 
     func testOpeningReadsHeadsThenCardsAndShowsTheRows() async {

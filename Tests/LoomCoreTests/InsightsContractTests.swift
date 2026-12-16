@@ -138,6 +138,61 @@ final class InsightsContractTests: XCTestCase {
         await control.close()
     }
 
+    /// The session panel's menu: turning a session off by the typed client is served and refuses a
+    /// session nobody holds with `not_found`, and deleting is answered as the refusal that today means
+    /// an unknown command (`insights.delete` is defined by 135 and not served yet), never as a crash.
+    func testTheMenusSwitchOffAndDeleteAreTypedAgainstARealDaemon() async throws {
+        let running = try await launch(port: 17748, insights: true)
+        defer { stop(running) }
+        let (host, control) = try await connect(running)
+        defer { Task { await host.stop() } }
+        let stranger = InsightSessionID("0198c0de-0000-7000-8000-000000000001")
+
+        do {
+            try await control.switchInsightsOff(session: stranger)
+            XCTFail("a switch on a session nobody holds was served")
+        } catch let error as InsightsError {
+            // A daemon built before the Insights door answers an unknown command, which reads as off.
+            if error.refusal == .off { throw XCTSkip("this loomd does not serve insights.switch") }
+            XCTAssertEqual(error.refusal, .notFound)
+        }
+        do {
+            try await control.deleteInsights(session: stranger)
+            XCTFail("a delete on a session nobody holds was served")
+        } catch let error as InsightsError {
+            XCTAssertNotNil(error.refusal, "the refusal is typed: \(error)")
+        }
+        await control.close()
+    }
+
+    /// Which of the commands the session tab would like are served. With the flag on, `sessions.insights`
+    /// (the model and the two facts folds), `insights.source` (a card's records) and `insights.delete` are
+    /// answered as an unknown command by the daemon this suite is pointed at, which the client types as off.
+    /// The case states that, so the day a daemon serves one the case fails and says so.
+    func testTheCommandsTheTabCannotUseYetAreUnknownToTheDaemon() async throws {
+        let running = try await launch(port: 17749, insights: true)
+        defer { stop(running) }
+        let (host, control) = try await connect(running)
+        defer { Task { await host.stop() } }
+        let current = await host.epoch()
+        let epoch = try XCTUnwrap(current)
+        let session = "0198c0de-0000-7000-8000-000000000001"
+        let bodies: [(String, JSONValue)] = [
+            ("sessions.insights", ["session": .string(session), "epoch": .string(epoch)]),
+            ("insights.source", ["session": .string(session), "id": "f1", "epoch": .string(epoch)]),
+            ("insights.delete", ["session": .string(session), "confirm": "delete_insights", "epoch": .string(epoch)]),
+        ]
+        for (command, body) in bodies {
+            do {
+                _ = try await host.request(command, body: body, priority: .owner)
+                XCTFail("\(command) was served, so the tab can use it now")
+            } catch LoomError.server(let code, let message, _) {
+                XCTAssertEqual(message, "unsupported control command", "\(command) (\(code))")
+            }
+        }
+        await control.close()
+    }
+
     /// A running session: a recipient that is not the route's is refused with a conflict, and turning
     /// the session on with the route's own is served. It needs a daemon that can start a session, so
     /// it is skipped where the daemon says it has no sandbox helper.
@@ -177,6 +232,44 @@ final class InsightsContractTests: XCTestCase {
         let reply = try await switchOn(route)
         XCTAssertEqual(reply["insights_switch"]?["switch"]?.string, "on")
         XCTAssertEqual(reply["insights_switch"]?["session"]?.string, record.id)
+        await control.close()
+    }
+
+    /// The consent flow against a real daemon: the probe names the route's recipient and turns nothing
+    /// on, approving with exactly that recipient turns Insights on, and off and on again works. The
+    /// summarize route points at a port nothing listens on, so no model is ever reached.
+    func testTheProbeNeverTurnsOnAndApprovingTurnsOnAndOffAndOnAgainWorks() async throws {
+        let running = try await launch(port: 17750, insights: true)
+        defer { stop(running) }
+        let (host, control) = try await connect(running)
+        defer { Task { await host.stop() } }
+
+        let record = try await control.createSession(requestKey: UUID().uuidString, workspace: running.workspace.path, name: "turn-on", configuration: running.config.path)
+        do {
+            _ = try await control.openUntilResident(sessionID: record.id)
+        } catch {
+            throw XCTSkip("this daemon cannot start a session here: \(error)")
+        }
+        let id = InsightSessionID(record.id)
+
+        // The probe is a conflict that names the route's recipient, and nothing is stored by it.
+        let probe = try await control.switchInsightsOn(session: id, recipient: InsightsWire.probeRecipient)
+        guard case .needsApproval(let recipient) = probe else { return XCTFail("the probe answered \(probe)") }
+        XCTAssertFalse(recipient.words.isEmpty)
+        XCTAssertNotEqual(recipient.json["host"]?.string, "recipient-probe.invalid")
+        let afterProbe = try await control.insightHeads(sessions: [record.id])
+        XCTAssertFalse(afterProbe.heads.contains { $0.status == .working || $0.status == .current }, "the probe turned Insights on")
+
+        // Approving sends back exactly that recipient.
+        let approved = try await control.switchInsightsOn(session: id, recipient: recipient.json)
+        XCTAssertEqual(approved, .turnedOn)
+
+        // Off, and on again with the same two presses.
+        try await control.switchInsightsOff(session: id)
+        let again = try await control.switchInsightsOn(session: id, recipient: InsightsWire.probeRecipient)
+        XCTAssertEqual(again, probe, "the route is the same, so the daemon names the same recipient")
+        let back = try await control.switchInsightsOn(session: id, recipient: recipient.json)
+        XCTAssertEqual(back, .turnedOn)
         await control.close()
     }
 

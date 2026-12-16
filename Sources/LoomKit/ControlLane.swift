@@ -166,7 +166,7 @@ public struct ControlLane: Sendable, Equatable {
                     pending.ticket,
                     code: frame.body["code"]?.string ?? "unknown",
                     message: frame.body["message"]?.string ?? "",
-                    details: frame.body["details"]
+                    details: Self.refusalDetails(frame.body)
                 )
             } else {
                 update = .replied(pending.ticket, frame.body)
@@ -233,5 +233,19 @@ public struct ControlLane: Sendable, Equatable {
         outbox.append(.shut)
         updates.append(.closed(error))
         return updates
+    }
+}
+
+
+extension ControlLane {
+    /// What a refusal carries beside its code and message: its `details` when it has them, and
+    /// otherwise the other members of the error body. A refusal of `insights.switch` names the
+    /// route's recipient and the words that describe it as members of the body, not as details,
+    /// and the client must read them to ask for approval.
+    static func refusalDetails(_ body: JSONValue) -> JSONValue? {
+        if let details = body["details"] { return details }
+        guard case .object(let members) = body else { return nil }
+        let rest = members.filter { $0.key != "code" && $0.key != "message" }
+        return rest.isEmpty ? nil : .object(rest)
     }
 }

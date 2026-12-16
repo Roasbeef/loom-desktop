@@ -23,6 +23,18 @@ struct FakeInsights: Equatable {
     }
 
     var isOn = true
+
+    /// The recipient of the one route the fake holds, which a press to turn on must name.
+    static let route: JSONValue = ["dialect": "openai", "scheme": "https", "host": "route.example", "port": 443, "path": "/v1", "key_name": "KEY", "profile": .null]
+    static let routeWords = "OpenAI-compatible API at https://route.example/v1, model m."
+
+    /// Every `insights.switch` press with the recipient it named, so a test can see what was sent.
+    struct SwitchPress: Equatable {
+        var word: String
+        var recipient: JSONValue?
+    }
+
+    var switchPresses: [SwitchPress] = []
     /// The daemon cannot store a caught-up mark just now and says `unavailable` for it.
     var skipsUnavailable = false
     var ids: [String] = []
@@ -72,6 +84,9 @@ struct FakeInsights: Equatable {
             "newer": "exact", "new_cards": .null, "newest_card_at": .null, "open_rows": 0, "may_wait": "no", "gaps": 0,
         ]
         fields["mark"] = copy.caught.map { .object(["seq": .int(Int64(10 * $0)), "brief": .int(Int64($0)), "at": .int(Int64(1_000 + $0))]) } ?? .null
+
+        // With a mark the head counts the copy's cards as new, as the daemon counts what is past the mark.
+        if copy.caught != nil { fields["new_cards"] = .int(Int64(copy.cards.count)) }
         return .object(fields)
     }
 
@@ -120,6 +135,22 @@ struct FakeInsights: Equatable {
                 return Frames.envelope(replyTo: id, event: "heads", body: ["heads": .array(held.compactMap { name in copies[name].map { head(name, $0) } })])
             }
             return Frames.envelope(replyTo: id, event: "rows", body: ["rows": .array(held.compactMap { name in copies[name].map { row(name, $0) } })])
+        case "insights.switch":
+            let session = body["session"]?.string ?? ""
+            switchPresses.append(SwitchPress(word: body["switch"]?.string ?? "", recipient: body["recipient"]))
+            guard copies[session] != nil else { return Self.refusal(id, "not_found", "no such session") }
+            if body["switch"]?.string == "off" {
+                copies[session]?.isOff = true
+                return Frames.envelope(replyTo: id, event: "insights.switch", body: ["insights_switch": ["session": .string(session), "switch": "off"]])
+            }
+            guard isOn else { return Self.refusal(id, "unavailable", "insights are not enabled on this daemon") }
+            guard body["recipient"] == Self.route else {
+                return Frames.envelope(replyTo: id, event: "error", body: [
+                    "code": "conflict", "message": "the route changed; read it again", "recipient": Self.route, "words": .string(Self.routeWords),
+                ])
+            }
+            copies[session]?.isOff = false
+            return Frames.envelope(replyTo: id, event: "insights.switch", body: ["insights_switch": ["session": .string(session), "switch": "on"]])
         case "insights.mark":
             guard isOn else { return Self.refusal(id, "unavailable", "insights are not enabled on this daemon") }
             markTimes = markTimes.filter { $0 > now - Self.window }

@@ -258,6 +258,10 @@ public struct InsightsGroup: Sendable, Equatable, Identifiable {
     public let cards: [InsightsCardModel]
     /// "3 cards were left out, 1 of them open.", or nil when the row left none out.
     public let leftWords: String?
+
+    /// Whether this is "Where it stands", the group an inbox thread opens with. The
+    /// key starts with the group's rank, which `groupRank` fixes at 1 for it.
+    public var isStanding: Bool { id.key.hasPrefix("1/") }
 }
 
 /// The cards from before the reader last caught up.

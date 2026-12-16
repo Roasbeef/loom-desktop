@@ -111,6 +111,9 @@ struct UpdateCardView: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(verbatim: card.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 6)
+
+                // New Insights cards are information. They are not a need and are never counted as one.
+                if let words = InboxInsights.words(model.insightsNewCards[card.sessionID]) { NewCardsBadge(words: words) }
                 if layout == .list {
                     Button { withAnimation(.snappy(duration: 0.18)) { model.toggleCard(card.id) } } label: {
                         Image(systemName: "chevron.right")

@@ -1149,32 +1149,49 @@ private struct SessionInspector: View {
     let rail: RailModel
     let control: ControlClient?
 
-    /// Four tabs. The strand's notes and its evolution candidates are sections
-    /// of the Session tab, which already held the session's other boards.
-    enum Tab: String, CaseIterable, Identifiable {
-        case changes = "Changes"
-        case agents = "Strands"
-        case trace = "Programs"
-        case details = "Session"
-        var id: Self { self }
+    /// The tabs are `InspectorTab`, which puts Insights first. The strand's notes and its
+    /// evolution candidates are sections of the Session tab, which already held the
+    /// session's other boards.
+    typealias Tab = InspectorTab
 
-        /// The symbol drawn when the column is too narrow for titled segments.
-        var symbol: String {
-            switch self {
-            case .changes: return "plusminus"
-            case .agents: return "person.2"
-            case .trace: return "curlybraces"
-            case .details: return "info.circle"
-            }
-        }
-    }
+    /// The remembered tab lives under a new key, so a person who used the panel before
+    /// still opens on Insights once, and what they choose next is kept.
+    @SceneStorage(InspectorTab.storageKey) private var chosen = InspectorTab.opening
 
-    @SceneStorage("inspectorTab") private var tab = Tab.changes
+    @Environment(AppModel.self) private var model
+
+    /// This session's Insights, read for it alone. The inspector holds it, and not the tab,
+    /// because the panel must know whether the daemon serves Insights before the tab is chosen.
+    @State private var insights = InsightsHost()
+
+    private var offer: InspectorTab.Offer { InspectorTab.Offer(insights.feed.phase) }
+
+    private var tab: InspectorTab { InspectorTab.effective(chosen, offer) }
+
+    private var tabs: [InspectorTab] { InspectorTab.shown(offer) }
+
+    /// The pickers show the tab the panel draws, not the remembered one: with Insights off, a first
+    /// visit remembers Insights and draws Changes, and the segment selected must be Changes.
+    private var shownTab: Binding<InspectorTab> { Binding(get: { tab }, set: { chosen = $0 }) }
 
     /// Held here and not in the pane, which is made again on every change of tab.
     @State private var folds = ChangeFolds()
 
     var body: some View {
+        inspector
+            .task(id: record.id + (control == nil ? "-" : "+")) {
+                guard let control else { return }
+                await insights.sync([InsightsHost.Source(id: record.id, control: control, sessions: [record.id])])
+                insights.open()
+            }
+            .onChange(of: insights.feed.phase, initial: true) { _, phase in model.inspectorInsightsPhase = phase.word }
+            .onDisappear {
+                insights.close()
+                model.inspectorInsightsPhase = ""
+            }
+    }
+
+    private var inspector: some View {
         VStack(spacing: 0) {
             // Segments never shrink below their contents, so six titled ones once
             // held the column at about 540 points however narrow it was dragged.
@@ -1182,13 +1199,13 @@ private struct SessionInspector: View {
             // segments of symbols, which keep their titles for VoiceOver and as
             // tooltips, and a pop-up menu only below that.
             ViewThatFits(in: .horizontal) {
-                Picker("Inspector", selection: $tab) { tabLabels(.titleOnly) }
+                Picker("Inspector", selection: shownTab) { tabLabels(.titleOnly) }
                     .pickerStyle(.segmented)
                     .fixedSize()
-                Picker("Inspector", selection: $tab) { tabLabels(.iconOnly) }
+                Picker("Inspector", selection: shownTab) { tabLabels(.iconOnly) }
                     .pickerStyle(.segmented)
                     .fixedSize()
-                Picker("Inspector", selection: $tab) { tabLabels(.titleOnly) }
+                Picker("Inspector", selection: shownTab) { tabLabels(.titleOnly) }
                     .pickerStyle(.menu)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1199,6 +1216,7 @@ private struct SessionInspector: View {
             ScrollView {
                 Group {
                     switch tab {
+                    case .insights: SessionInsightsPane(record: record, host: insights, control: control, role: controller.role)
                     case .changes: ChangesPane(controller: controller, folds: $folds)
                     case .agents: StrandsPane(controller: controller)
                     case .details: DetailsPane(record: record, controller: controller, placement: placement)
@@ -1225,7 +1243,7 @@ private struct SessionInspector: View {
     }
 
     private func tabLabels<S: LabelStyle>(_ style: S) -> some View {
-        ForEach(Tab.allCases) { tab in
+        ForEach(tabs) { tab in
             let title = tab == .agents ? controller.strandsTabTitle : tab.rawValue
             Label(title, systemImage: tab.symbol)
                 .labelStyle(style)

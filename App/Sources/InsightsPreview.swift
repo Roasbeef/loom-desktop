@@ -46,7 +46,7 @@ import SwiftUI
 enum InsightsPreview {
     static let flag = "--insights-preview"
 
-    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
+    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty|session-tab|session-tab-open|thread|window|window-open|update-row|turn-on|turn-on-done> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
 
     enum Name: String {
         case feed
@@ -59,6 +59,17 @@ enum InsightsPreview {
         case confirm
         case otherOpen = "other-open"
         case empty
+        /// One session's tab, and the same with a card open, and an inbox thread.
+        case sessionTab = "session-tab"
+        case sessionTabOpen = "session-tab-open"
+        case thread
+        /// The session window (sidebar, transcript, panel) with the tab, and with a card open, and an Updates row.
+        case window
+        case windowOpen = "window-open"
+        case updateRow = "update-row"
+        /// The tab of a session that has not been read, with the offer to turn Insights on.
+        case turnOn = "turn-on"
+        case turnOnDone = "turn-on-done"
     }
 
     enum Scheme: String {
@@ -167,6 +178,30 @@ enum InsightsPreview {
             apply(.askToConfirm)
         case .otherOpen:
             if let session = board.others.first?.id { apply(.toggleOther(session)) }
+        case .sessionTab, .sessionTabOpen, .thread, .window, .windowOpen, .updateRow, .turnOn, .turnOnDone:
+            break
+        }
+
+        if [.window, .windowOpen, .updateRow, .turnOn, .turnOnDone].contains(request.name) {
+            let picture = windowPicture(request, sample: sample, clock: clock, sources: sources)
+            guard let png = render(picture, width: request.width, scheme: request.scheme) else {
+                fail("insights preview: the picture could not be drawn")
+            }
+            do { try png.write(to: request.output, options: .withoutOverwriting) } catch {
+                fail("insights preview: the picture could not be written, and no file is overwritten")
+            }
+            exit(0)
+        }
+
+        if [.sessionTab, .sessionTabOpen, .thread].contains(request.name) {
+            let picture = sessionPicture(request, sample: sample, clock: clock, sources: sources)
+            guard let png = render(picture, width: request.width, scheme: request.scheme) else {
+                fail("insights preview: the picture could not be drawn")
+            }
+            do { try png.write(to: request.output, options: .withoutOverwriting) } catch {
+                fail("insights preview: the picture could not be written, and no file is overwritten")
+            }
+            exit(0)
         }
 
         let picture = framed(request, board: board, clock: clock, sources: sources, state: state)
@@ -209,6 +244,148 @@ enum InsightsPreview {
         }
         .frame(width: CGFloat(request.width))
         .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, request.scheme == .dark ? .dark : .light)
+    }
+
+    /// One session's tab or thread, for the first session the sample lists, at the width asked for.
+    private static func sessionPicture(
+        _ request: Request, sample: JSONValue?, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]]
+    ) -> some View {
+        let known = sample.map(sessions) ?? []
+        let heads = sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? []
+        let rows = sample?["cards"].map { InsightsFeedReader.cards($0).rows } ?? []
+        let session = known[0]
+        let page = SessionInsightsPage.make(
+            session: session, head: heads.first { $0.session == session.session },
+            row: rows.first { $0.session == session.session }, readFailed: false, clock: clock
+        )
+        var initial = InsightsPageState()
+        if request.name == .sessionTabOpen {
+            let first = sources.keys.first { $0.session == session.session }?.id ?? page.groups.first?.cards.first?.ref.id ?? ""
+            initial = InsightsPage.reduce(initial, .toggleCard(InsightCardRef(session: session.session, id: first)), board: page.board).state
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Preview: made-up data")
+                .font(.system(size: 12, weight: .semibold))
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.yellow.opacity(0.3))
+            Group {
+                if request.name == .thread {
+                    SessionInsightsThread(page: page, clock: clock, saveMark: nil)
+                } else {
+                    SessionInsightsView(
+                        page: page, clock: clock, sources: sources, initial: initial,
+                        menu: SessionInsightsMenu(turnOff: { nil }, deleteInsights: { nil })
+                    )
+                }
+            }
+            .padding(14)
+        }
+        .frame(width: CGFloat(request.width))
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, request.scheme == .dark ? .dark : .light)
+    }
+
+    /// The session window as the person sees it: the sidebar of sessions, the transcript column (drawn as
+    /// grey bars, since the preview reads no transcript), and the panel with its tab bar and the real tab.
+    /// Only the Insights views are the product's own; the sidebar and transcript are stand-ins. The same
+    /// function draws an Updates row with its count of new cards, from the product's badge view.
+    private static func windowPicture(
+        _ request: Request, sample: JSONValue?, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]]
+    ) -> some View {
+        let known = sample.map(sessions) ?? []
+        let heads = sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? []
+        let rows = sample?["cards"].map { InsightsFeedReader.cards($0).rows } ?? []
+
+        // The turn-on picture is of a session with no head and no row, which is not read yet.
+        let isUnread = request.name == .turnOn || request.name == .turnOnDone
+        let session = isUnread ? known[known.count - 1] : known[0]
+        let page = SessionInsightsPage.make(
+            session: session, head: isUnread ? nil : heads.first { $0.session == session.session },
+            row: isUnread ? nil : rows.first { $0.session == session.session }, readFailed: false, clock: clock
+        )
+        var initial = InsightsPageState()
+        if request.name == .windowOpen {
+            let first = sources.keys.first { $0.session == session.session }?.id ?? page.groups.first?.cards.first?.ref.id ?? ""
+            initial = InsightsPage.reduce(initial, .toggleCard(InsightCardRef(session: session.session, id: first)), board: page.board).state
+        }
+        let newCounts = InboxInsights.newCards(heads: heads, rows: rows)
+
+        return Group {
+            if request.name == .updateRow {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(known.prefix(4), id: \.session) { one in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(verbatim: one.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            Spacer(minLength: 6)
+                            if let words = InboxInsights.words(newCounts[one.session.rawValue]) { NewCardsBadge(words: words) }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .surface(fill: Theme.tint, radius: Theme.radius)
+                    }
+                    Text("Preview: made-up data, a stand-in for the Updates list").font(Theme.caption)
+                }
+                .padding(14)
+                .frame(width: CGFloat(request.width))
+                .background(Color(nsColor: .windowBackgroundColor))
+            } else {
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Sessions").font(Theme.caption).foregroundStyle(.secondary)
+                        ForEach(known, id: \.session) { one in
+                            Text(verbatim: one.name)
+                                .font(.system(size: 13, weight: one.session == session.session ? .semibold : .regular))
+                        }
+                        Spacer()
+                        Text("Preview: made-up data").font(Theme.caption)
+                    }
+                    .padding(14)
+                    .frame(width: 220, height: 860, alignment: .topLeading)
+                    .background(Color(nsColor: .underPageBackgroundColor))
+                    Divider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(verbatim: session.name).font(.system(size: 13, weight: .semibold))
+                        Text("TRANSCRIPT").font(Theme.caption).foregroundStyle(.secondary)
+                        ForEach(0..<12, id: \.self) { n in
+                            RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.18))
+                                .frame(width: CGFloat(200 + (n * 97) % 360), height: 10)
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: 860, alignment: .topLeading)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("", selection: .constant(InspectorTab.insights)) {
+                            ForEach(InspectorTab.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                SessionInsightsView(
+                                    page: page, clock: clock, sources: sources, initial: initial,
+                                    menu: SessionInsightsMenu(turnOff: { nil }, deleteInsights: { nil })
+                                )
+                                if isUnread {
+                                    TurnOnOfferView(
+                                        phase: request.name == .turnOnDone ? .done : .offering(InsightsRecipient(
+                                            json: [:], words: "OpenAI-compatible API at https://inference.example.invalid/v1, model glm-5.2, using the key named EXAMPLE_API_KEY."
+                                        )),
+                                        isBusy: false, ask: {}, approve: {}, dismiss: {}
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    .padding(12)
+                    .frame(width: 440, height: 860, alignment: .topLeading)
+                }
+                .frame(width: CGFloat(request.width), height: 860)
+                .background(Color(nsColor: .windowBackgroundColor))
+            }
+        }
         .environment(\.colorScheme, request.scheme == .dark ? .dark : .light)
     }
 

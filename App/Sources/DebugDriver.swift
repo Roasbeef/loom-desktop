@@ -783,6 +783,13 @@ enum Snapshot {
         body["inbox"] = InboxSnapshot.encode(model)
         body["projects"] = ProjectsSnapshot.encode(model)
         body["insights"] = InsightsSnapshot.encode(model)
+
+        // The session panel's own feed and the inbox's, which the Agent feed's snapshot does not
+        // cover: the panel's phase and offer, and the inbox's readers and the badge counts.
+        body["inspectorInsights"] = ["phase": model.inspectorInsightsPhase]
+        body["inboxInsights"] = [
+            "phase": model.inboxInsights.feed.phase.word, "readers": model.inboxReaders.count, "newCards": model.insightsNewCards,
+        ]
         body["notices"] = [
             "posted": Announcer.shared.posted, "removed": Announcer.shared.removed, "checked": model.board.checked.sorted(),
         ]
@@ -797,16 +804,7 @@ enum Snapshot {
 enum InsightsSnapshot {
     static func encode(_ model: AppModel) -> [String: Any] {
         let feed = model.insights.feed
-        let phase: String
-        switch feed.phase {
-        case .closed: phase = "closed"
-        case .waiting: phase = "waiting"
-        case .empty: phase = "empty"
-        case .loading: phase = "loading"
-        case .loaded: phase = "loaded"
-        case .off: phase = "off"
-        case .failed(let words): phase = "failed: " + words
-        }
+        let phase = feed.phase.word
         let rows: [[String: Any]] = feed.rows.map { row in
             [
                 "session": row.session.rawValue,
