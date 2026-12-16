@@ -183,3 +183,22 @@ def the_inbox_reads_insights_while_it_is_shown_and_a_count_is_never_zero(c):
     if not state["newCards"]:
         raise Unproven("this daemon holds no saved copy with a mark, and a count exists only for one")
     check(all(count > 0 for count in state["newCards"].values()), f"a badge says zero or fewer new cards: {state['newCards']}")
+
+
+@scenario()
+def deleting_a_sessions_insights_asks_first_and_says_what_it_removes(c):
+    """The menu's "Delete insights…" opens a confirmation that names the cards, the saved copy and every reader's marks, says the transcript is not touched, and deletes nothing until the destructive button is pressed. Cancel closes it."""
+    open_inspector(c, "Delete insights asks first")
+    if inspector(c) == "off":
+        raise Unproven("this cluster's daemon has Insights off, so the panel has no Insights tab to delete from")
+    if not any(n["name"] == "Insights menu" for n in c.app.tree()):
+        raise Unproven("the panel's Insights tab has no menu, which only the session's owner is given")
+    c.app.press("Insights menu")
+    c.app.press("Delete insights…")
+    wait_for(lambda: any("The saved copy of those cards." in t for t in c.app.texts()), 5, "the confirmation to open")
+    texts = c.app.texts()
+    check(any("The cards written for this session." in t for t in texts), "the confirmation does not name the cards")
+    check(any("Every reader's marks on them." in t for t in texts), "the confirmation does not name the marks")
+    check(any("transcript is not touched" in t for t in texts), "the confirmation does not say the transcript is kept")
+    c.app.press("Cancel")
+    wait_for(lambda: not any("The saved copy of those cards." in t for t in c.app.texts()), 5, "the confirmation to close")
