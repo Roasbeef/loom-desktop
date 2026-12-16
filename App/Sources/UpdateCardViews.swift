@@ -113,16 +113,7 @@ struct UpdateCardView: View {
                 Spacer(minLength: 6)
 
                 // New Insights cards are information. They are not a need and are never counted as one.
-                if let words = InboxInsights.words(model.insightsNewCards[card.sessionID]) {
-                    Text(verbatim: words)
-                        .font(Theme.caption.weight(.semibold))
-                        .foregroundStyle(InsightsText.quiet)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
-                        .fixedSize()
-                        .accessibilityLabel(words)
-                }
+                if let words = InboxInsights.words(model.insightsNewCards[card.sessionID]) { NewCardsBadge(words: words) }
                 if layout == .list {
                     Button { withAnimation(.snappy(duration: 0.18)) { model.toggleCard(card.id) } } label: {
                         Image(systemName: "chevron.right")

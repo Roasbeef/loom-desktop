@@ -273,3 +273,20 @@ struct SessionInsightsThread: View {
         }
     }
 }
+
+/// The count of new Insights cards on an Updates row. It is information and not a need, so it is a
+/// quiet outlined capsule and never the colour of a need.
+struct NewCardsBadge: View {
+    let words: String
+
+    var body: some View {
+        Text(verbatim: words)
+            .font(Theme.caption.weight(.semibold))
+            .foregroundStyle(InsightsText.quiet)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+            .fixedSize()
+            .accessibilityLabel(words)
+    }
+}
