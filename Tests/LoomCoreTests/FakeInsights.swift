@@ -72,6 +72,9 @@ struct FakeInsights: Equatable {
             "newer": "exact", "new_cards": .null, "newest_card_at": .null, "open_rows": 0, "may_wait": "no", "gaps": 0,
         ]
         fields["mark"] = copy.caught.map { .object(["seq": .int(Int64(10 * $0)), "brief": .int(Int64($0)), "at": .int(Int64(1_000 + $0))]) } ?? .null
+
+        // With a mark the head counts the copy's cards as new, as the daemon counts what is past the mark.
+        if copy.caught != nil { fields["new_cards"] = .int(Int64(copy.cards.count)) }
         return .object(fields)
     }
 
