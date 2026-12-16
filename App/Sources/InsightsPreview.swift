@@ -46,7 +46,7 @@ import SwiftUI
 enum InsightsPreview {
     static let flag = "--insights-preview"
 
-    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
+    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty|session-tab|session-tab-open|thread> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
 
     enum Name: String {
         case feed
@@ -59,6 +59,10 @@ enum InsightsPreview {
         case confirm
         case otherOpen = "other-open"
         case empty
+        /// One session's tab, and the same with a card open, and an inbox thread.
+        case sessionTab = "session-tab"
+        case sessionTabOpen = "session-tab-open"
+        case thread
     }
 
     enum Scheme: String {
@@ -167,6 +171,19 @@ enum InsightsPreview {
             apply(.askToConfirm)
         case .otherOpen:
             if let session = board.others.first?.id { apply(.toggleOther(session)) }
+        case .sessionTab, .sessionTabOpen, .thread:
+            break
+        }
+
+        if [.sessionTab, .sessionTabOpen, .thread].contains(request.name) {
+            let picture = sessionPicture(request, sample: sample, clock: clock, sources: sources)
+            guard let png = render(picture, width: request.width, scheme: request.scheme) else {
+                fail("insights preview: the picture could not be drawn")
+            }
+            do { try png.write(to: request.output, options: .withoutOverwriting) } catch {
+                fail("insights preview: the picture could not be written, and no file is overwritten")
+            }
+            exit(0)
         }
 
         let picture = framed(request, board: board, clock: clock, sources: sources, state: state)
@@ -206,6 +223,46 @@ enum InsightsPreview {
                     board: board, clock: clock, sources: sources, initial: state, layout: .fullHeight, send: { _ in }
                 )
             }
+        }
+        .frame(width: CGFloat(request.width))
+        .background(Color(nsColor: .windowBackgroundColor))
+        .environment(\.colorScheme, request.scheme == .dark ? .dark : .light)
+    }
+
+    /// One session's tab or thread, for the first session the sample lists, at the width asked for.
+    private static func sessionPicture(
+        _ request: Request, sample: JSONValue?, clock: InsightsClock, sources: [InsightCardRef: [InsightSourceRecord]]
+    ) -> some View {
+        let known = sample.map(sessions) ?? []
+        let heads = sample?["heads"].map { InsightsFeedReader.heads($0).heads } ?? []
+        let rows = sample?["cards"].map { InsightsFeedReader.cards($0).rows } ?? []
+        let session = known[0]
+        let page = SessionInsightsPage.make(
+            session: session, head: heads.first { $0.session == session.session },
+            row: rows.first { $0.session == session.session }, readFailed: false, clock: clock
+        )
+        var initial = InsightsPageState()
+        if request.name == .sessionTabOpen {
+            let first = sources.keys.first { $0.session == session.session }?.id ?? page.groups.first?.cards.first?.ref.id ?? ""
+            initial = InsightsPage.reduce(initial, .toggleCard(InsightCardRef(session: session.session, id: first)), board: page.board).state
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Preview: made-up data")
+                .font(.system(size: 12, weight: .semibold))
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.yellow.opacity(0.3))
+            Group {
+                if request.name == .thread {
+                    SessionInsightsThread(page: page, clock: clock, saveMark: nil)
+                } else {
+                    SessionInsightsView(
+                        page: page, clock: clock, sources: sources, initial: initial,
+                        menu: SessionInsightsMenu(turnOff: { nil }, deleteInsights: { nil })
+                    )
+                }
+            }
+            .padding(14)
         }
         .frame(width: CGFloat(request.width))
         .background(Color(nsColor: .windowBackgroundColor))

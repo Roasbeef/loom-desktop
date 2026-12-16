@@ -172,7 +172,7 @@ struct SessionInsightsView: View {
                     .fixedSize()
             }
             if let since = page.sinceWords {
-                Text(verbatim: since).font(Theme.caption).foregroundStyle(InsightsText.quiet)
+                Text(verbatim: since).font(Theme.body).foregroundStyle(InsightsText.quiet)
             }
         }
         if let words = page.markWords, let request = page.mark {

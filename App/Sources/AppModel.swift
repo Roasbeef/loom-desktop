@@ -638,6 +638,10 @@ final class AppModel {
     /// The Agent feed's host. It lives here and not in the page, so the debug driver can read what the feed holds.
     let insights = InsightsHost()
 
+    /// The Inbox's own read of Insights, for the new-card count on an Updates row and the
+    /// thread an update opens with. It is not the Agent feed's, which closes when its page does.
+    let inboxInsights = InsightsHost()
+
     var destination: Destination? = .mission
 
     /// Rename, stop, archive and delete in flight, with the question each asks.

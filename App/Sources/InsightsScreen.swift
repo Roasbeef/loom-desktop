@@ -42,25 +42,11 @@ struct InsightsScreen: View {
                     .help("Read the Agent feed again")
                 }
             }
-            .task(id: sourceKey) {
-                await host.sync(sources)
+            .task(id: app.insightSourceKey) {
+                await host.sync(app.insightSources)
                 host.open()
             }
             .onDisappear { host.close() }
-    }
-
-    /// The connected daemons and the conversations each holds. A project's router and tickets are
-    /// not conversations, so the daemon is not asked for them.
-    private var sources: [InsightsHost.Source] {
-        app.daemons.compactMap { daemon in
-            guard daemon.state == .connected, let control = daemon.control else { return nil }
-            return InsightsHost.Source(id: daemon.id, control: control, sessions: daemon.sessions.filter { $0.standing == nil }.map(\.id))
-        }
-    }
-
-    /// Changes when a daemon connects or drops or its sessions change, which is when the host is told again.
-    private var sourceKey: [String] {
-        app.daemons.filter { $0.state == .connected }.map { $0.id + ":" + String($0.sessions.map(\.id).hashValue) }
     }
 
     @ViewBuilder

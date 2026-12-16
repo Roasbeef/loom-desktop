@@ -48,6 +48,46 @@ extension AppModel {
     }
 }
 
+extension AppModel {
+    /// The connected daemons and the conversations each holds, for an `InsightsHost`. A
+    /// project's router and tickets are not conversations, so the daemon is not asked for them.
+    var insightSources: [InsightsHost.Source] {
+        daemons.compactMap { daemon in
+            guard daemon.state == .connected, let control = daemon.control else { return nil }
+            return InsightsHost.Source(id: daemon.id, control: control, sessions: daemon.sessions.filter { $0.standing == nil }.map(\.id))
+        }
+    }
+
+    /// Changes when a daemon connects or drops or its sessions change, which is when a host is told again.
+    var insightSourceKey: [String] {
+        daemons.filter { $0.state == .connected }.map { $0.id + ":" + String($0.sessions.map(\.id).hashValue) }
+    }
+
+    /// One session's page, from what a host's feed read for it.
+    func insightsPage(for record: SessionRecord, in host: InsightsHost, clock: InsightsClock) -> SessionInsightsPage {
+        let id = InsightSessionID(record.id)
+        return SessionInsightsPage.make(
+            session: insightsSession(record), head: host.feed.heads.first { $0.session == id },
+            row: host.feed.rows.first { $0.session == id }, readFailed: host.feed.failedReads.contains(id), clock: clock
+        )
+    }
+
+    /// The new cards of each session, by id, which the inbox shows and never counts as a need.
+    var insightsNewCards: [String: Int] { InboxInsights.newCards(inboxInsights.feed.heads) }
+}
+
+/// Sends one card's mark through a host. It is saved only once the daemon said so.
+@MainActor
+func saveInsightsMark(_ mark: InsightsCardMark, through host: InsightsHost) async -> InsightsMarkAnswer {
+    let kind: InsightMarkKind?
+    switch mark.change {
+    case .set(let chosen): kind = chosen
+    case .clear: kind = nil
+    }
+    let press = InsightsFeed.MarkPress(session: mark.session, card: mark.card, view: mark.view, kind: kind)
+    return await host.mark(press) == .saved ? .saved : .failed
+}
+
 struct SessionInsightsPane: View {
     @Environment(AppModel.self) private var model
     let record: SessionRecord
@@ -85,10 +125,7 @@ struct SessionInsightsPane: View {
     private var tab: some View {
         let id = InsightSessionID(record.id)
         let clock = InsightsClock(now: Int(Date().timeIntervalSince1970 * 1000))
-        let page = SessionInsightsPage.make(
-            session: model.insightsSession(record), head: host.feed.heads.first { $0.session == id },
-            row: host.feed.rows.first { $0.session == id }, readFailed: host.feed.failedReads.contains(id), clock: clock
-        )
+        let page = model.insightsPage(for: record, in: host, clock: clock)
         return VStack(alignment: .leading, spacing: 8) {
             if let note = host.feed.note {
                 Text(verbatim: note).font(Theme.caption).foregroundStyle(InsightsText.quiet)
@@ -109,15 +146,8 @@ struct SessionInsightsPane: View {
         }
     }
 
-    /// Sends one card's mark. It is saved only once the daemon said so.
     private func save(_ mark: InsightsCardMark) async -> InsightsMarkAnswer {
-        let kind: InsightMarkKind?
-        switch mark.change {
-        case .set(let chosen): kind = chosen
-        case .clear: kind = nil
-        }
-        let press = InsightsFeed.MarkPress(session: mark.session, card: mark.card, view: mark.view, kind: kind)
-        return await host.mark(press) == .saved ? .saved : .failed
+        await saveInsightsMark(mark, through: host)
     }
 
     /// The menu's two commands. Either one is followed by a read, so the tab shows what the daemon holds now.

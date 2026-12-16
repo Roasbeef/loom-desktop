@@ -240,11 +240,25 @@ struct InboxPane: View {
         }
     }
 
+    /// "Where it stands" and the new cards above the timeline of an update or a review, when
+    /// the session has Insights. For every other thread, and a session with none, it is nothing.
+    @ViewBuilder
+    private var insightsThread: some View {
+        if let record = model.sessions.first(where: { $0.id == sessionID }), row.kind == .working || row.kind == .review {
+            let clock = InsightsClock(now: Int(Date().timeIntervalSince1970 * 1000))
+            SessionInsightsThread(
+                page: model.insightsPage(for: record, in: model.inboxInsights, clock: clock),
+                clock: clock, saveMark: { await saveInsightsMark($0, through: model.inboxInsights) }
+            )
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
+                    insightsThread
                     content
                     HStack {
                         Button("Open Session") { model.destination = .session(sessionID) }
