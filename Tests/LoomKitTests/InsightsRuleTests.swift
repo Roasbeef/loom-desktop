@@ -63,7 +63,7 @@ final class InsightsRuleTests: XCTestCase {
         XCTAssertEqual(board.title, "21 new since you last caught up")
         XCTAssertEqual(board.uncountedWords, "1 session was not counted because it has no mark.")
         XCTAssertNil(board.unknownWords)
-        XCTAssertEqual(board.cards.map(\.pillWords), ["8 new", nil, "2 new", "6 new", "5 new", "Not caught up yet"])
+        XCTAssertEqual(board.cards.map(\.pillWords), ["8 new", nil, "2 new", "6 new", "5 new", "Not marked by you yet"])
 
         // A filter never changes what the title counts.
         for choice in board.filterChoices {
@@ -302,7 +302,7 @@ final class InsightsRuleTests: XCTestCase {
             (.milestone, "Milestone"), (.blocker, "Blocker"), (.caveat, "Caveat"), (.event, "Event"),
             (.progress, "Progress"), (.asked, "Asked"), (.chose, "Chose"), (.approved, "Approved"),
             (.limited, "Limited"), (.ruledOut, "Ruled out"), (.corrected, "Corrected"), (.answered, "Answered"),
-            (.gap, "Could not be read"), (.count, "Counted"), (.waiting, "May be waiting"), (.settled, "Settled"),
+            (.gap, "Not summarized"), (.count, "Counted"), (.waiting, "May be waiting"), (.settled, "Settled"),
         ]
         for (kind, words) in table {
             XCTAssertEqual(InsightsRule.kindWords(kind), words, "\(kind)")
@@ -386,7 +386,7 @@ final class InsightsRuleTests: XCTestCase {
         XCTAssertEqual(try reason(InsightsSample.loneBoard(session: unchecked, heads: [head()])), "Needs not checked")
         XCTAssertEqual(try reason(InsightsSample.loneBoard(heads: [head(newCards: nil)])), "New count not known")
         XCTAssertEqual(
-            try reason(InsightsSample.loneBoard(heads: [head(gaps: "1")])), "No new cards, some records could not be read"
+            try reason(InsightsSample.loneBoard(heads: [head(gaps: "1")])), "No new cards, some records were not summarized"
         )
         XCTAssertEqual(try reason(InsightsSample.loneBoard(heads: [head(openRows: nil)])), "Some counts could not be read")
         XCTAssertEqual(try reason(InsightsSample.loneBoard(heads: [head()])), "Nothing new")

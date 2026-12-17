@@ -320,7 +320,7 @@ public struct InsightsSessionCard: Sendable, Equatable, Identifiable {
     public let coversWords: String?
     /// The newer records, in the words of what `newer` allows.
     public let newer: InsightsNewerNote?
-    /// "5 new" or "Not caught up yet". Nil for a session that is off or not read and
+    /// "5 new" or "Not marked by you yet". Nil for a session that is off or not read and
     /// has no cards, which shows only its reason.
     public let pillWords: String?
     public let callouts: [InsightsCallout]
@@ -823,10 +823,10 @@ public enum InsightsRule {
         /// What a session with no mark says. A row the daemon marked `mark_reset: "rewind"`
         /// says why: the reader's mark is from a copy that was rewound.
         var notCaughtUpWords: String {
-            row?.isRewound == true ? "Not caught up yet: this session was rewound" : "Not caught up yet"
+            row?.isRewound == true ? "Not caught up yet: this session was rewound" : "Not marked by you yet"
         }
 
-        /// The words on the pill: "5 new", "New count not known" or "Not caught up
+        /// The words on the pill: "5 new", "New count not known" or "Not marked by you
         /// yet", never 0 for a session with no mark. A session that is off or not read
         /// and has no cards has none, and shows its reason alone.
         var pill: String? {
@@ -877,7 +877,7 @@ public enum InsightsRule {
             guard case .known = newCount else { return "New count not known" }
             let open = openCount
             if open > 0 { return open == 1 ? "No new cards, 1 open problem" : "No new cards, \(open) open problems" }
-            if gapCount > 0 { return "No new cards, some records could not be read" }
+            if gapCount > 0 { return "No new cards, some records were not summarized" }
             if headOpen == nil || headGaps == nil || mayWait == .unknown { return "Some counts could not be read" }
 
             // "Nothing new" says there is nothing to read, which is untrue beside records the
@@ -1261,7 +1261,7 @@ public enum InsightsRule {
         case .ruledOut: return "Ruled out"
         case .corrected: return "Corrected"
         case .answered: return "Answered"
-        case .gap: return "Could not be read"
+        case .gap: return "Not summarized"
         case .count: return "Counted"
         case .waiting: return "May be waiting"
         case .settled: return "Settled"
@@ -1323,7 +1323,7 @@ public enum InsightsRule {
 
     /// "<n> new since <time>" only when every session with a mark has one mark time
     /// and every session that has cards has a mark. Otherwise "<n> new since you
-    /// last caught up", and "Not caught up yet" when no session has a mark. `n` adds
+    /// last caught up", and "Not marked by you yet" when no session has a mark. `n` adds
     /// each session's new count that is known, and a filter never changes it. The
     /// lines under it say how many sessions with cards were not counted for want of a
     /// mark, and how many have a mark and no known count.
@@ -1346,7 +1346,7 @@ public enum InsightsRule {
         } else if unknown > 1 {
             unknownNote = "\(unknown) sessions' new counts are not known."
         }
-        guard let first = marks.first else { return ("Not caught up yet", note, unknownNote) }
+        guard let first = marks.first else { return ("Not marked by you yet", note, unknownNote) }
         if uncounted == 0, marks.allSatisfy({ $0.at == first.at }) {
             return ("\(total) new since \(clock.titleWords(first.at))", note, unknownNote)
         }

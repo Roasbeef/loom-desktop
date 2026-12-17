@@ -42,7 +42,7 @@ public enum InsightsMarkControl: Sendable, Equatable {
 /// The feed's header: one headline, one block of counts and the place the reader last
 /// caught up with the control that moves it.
 public struct InsightsHeader: Sendable, Equatable {
-    /// "10 new since Mon 18:00", or "Not caught up yet" when no session has a mark.
+    /// "10 new since Mon 18:00", or "Not marked by you yet" when no session has a mark.
     public let headline: String
     /// What the counts are, such as "In 3 of 5 sessions. 1 open ask for you."
     public let summary: String
