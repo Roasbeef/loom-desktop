@@ -154,7 +154,7 @@ final class InsightsFeedLayoutTests: XCTestCase {
         )
         XCTAssertFalse(board.header.mark.isAvailable)
         XCTAssertEqual(board.header.caughtUp, nil)
-        XCTAssertEqual(board.header.headline, "Not caught up yet")
+        XCTAssertEqual(board.header.headline, "Not marked by you yet")
         XCTAssertEqual(board.header.summary, "1 approval is waiting.")
 
         // The press does nothing: no confirmation opens and no event is sent.

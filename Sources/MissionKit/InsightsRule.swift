@@ -1323,7 +1323,7 @@ public enum InsightsRule {
 
     /// "<n> new since <time>" only when every session with a mark has one mark time
     /// and every session that has cards has a mark. Otherwise "<n> new since you
-    /// last caught up", and "Not caught up yet" when no session has a mark. `n` adds
+    /// last caught up", and "Not marked by you yet" when no session has a mark. `n` adds
     /// each session's new count that is known, and a filter never changes it. The
     /// lines under it say how many sessions with cards were not counted for want of a
     /// mark, and how many have a mark and no known count.
@@ -1346,7 +1346,7 @@ public enum InsightsRule {
         } else if unknown > 1 {
             unknownNote = "\(unknown) sessions' new counts are not known."
         }
-        guard let first = marks.first else { return ("Not caught up yet", note, unknownNote) }
+        guard let first = marks.first else { return ("Not marked by you yet", note, unknownNote) }
         if uncounted == 0, marks.allSatisfy({ $0.at == first.at }) {
             return ("\(total) new since \(clock.titleWords(first.at))", note, unknownNote)
         }
