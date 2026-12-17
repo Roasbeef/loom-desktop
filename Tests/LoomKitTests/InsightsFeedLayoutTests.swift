@@ -46,6 +46,45 @@ final class InsightsFeedLayoutTests: XCTestCase {
         }
     }
 
+    /// With few sessions on a wide page each session's groups flow into several columns inside its own
+    /// column, and with many sessions each column is narrow and holds one. The table is sessions with
+    /// cards against page widths, for a session with six groups.
+    func testGroupColumnsFollowTheSessionColumnWidth() {
+        let expected: [(sessions: Int, page: Double, columns: Int, groupColumns: Int)] = [
+            (1, 2000, 1, 4), (2, 2000, 2, 2), (3, 2000, 3, 1),
+            (1, 1280, 1, 2), (2, 1280, 2, 1), (3, 1280, 3, 1),
+            (1, 900, 1, 2), (2, 900, 2, 1), (3, 900, 2, 1),
+        ]
+        for row in expected {
+            let content = InsightsFeedLayout.contentWidth(pageWidth: row.page)
+            XCTAssertEqual(InsightsFeedLayout.columnCount(items: row.sessions, width: content), row.columns, "\(row)")
+            let width = InsightsFeedLayout.sessionColumnWidth(sessions: row.sessions, pageWidth: row.page)
+            XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 6, columnWidth: width), row.groupColumns, "\(row)")
+        }
+
+        // The columns and the gaps between them fill the content width exactly.
+        let width = InsightsFeedLayout.sessionColumnWidth(sessions: 3, pageWidth: 2000)
+        XCTAssertEqual(width * 3 + InsightsFeedLayout.gap * 2, 1960, accuracy: 0.001)
+
+        // Never more group columns than groups, and a width not measured yet is one.
+        XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 2, columnWidth: 1960), 2)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 0, columnWidth: 1960), 1)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 6, columnWidth: 0), 1)
+        XCTAssertEqual(InsightsFeedLayout.sessionColumnWidth(sessions: 2, pageWidth: 0), 0)
+    }
+
+    /// A group column is the share of the room left, and never wider than a line of text should be.
+    func testGroupColumnsAreCappedAtALineOfText() {
+        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 1960, columns: 2, inset: 24), 720)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 1960, columns: 1), 720)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 1000, columns: 2), 493, accuracy: 0.001)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 300, columns: 1), 300)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 10, columns: 3, inset: 24), 0)
+        for columns in 1...6 {
+            XCTAssertLessThanOrEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 5000, columns: columns), InsightsFeedLayout.maxTextColumnWidth)
+        }
+    }
+
     // MARK: Columns and the strip
 
     /// A session with cards to read is a column. Every other session is one row of the strip, and a

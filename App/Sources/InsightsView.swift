@@ -188,7 +188,8 @@ struct InsightsView: View {
             } else if let filling = board.expandedCard(state) {
                 ExpandedSessionView(
                     card: filling, clock: clock, sources: sources, state: state, openCard: openCard,
-                    columns: InsightsFeedLayout.columnCount(items: filling.groups.count, width: available, minColumn: InsightsFeedLayout.minGroupColumnWidth), act: act
+                    columns: InsightsFeedLayout.columnCount(items: filling.groups.count, width: available, minColumn: InsightsFeedLayout.minGroupColumnWidth),
+                    available: available, act: act
                 )
                 .id(filling.id)
             } else {
@@ -201,7 +202,7 @@ struct InsightsView: View {
     }
 
     /// The width the content has, inside the page's padding.
-    private var available: Double { max(0, Double(width) - 40) }
+    private var available: Double { InsightsFeedLayout.contentWidth(pageWidth: Double(width)) }
 
     /// The sessions with cards, as columns that share the width equally, and the strip of
     /// the rest. The columns are as many as fit at the narrowest column width, so the
@@ -211,6 +212,7 @@ struct InsightsView: View {
     private func boardColumns(openCard: InsightCardRef?) -> some View {
         let sessions = board.columnCards(state)
         let count = InsightsFeedLayout.columnCount(items: sessions.count, width: available)
+        let columnWidth = InsightsFeedLayout.sessionColumnWidth(sessions: sessions.count, pageWidth: Double(width))
         let lists = InsightsFeedLayout.masonry(weights: sessions.map(\.weight), columns: count)
         if !sessions.isEmpty {
             HStack(alignment: .top, spacing: InsightsFeedLayout.gap) {
@@ -220,6 +222,8 @@ struct InsightsView: View {
                             let card = sessions[position]
                             SessionCardView(
                                 card: card, clock: clock, sources: sources, state: state, openCard: openCard, act: act,
+                                groupColumns: InsightsFeedLayout.groupColumnCount(groups: card.groups.count, columnWidth: columnWidth),
+                                columnWidth: columnWidth,
                                 expand: { act(.expand(card.id)) }
                             )
                             .id(card.id)
@@ -487,6 +491,13 @@ struct SessionCardView: View {
     let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
 
+    /// How many columns the groups flow into inside this card: one in a narrow column, and
+    /// several when few sessions leave the card wide.
+    var groupColumns = 1
+
+    /// The width of this card, from which the width of each group column follows.
+    var columnWidth = 0.0
+
     /// Fills the page with this session's cards.
     let expand: () -> Void
 
@@ -499,9 +510,7 @@ struct SessionCardView: View {
             ForEach(card.notes, id: \.self) { words in
                 note(words)
             }
-            ForEach(card.groups) { group in
-                GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
-            }
+            groups
             if let fold = card.fold {
                 foldView(fold)
             }
@@ -513,6 +522,39 @@ struct SessionCardView: View {
         .surface()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(spokenName)
+    }
+
+    /// The groups, one under another in a narrow card, and in panels side by side, flowed by
+    /// weight, in a wide one. No column is wider than a line of text should be.
+    @ViewBuilder
+    private var groups: some View {
+        if groupColumns <= 1 {
+            ForEach(card.groups) { group in
+                GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
+                    .frame(maxWidth: InsightsFeedLayout.maxTextColumnWidth, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        } else {
+            let lists = InsightsFeedLayout.masonry(weights: card.groups.map { $0.cards.count + 1 }, columns: groupColumns)
+            let each = InsightsFeedLayout.groupColumnWidth(columnWidth: columnWidth, columns: groupColumns, inset: 24)
+            HStack(alignment: .top, spacing: InsightsFeedLayout.gap) {
+                ForEach(Array(lists.enumerated()), id: \.offset) { _, positions in
+                    VStack(alignment: .leading, spacing: InsightsFeedLayout.gap) {
+                        ForEach(positions, id: \.self) { position in
+                            GroupView(
+                                group: card.groups[position], clock: clock, sources: sources, state: state, openCard: openCard,
+                                act: act, hasTopRule: false
+                            )
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .surface()
+                        }
+                    }
+                    .frame(width: each, alignment: .topLeading)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(12)
+        }
     }
 
     /// The name a screen reader says. It is built as a `String`, so it is never read
@@ -1264,6 +1306,9 @@ struct ExpandedSessionView: View {
     let state: InsightsPageState
     let openCard: InsightCardRef?
     let columns: Int
+
+    /// The width the page has for this session, from which each group column's follows.
+    let available: Double
     let act: (InsightsAction) -> Void
 
     var body: some View {
@@ -1320,6 +1365,7 @@ struct ExpandedSessionView: View {
     /// The groups in their order, split into columns by their size.
     private var masonry: some View {
         let lists = InsightsFeedLayout.masonry(weights: card.groups.map { $0.cards.count + 1 }, columns: columns)
+        let each = InsightsFeedLayout.groupColumnWidth(columnWidth: available, columns: columns)
         return HStack(alignment: .top, spacing: InsightsFeedLayout.gap) {
             ForEach(Array(lists.enumerated()), id: \.offset) { _, positions in
                 VStack(alignment: .leading, spacing: InsightsFeedLayout.gap) {
@@ -1332,9 +1378,10 @@ struct ExpandedSessionView: View {
                         .surface()
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .top)
+                .frame(width: each, alignment: .topLeading)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func foldView(_ fold: InsightsFold) -> some View {

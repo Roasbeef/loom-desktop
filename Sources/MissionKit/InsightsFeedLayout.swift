@@ -226,6 +226,13 @@ public enum InsightsFeedLayout {
     /// wider than a session's column because it holds several groups side by side.
     public static let minGroupColumnWidth = 420.0
 
+    /// The widest a column of text is drawn, so that a group never stretches across the
+    /// window and a line stays readable.
+    public static let maxTextColumnWidth = 720.0
+
+    /// The page's padding on each side, which the width it is given includes.
+    public static let pagePadding = 20.0
+
     /// The space between columns.
     public static let gap = 14.0
 
@@ -245,6 +252,54 @@ public enum InsightsFeedLayout {
         guard items > 0, width.isFinite, width > 0 else { return 1 }
         let fit = Int(((width + gap) / (minColumn + gap)).rounded(.down))
         return max(1, min(items, fit))
+    }
+
+    /// The width the content has inside a page of this width.
+    public static func contentWidth(pageWidth: Double) -> Double {
+        max(0, pageWidth - 2 * pagePadding)
+    }
+
+    /// How wide each session's column is when `sessions` sessions with cards are drawn on a
+    /// page of this width: the content width less the gaps, shared equally.
+    ///
+    /// ## Examples
+    ///
+    /// ```swift
+    /// InsightsFeedLayout.sessionColumnWidth(sessions: 2, pageWidth: 2000)  // 973
+    /// ```
+    public static func sessionColumnWidth(sessions: Int, pageWidth: Double) -> Double {
+        let content = contentWidth(pageWidth: pageWidth)
+        let columns = columnCount(items: sessions, width: content)
+        return (content - gap * Double(columns - 1)) / Double(columns)
+    }
+
+    /// How many columns a session's groups flow into inside its own column, from that
+    /// column's width: as many as hold `minGroupColumnWidth` each, never more than there
+    /// are groups and never fewer than one. One session on a wide page gets several, so
+    /// its cards do not run across the whole window, and a narrow column gets one.
+    ///
+    /// ## Examples
+    ///
+    /// ```swift
+    /// InsightsFeedLayout.groupColumnCount(groups: 6, columnWidth: 1960)  // 4
+    /// ```
+    public static func groupColumnCount(groups: Int, columnWidth: Double) -> Int {
+        columnCount(items: groups, width: columnWidth, minColumn: minGroupColumnWidth)
+    }
+
+    /// How wide each of a session's group columns is drawn: the room left after `inset` and the
+    /// gaps, shared equally, and never more than `maxTextColumnWidth`. The columns sit at the left
+    /// and are not stretched, so a wide window leaves its right side empty and no line gets long.
+    ///
+    /// ## Examples
+    ///
+    /// ```swift
+    /// InsightsFeedLayout.groupColumnWidth(columnWidth: 1960, columns: 2, inset: 24)  // 720
+    /// ```
+    public static func groupColumnWidth(columnWidth: Double, columns: Int, inset: Double = 0) -> Double {
+        let count = Double(max(1, columns))
+        let room = max(0, columnWidth - inset - gap * (count - 1))
+        return min(maxTextColumnWidth, room / count)
     }
 
     /// Splits items into `columns` lists of positions, each in ascending order, by
