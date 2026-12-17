@@ -98,7 +98,7 @@ The rest are this app's:
   page is closed and never for a card nobody opened (S1); a read of records shares the daemon's one place in
   flight and its spacing with the page's reads, which G1 holds (S2); a refusal of the records is words in the
   card and is never the page's error, and the flag being off is not drawn as one (S3).
-- G1 to G14 (`InsightsFeedModelTests`; G rather than F, which `DaemonModel` already uses): never two reads
+- G1 to G15 (`InsightsFeedModelTests`; G rather than F, which `DaemonModel` already uses): never two reads
   out to one daemon (G1); a refused or failed read never removes a head or a row the page was showing, which
   is the web view's bug (G2); a mark is reported saved only after the daemon stored it (G3); a catch-up sends
   batches of at most 24 distinct sessions and then exactly one re-read (G4); no read is sent while the page is
@@ -108,7 +108,7 @@ The rest are this app's:
   after the heal every daemon that is up with the flag on is shown whole and equal to what it holds, marks and
   rewinds included, and one with it off is said to be off (G11); no command is sent to a daemon that is
   down (G13); once a daemon is up and no read is out the page is never drawn as waiting or reading, and when
-  every connected daemon holds no session it says so (G14). The model has modes in which a daemon holds no
+  every connected daemon holds no session it says so (G14); the page's "a catch-up is under way" holds exactly while some daemon is still sending batches (G15). The model has modes in which a daemon holds no
   session, and an operation that gives such a daemon its first.
 
 Each is a named check in the model's file, with the reason it holds.

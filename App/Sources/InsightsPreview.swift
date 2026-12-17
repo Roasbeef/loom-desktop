@@ -18,7 +18,7 @@ import SwiftUI
 //     Loom --insights-preview <state> <light|dark> <width> <output.png> <sample.json>
 //
 // `state` is one of `feed`, `open-now`, `card-open`, `marked`, `saving`, `save-failed`,
-// `filtered`, `confirm`, `other-open` and `empty`. The program draws the real `InsightsView` into an
+// `filtered`, `confirm`, `other-open`, `expanded`, `catching-up` and `empty`. The program draws the real `InsightsView` into an
 // off-screen `NSHostingView`, writes one PNG, and exits. It never makes the app's
 // model, a window anyone can see, a socket, a keychain read or a read of the app's
 // settings, and it never overwrites a file.
@@ -47,7 +47,7 @@ import SwiftUI
 enum InsightsPreview {
     static let flag = "--insights-preview"
 
-    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|empty|session-tab|session-tab-open|thread|window|window-open|update-row|turn-on|turn-on-done> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
+    static let usage = "usage: --insights-preview <feed|open-now|card-open|marked|saving|save-failed|filtered|confirm|other-open|expanded|catching-up|empty|session-tab|session-tab-open|thread|window|window-open|update-row|turn-on|turn-on-done> <light|dark> <width 300 to 3000> <output.png> <sample.json>"
 
     enum Name: String {
         case feed
@@ -59,6 +59,10 @@ enum InsightsPreview {
         case filtered
         case confirm
         case otherOpen = "other-open"
+        /// The first session with cards, filling the page.
+        case expanded
+        /// The page while a "Mark all caught up" is being sent.
+        case catchingUp = "catching-up"
         case empty
         /// One session's tab, and the same with a card open, and an inbox thread.
         case sessionTab = "session-tab"
@@ -146,7 +150,7 @@ enum InsightsPreview {
             state = InsightsPage.reduce(state, action, board: board).state
         }
         switch request.name {
-        case .feed, .empty:
+        case .feed, .empty, .catchingUp:
             break
         case .openNow:
             apply(.setOpenNow(true))
@@ -180,7 +184,9 @@ enum InsightsPreview {
         case .confirm:
             apply(.askToConfirm)
         case .otherOpen:
-            if let session = board.others.first?.id { apply(.toggleOther(session)) }
+            if let session = board.stripRows(state).first?.id { apply(.toggleOther(session)) }
+        case .expanded:
+            if let session = board.columnCards(state).first?.id { apply(.expand(session)) }
         case .sessionTab, .sessionTabOpen, .thread, .window, .windowOpen, .updateRow, .turnOn, .turnOnDone, .deleteConfirm:
             break
         }
@@ -241,7 +247,8 @@ enum InsightsPreview {
                     .padding(8)
             } else {
                 InsightsView(
-                    board: board, clock: clock, sources: sources, initial: state, layout: .fullHeight, send: { _ in }
+                    board: board, clock: clock, sources: sources, initial: state, layout: .fullHeight, markingAll: request.name == .catchingUp,
+                    send: { _ in }
                 )
             }
         }

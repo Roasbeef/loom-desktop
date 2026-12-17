@@ -105,7 +105,7 @@ struct InsightsScreen: View {
             }
             InsightsView(
                 board: board, clock: clock, sources: host.feed.sourceReadings, initial: InsightsPageState(showsOpenNow: remembersOpenNow),
-                saveMark: { await save($0) },
+                saveMark: { await save($0) }, markingAll: host.feed.isCatchingUpAny,
                 send: { handle($0) }
             )
         }

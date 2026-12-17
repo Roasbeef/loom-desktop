@@ -1,0 +1,14 @@
+# test: InsightsFeedModelTests
+diff --git a/Sources/LoomCore/InsightsFeed.swift b/Sources/LoomCore/InsightsFeed.swift
+index bfa7f31..077e8d6 100644
+--- a/Sources/LoomCore/InsightsFeed.swift
++++ b/Sources/LoomCore/InsightsFeed.swift
+@@ -250,7 +250,7 @@ public struct InsightsFeed: Sendable, Equatable {
+ 
+     /// Whether any daemon is still sending the batches of a catch-up, which is the whole of what
+     /// "Mark all caught up" does after its confirmation. The page says so, and takes no second press.
+-    public var isCatchingUpAny: Bool { daemons.values.contains { $0.catchUp != nil } }
++    public var isCatchingUpAny: Bool { false }
+ 
+     /// Whether the daemon said Insights are off.
+     public func isOff(_ daemon: DaemonID) -> Bool { daemons[daemon]?.stance == .off }

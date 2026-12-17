@@ -27,7 +27,7 @@ import MissionKit
 /// within the daemon's bound. G9 a quiet read comes a full period after the last read ended. G10
 /// every mark press gets exactly one result. G13 no command goes to a daemon that is down. G14 once a daemon is up and no read is out, the page is never drawn as waiting or reading. S1 a
 /// card's records are read once for each time it is opened, and never while the page is closed or for a
-/// card nobody opened. S2 a read of records shares the daemon's one place in flight and its spacing
+/// card nobody opened. G15 the page's "a catch-up is under way" holds exactly while some daemon is still sending batches. S2 a read of records shares the daemon's one place in flight and its spacing
 /// with the page's reads (G1). S3 a refusal of the records is words in the card and never an error
 /// of the page. In the heal: G11 every daemon that is up and has the flag on is shown whole and equal to what it
 /// holds, and every daemon with it off is said to be off.
@@ -543,6 +543,10 @@ struct InsightsFeedModel: SimSpec {
                 throw Sim.Violation("G14", "a daemon is up, no read is out, and the page is drawn as \(world.core.phase)")
             default: break
             }
+        }
+        let catching = Self.names.contains { world.core.isCatchingUp($0) }
+        if world.core.isCatchingUpAny != catching {
+            throw Sim.Violation("G15", "the page says a catch-up is \(world.core.isCatchingUpAny ? "under way" : "over") and the daemons say the opposite")
         }
         let shown = Set(world.core.heads.map(\.session.rawValue) + world.core.rows.map(\.session.rawValue))
         let lost = world.shownBefore.subtracting(shown).filter { id in !world.core.isOff(String(id.prefix(2))) }

@@ -248,6 +248,10 @@ public struct InsightsFeed: Sendable, Equatable {
     /// Whether a catch-up is still sending batches to this daemon.
     public func isCatchingUp(_ daemon: DaemonID) -> Bool { daemons[daemon]?.catchUp != nil }
 
+    /// Whether any daemon is still sending the batches of a catch-up, which is the whole of what
+    /// "Mark all caught up" does after its confirmation. The page says so, and takes no second press.
+    public var isCatchingUpAny: Bool { daemons.values.contains { $0.catchUp != nil } }
+
     /// Whether the daemon said Insights are off.
     public func isOff(_ daemon: DaemonID) -> Bool { daemons[daemon]?.stance == .off }
 
