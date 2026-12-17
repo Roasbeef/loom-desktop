@@ -352,6 +352,7 @@ public enum InsightsNewerNote: Sendable, Equatable {
 public struct InsightsOther: Sendable, Equatable, Identifiable {
     public let id: InsightSessionID
     public let name: String
+    public let run: InsightsRun
     public let reason: String
     /// The head line's parts, drawn when the session is opened.
     public let detailWords: [String]
@@ -517,6 +518,25 @@ public struct InsightsBoard: Sendable, Equatable {
     public let filterChoices: [InsightsFilterChoice]
     public let openNow: InsightsOpenNow
     public let marking: InsightsMarking
+    /// The headline, the sentence of counts and the "Mark all caught up" block, which the
+    /// feed's header draws. A session's own page has none.
+    public let header: InsightsHeader
+
+    init(
+        cards: [InsightsSessionCard], others: [InsightsOther], title: String, uncountedWords: String?, unknownWords: String?,
+        filterChoices: [InsightsFilterChoice], openNow: InsightsOpenNow, marking: InsightsMarking,
+        header: InsightsHeader = .none
+    ) {
+        self.cards = cards
+        self.others = others
+        self.title = title
+        self.uncountedWords = uncountedWords
+        self.unknownWords = unknownWords
+        self.filterChoices = filterChoices
+        self.openNow = openNow
+        self.marking = marking
+        self.header = header
+    }
 
     /// Whether the page lists any session at all.
     public var isEmpty: Bool { cards.isEmpty && others.isEmpty }
@@ -554,13 +574,14 @@ public struct InsightsBoard: Sendable, Equatable {
     public func openCard(_ state: InsightsPageState) -> InsightCardRef? {
         guard let stored = state.openCard, card(stored) != nil else { return nil }
         if let shown = filter(state), shown != stored.session { return nil }
+        if let filling = expandedCard(state), filling.id != stored.session { return nil }
         if isInFold(stored), !state.openFolds.contains(stored.session) { return nil }
         return stored
     }
 
     /// Whether the "Open now" strip shows: it is on and no filter hides it.
     public func showsStrip(_ state: InsightsPageState) -> Bool {
-        state.showsOpenNow && filter(state) == nil
+        state.showsOpenNow && filter(state) == nil && expandedCard(state) == nil
     }
 
     /// The session cards the filter leaves.
@@ -641,10 +662,12 @@ public enum InsightsRule {
         for entry in carded + others {
             choices.append(InsightsFilterChoice(id: .session(entry.session.session), title: entry.session.shownName))
         }
+        let marked = marking(carded: carded, others: others, clock: clock)
         return InsightsBoard(
             cards: cards, others: others.map { other($0, clock: clock) }, title: title, uncountedWords: uncounted,
             unknownWords: unknown, filterChoices: choices, openNow: openNow(cards: cards, entries: entries),
-            marking: marking(carded: carded, others: others, clock: clock)
+            marking: marked,
+            header: header(entries: entries, headline: title, marking: marked, clock: clock)
         )
     }
 
@@ -1019,7 +1042,7 @@ public enum InsightsRule {
     static func other(_ entry: Entry, clock: InsightsClock) -> InsightsOther {
         let parts = headParts(entry, clock: clock)
         return InsightsOther(
-            id: entry.session.session, name: entry.session.shownName, reason: entry.reason,
+            id: entry.session.session, name: entry.session.shownName, run: entry.session.run, reason: entry.reason,
             detailWords: [entry.session.workspaceWords, parts.state, parts.covers, parts.newer?.words].compactMap { $0 }
         )
     }
@@ -1593,6 +1616,18 @@ public enum InsightsRule {
         case (true, true): help = "A session filter is hiding Open now. Choose All sessions to see it."
         }
         let hidden = state.showsOpenNow && filtered
+
+        // One session filling the page hides the strip as a filter does, and says so in
+        // its own words, since no filter is set.
+        if !filtered, board.expandedCard(state) != nil {
+            let words = state.showsOpenNow
+                ? "One session fills the page, so Open now is hidden. Go back to the board to see it."
+                : "Open now is off. It shows on the board of all sessions."
+            return InsightsOpenNowButton(
+                title: state.showsOpenNow ? "Open now \(count), hidden" : "Open now \(count)",
+                label: "Open now, \(count) lines. " + words, help: words
+            )
+        }
         return InsightsOpenNowButton(
             title: hidden ? "Open now \(count), hidden by the filter" : "Open now \(count)",
             label: "Open now, \(count) lines. " + help, help: help
@@ -1654,6 +1689,10 @@ public struct InsightsPageState: Sendable, Equatable {
     public var openFolds: Set<InsightSessionID> = []
     public var openOthers: Set<InsightSessionID> = []
     public var reveal: InsightsReveal?
+    /// The session whose cards fill the page, or nil for the board. It lives as long as
+    /// the page does and is never stored. A session that is no longer a column, or that
+    /// the filter hides, is ignored through `InsightsBoard.expandedCard`.
+    public var expanded: InsightSessionID?
 
     public init(showsOpenNow: Bool = false) {
         self.showsOpenNow = showsOpenNow
@@ -1675,6 +1714,11 @@ public enum InsightsAction: Sendable, Equatable {
     case key(InsightCardRef, characters: String, hasModifier: Bool)
     case toggleFold(InsightSessionID)
     case toggleOther(InsightSessionID)
+    /// Fills the page with one session's cards. It does nothing for a session that is
+    /// not a column.
+    case expand(InsightSessionID)
+    /// Goes back to the board.
+    case collapse
     case askToConfirm
     case cancelConfirm
     case confirm
@@ -1731,6 +1775,9 @@ public enum InsightsPage {
         case .filter(let session):
             next.filter = session.flatMap { wanted in board.filterChoices.contains { $0.session == wanted } ? wanted : nil }
             if let shown = board.filter(next), next.openCard?.session != shown { next.openCard = nil }
+
+            // Choosing a session other than the expanded one, or all of them, leaves it.
+            if next.expanded != board.filter(next) { next.expanded = nil }
         case .toggleCard(let ref):
             toggle(ref, in: &next, board: board)
         case .setOpenNow(let isOn):
@@ -1765,6 +1812,12 @@ public enum InsightsPage {
             }
         case .toggleOther(let session):
             if !next.openOthers.insert(session).inserted { next.openOthers.remove(session) }
+        case .expand(let session):
+            guard board.columnCards(next).contains(where: { $0.id == session }) else { break }
+            next.expanded = session
+            if next.openCard?.session != session { next.openCard = nil }
+        case .collapse:
+            next.expanded = nil
         case .askToConfirm:
             // With no session to mark the button is disabled, and the action does nothing.
             guard !board.marking.targets.isEmpty else { break }
@@ -1778,6 +1831,9 @@ public enum InsightsPage {
         case .open(let target):
             event = .open(target)
         }
+
+        // A session that stopped being a column sends the page back to the board.
+        if next.expanded != nil, board.expandedCard(next) == nil { next.expanded = nil }
 
         // A card that has just become the open one, by any route, wants its records read.
         if event == nil, let opened = board.openCard(next), opened != board.openCard(state), board.card(opened)?.source.hasSources == true {
