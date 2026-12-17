@@ -320,7 +320,7 @@ public struct InsightsSessionCard: Sendable, Equatable, Identifiable {
     public let coversWords: String?
     /// The newer records, in the words of what `newer` allows.
     public let newer: InsightsNewerNote?
-    /// "5 new" or "Not caught up yet". Nil for a session that is off or not read and
+    /// "5 new" or "Not marked by you yet". Nil for a session that is off or not read and
     /// has no cards, which shows only its reason.
     public let pillWords: String?
     public let callouts: [InsightsCallout]
@@ -823,10 +823,10 @@ public enum InsightsRule {
         /// What a session with no mark says. A row the daemon marked `mark_reset: "rewind"`
         /// says why: the reader's mark is from a copy that was rewound.
         var notCaughtUpWords: String {
-            row?.isRewound == true ? "Not caught up yet: this session was rewound" : "Not caught up yet"
+            row?.isRewound == true ? "Not caught up yet: this session was rewound" : "Not marked by you yet"
         }
 
-        /// The words on the pill: "5 new", "New count not known" or "Not caught up
+        /// The words on the pill: "5 new", "New count not known" or "Not marked by you
         /// yet", never 0 for a session with no mark. A session that is off or not read
         /// and has no cards has none, and shows its reason alone.
         var pill: String? {
@@ -1261,7 +1261,7 @@ public enum InsightsRule {
         case .ruledOut: return "Ruled out"
         case .corrected: return "Corrected"
         case .answered: return "Answered"
-        case .gap: return "Could not be read"
+        case .gap: return "Not summarized"
         case .count: return "Counted"
         case .waiting: return "May be waiting"
         case .settled: return "Settled"
