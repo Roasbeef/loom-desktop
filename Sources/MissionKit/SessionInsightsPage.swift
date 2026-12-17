@@ -80,6 +80,9 @@ public struct SessionInsightsPage: Sendable, Equatable {
     /// What a press of "Mark caught up" sends, or nil when there is nothing to mark.
     public let mark: InsightsMarkRequest?
     public let markWords: String?
+    /// "2 newer than the brief (it covers up to Tue 14:06) stay new.", or nil when a press
+    /// clears every new card or the session has no press.
+    public let staysNewWords: String?
     /// The groups shown above the folds, with the settled cards taken out.
     public let groups: [InsightsGroup]
     /// "Before you last caught up", without the settled cards.
@@ -143,6 +146,7 @@ public struct SessionInsightsPage: Sendable, Equatable {
             sinceWords: entry.mark.map { "since " + clock.words($0.at) },
             mark: count == 0 ? nil : marking.requests.first,
             markWords: count == 0 ? nil : target.map { "Mark caught up " + $0.toWords },
+            staysNewWords: InsightsRule.staysNewWords(InsightsRule.markReach(entry), clock: clock),
             groups: groups, fold: fold, settled: settledFold,
             emptyWords: isBare ? emptyWords(entry) : nil, status: entry.status
         )

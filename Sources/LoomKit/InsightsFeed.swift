@@ -365,6 +365,10 @@ public struct InsightCard: Sendable, Equatable {
     public let id: String
     public let group: InsightGroup
     public let kind: InsightKind
+    /// The sequence number of the record the card was written from. A press of "Mark
+    /// caught up" reaches a card only when this is at or below the row's `mark_to.seq`.
+    /// Nil when the daemon sent none.
+    public let seq: Int?
     public let at: Int?
     public let age: InsightAge
     public let source: InsightSource
@@ -392,6 +396,7 @@ public struct InsightCard: Sendable, Equatable {
         self.by = by.by
         self.group = InsightGroup(word: group)
         self.kind = InsightKind(word: kind)
+        seq = value["seq"]?.natural
         at = value["at"]?.natural
         self.age = InsightAge(word: age)
         self.source = InsightSource(word: source)

@@ -172,6 +172,12 @@ struct SessionInsightsView: View {
                 VStack(alignment: .leading, spacing: 6) { markParts }
             }
         }
+        if let words = page.staysNewWords {
+            Text(verbatim: words)
+                .font(Theme.caption)
+                .foregroundStyle(InsightsText.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder
