@@ -53,7 +53,7 @@ final class InsightsFeedLayoutTests: XCTestCase {
         let expected: [(sessions: Int, page: Double, columns: Int, groupColumns: Int)] = [
             (1, 2000, 1, 4), (2, 2000, 2, 2), (3, 2000, 3, 1),
             (1, 1280, 1, 2), (2, 1280, 2, 1), (3, 1280, 3, 1),
-            (1, 900, 1, 2), (2, 900, 2, 1), (3, 900, 2, 1),
+            (1, 900, 1, 1), (2, 900, 2, 1), (3, 900, 2, 1),
         ]
         for row in expected {
             let content = InsightsFeedLayout.contentWidth(pageWidth: row.page)
@@ -68,21 +68,25 @@ final class InsightsFeedLayoutTests: XCTestCase {
 
         // Never more group columns than groups, and a width not measured yet is one.
         XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 2, columnWidth: 1960), 2)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 3, columnWidth: 973), 2)
         XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 0, columnWidth: 1960), 1)
         XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 6, columnWidth: 0), 1)
         XCTAssertEqual(InsightsFeedLayout.sessionColumnWidth(sessions: 2, pageWidth: 0), 0)
     }
 
-    /// A group column is the share of the room left, and never wider than a line of text should be.
-    func testGroupColumnsAreCappedAtALineOfText() {
-        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 1960, columns: 2, inset: 24), 720)
-        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 1960, columns: 1), 720)
-        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 1000, columns: 2), 493, accuracy: 0.001)
-        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 300, columns: 1), 300)
-        XCTAssertEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 10, columns: 3, inset: 24), 0)
-        for columns in 1...6 {
-            XCTAssertLessThanOrEqual(InsightsFeedLayout.groupColumnWidth(columnWidth: 5000, columns: columns), InsightsFeedLayout.maxTextColumnWidth)
-        }
+    /// A group column count is taken from the room inside the card's padding, so two columns are never
+    /// narrower than 420 points each, and the strip's lists use the room inside their own padding.
+    func testGroupColumnsUseTheRoomInsideThePadding() {
+        // 2 x 420 + 14 of gap + 24 of padding is 878: one point under it, there is one column.
+        XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 6, columnWidth: 878), 2)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 6, columnWidth: 877), 1)
+        XCTAssertEqual(InsightsFeedLayout.groupColumnCount(groups: 6, columnWidth: 10), 1)
+
+        XCTAssertEqual(InsightsFeedLayout.openNowColumnCount(lists: 3, contentWidth: 1240), 3)
+        XCTAssertEqual(InsightsFeedLayout.openNowColumnCount(lists: 3, contentWidth: 780), 2)
+        XCTAssertEqual(InsightsFeedLayout.openNowColumnCount(lists: 3, contentWidth: 500), 1)
+        XCTAssertEqual(InsightsFeedLayout.stripColumnCount(rows: 5, contentWidth: 1240), 3)
+        XCTAssertEqual(InsightsFeedLayout.stripColumnCount(rows: 1, contentWidth: 1240), 1)
     }
 
     // MARK: Columns and the strip
@@ -159,6 +163,32 @@ final class InsightsFeedLayoutTests: XCTestCase {
         XCTAssertNil(pressed.event)
         let confirmed = InsightsPage.reduce(InsightsPageState(), .confirm, board: board)
         XCTAssertNil(confirmed.event)
+    }
+
+    /// A session with no cards says so without repeating the sentence's own opening.
+    func testNothingToMarkIsNotSaidTwice() {
+        let skipped = [InsightsSkipped(session: InsightsSample.id("s-1"), name: "stopper", reason: "Nothing to mark yet")]
+        let reason = InsightsMarking(targets: [], skipped: skipped).control
+        XCTAssertEqual(reason, .unavailable(reason: "Nothing to mark yet: stopper (no cards to mark)."))
+    }
+
+    /// A session with a note or a damaged row but no cards keeps both in its strip row.
+    func testAStripRowKeepsItsNotes() throws {
+        let board = try InsightsSample.board()
+        let state = InsightsPageState()
+        let row = try XCTUnwrap(board.stripRows(state).first { $0.id.rawValue == "s-hidden" })
+        let card = try XCTUnwrap(board.sessionCard(row.id))
+        XCTAssertEqual(row.stateWords, ([card.stateWords] + card.notes).joined(separator: " \u{00B7} "))
+
+        // A card with no groups and no fold is a strip row, and a damaged row's words are kept in it.
+        let damaged = InsightsSessionCard(
+            id: card.id, name: card.name, workspaceWords: nil, stateWords: "Idle", run: .idle, coversWords: nil, newer: nil,
+            pillWords: nil, callouts: [], notes: ["Needs not checked"], groups: [], fold: nil, incompleteWords: "Some cards could not be read"
+        )
+        XCTAssertFalse(damaged.hasContent)
+        XCTAssertEqual(
+            InsightsStripRow(card: damaged).stateWords, "Idle \u{00B7} Needs not checked \u{00B7} Some cards could not be read"
+        )
     }
 
     /// Many sessions left alone are named two at a time, and the rest counted.

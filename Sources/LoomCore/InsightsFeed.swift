@@ -248,9 +248,19 @@ public struct InsightsFeed: Sendable, Equatable {
     /// Whether a catch-up is still sending batches to this daemon.
     public func isCatchingUp(_ daemon: DaemonID) -> Bool { daemons[daemon]?.catchUp != nil }
 
-    /// Whether any daemon is still sending the batches of a catch-up, which is the whole of what
-    /// "Mark all caught up" does after its confirmation. The page says so, and takes no second press.
-    public var isCatchingUpAny: Bool { daemons.values.contains { $0.catchUp != nil } }
+    /// Whether the re-read a catch-up promised is wanted or under way on this daemon, so that a
+    /// catch-up is not over when its last batch is sent but when the page has read the result.
+    public func isAwaitingCatchUpReread(_ daemon: DaemonID) -> Bool {
+        guard let state = daemons[daemon] else { return false }
+        return state.load?.cause == .catchUp || state.rerun == .catchUp
+    }
+
+    /// Whether any daemon is still sending the batches of a catch-up or has not yet re-read the
+    /// result, which is the whole of what "Mark all caught up" does after its confirmation. The page
+    /// says so, and takes no second press, until the new marks are on the page.
+    public var isCatchingUpAny: Bool {
+        daemons.values.contains { $0.catchUp != nil || $0.load?.cause == .catchUp || $0.rerun == .catchUp }
+    }
 
     /// Whether the daemon said Insights are off.
     public func isOff(_ daemon: DaemonID) -> Bool { daemons[daemon]?.stance == .off }
