@@ -430,6 +430,29 @@ public struct InsightsOpenNow: Sendable, Equatable {
     }
 }
 
+/// What a press of a session's mark does to the new cards the page counts. A press moves
+/// the reader's place only up to the row's `mark_to`, which is the brief's coverage
+/// (protocol-change/135, section 8), and the daemon counts a card as new while its `seq` is
+/// above the mark. So a card above `mark_to` stays new after a press, and the count drawn
+/// beside the button can be larger than anything the press clears.
+public enum InsightsMarkReach: Sendable, Equatable {
+    /// The session offers no press: its row is missing, not read, damaged or has no
+    /// `mark_to`.
+    case noPress
+
+    /// A press clears `cleared` of the row's new cards and leaves `left` new, the ones
+    /// newer than `upTo`, the time of the record the mark reaches.
+    case reach(cleared: Int, left: Int, upTo: Int)
+
+    /// Whether a press would change nothing the page counts: it clears no new card and
+    /// at least one stays new. Such a session is left out of the marks, so the page
+    /// never offers a press that leaves the count where it was.
+    public var clearsNothing: Bool {
+        if case .reach(let cleared, let left, _) = self { return cleared == 0 && left > 0 }
+        return false
+    }
+}
+
 /// A session "Mark all caught up" would move, and to where.
 public struct InsightsMarkTarget: Sendable, Equatable, Identifiable {
     public var id: InsightSessionID { session }
@@ -833,7 +856,10 @@ public enum InsightsRule {
             if open > 0 { return open == 1 ? "No new cards, 1 open problem" : "No new cards, \(open) open problems" }
             if gapCount > 0 { return "No new cards, some records could not be read" }
             if headOpen == nil || headGaps == nil || mayWait == .unknown { return "Some counts could not be read" }
-            return "Nothing new"
+
+            // "Nothing new" says there is nothing to read, which is untrue beside records the
+            // cards do not cover yet. It says only that no new card has been written.
+            return (head?.newerRecords ?? 0) > 0 ? "No new cards yet" : "Nothing new"
         }
     }
 
@@ -1391,6 +1417,13 @@ public enum InsightsRule {
         for entry in carded {
             let id = entry.session.session
             if let row = entry.row, entry.status != .notRead, !entry.isDamaged, let view = row.view, let markTo = row.markTo {
+                // A press that clears none of the new cards would leave the count as it
+                // was, so the session is left alone and says why.
+                if markReach(entry).clearsNothing {
+                    skipped.append(InsightsSkipped(session: id, name: entry.session.shownName, reason: newerThanBriefWords))
+                    continue
+                }
+
                 targets.append(InsightsMarkTarget(
                     session: id, name: entry.session.shownName, markTo: markTo, view: view,
                     toWords: "to " + clock.words(markTo.at), newerWords: newerStays(entry)
@@ -1420,6 +1453,49 @@ public enum InsightsRule {
         }
         return "It can't be marked yet"
     }
+
+    /// How far a press of this session's mark reaches. `cleared` is the new cards of the
+    /// row at or below `mark_to.seq` (a card the daemon sent with no `seq` is counted as
+    /// reached, as the daemon sends none it did not place). `left` is the count the page
+    /// draws, `newCount`, minus `cleared`: the head's count can be larger than the row's
+    /// cards, and each card it counts beyond the ones the press reaches stays new. A count
+    /// that is not known leaves none known, which is zero. A session whose row is missing,
+    /// not read or damaged, or that has no `mark_to`, has no press.
+    ///
+    /// ## Examples
+    ///
+    /// ```swift
+    /// // A drawn count of 3, with none of the row's new cards at or below `mark_to`:
+    /// InsightsRule.markReach(entry)  // .reach(cleared: 0, left: 3, upTo: at)
+    /// ```
+    static func markReach(_ entry: Entry) -> InsightsMarkReach {
+        guard let row = entry.row, entry.status != .notRead, !entry.isDamaged, let markTo = row.markTo else { return .noPress }
+        let cleared = entry.cards.filter { $0.age == .new && ($0.seq.map { $0 <= markTo.seq } ?? true) }.count
+
+        // The drawn count is the only figure for cards the row did not deliver, so a count
+        // that is not known leaves none known.
+        var left = 0
+        if case .known(let count) = entry.newCount { left = max(0, count - cleared) }
+        return .reach(cleared: cleared, left: left, upTo: markTo.at)
+    }
+
+    /// The sentence that says what a press leaves new, or nil when a press clears every
+    /// new card. It names the time the mark reaches, so the button's words and the count
+    /// beside it agree.
+    ///
+    /// ## Examples
+    ///
+    /// ```swift
+    /// InsightsRule.staysNewWords(.reach(cleared: 0, left: 1, upTo: at), clock: clock)
+    /// // "1 newer than the brief (it covers up to Tue 14:06) stays new."
+    /// ```
+    public static func staysNewWords(_ reach: InsightsMarkReach, clock: InsightsClock) -> String? {
+        guard case .reach(_, let left, let upTo) = reach, left > 0 else { return nil }
+        return "\(left) newer than the brief (it covers up to \(clock.words(upTo))) \(left == 1 ? "stays" : "stay") new."
+    }
+
+    /// Why a session whose press would clear none of its new cards is left alone.
+    static let newerThanBriefWords = "Its new cards are newer than the brief"
 
     /// The records that stay new after a mark, which a mark does not move past.
     static func newerStays(_ entry: Entry) -> String? {

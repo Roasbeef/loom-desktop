@@ -13,7 +13,8 @@ import MissionKit
 /// answer, moves time, presses Refresh or "Mark caught up" (the page's own request, when it has
 /// one), turns the daemon's flag off or on, or rebuilds the copy.
 ///
-/// Faults, one bit each: 0 the flag is turned off, 1 the copy is rebuilt with a rewind.
+/// Faults, one bit each: 0 the flag is turned off, 1 the copy is rebuilt with a rewind, 2 the copy is
+/// rebuilt with a card newer than the brief, which the row's `mark_to` does not reach.
 ///
 /// Rules, checked after every step. T1 the panel offers no Insights tab exactly when the feed
 /// says the daemon has Insights off, and offers it in every other state. T2 opening, reading and
@@ -21,11 +22,15 @@ import MissionKit
 /// copy was rewound. T3 the Updates badge and the tab's new pill are one count.
 /// T4 a "Mark caught up" press exists only when new cards are not known to be zero, and it names
 /// the session the tab is for. T5 an empty tab has words, and a tab with cards has none.
+/// T6 a press is offered exactly when it would clear a new card (a new card at or below the row's
+/// `mark_to`, which the model knows from the card's name and not from the page), so a count of cards
+/// all newer than the brief never sits beside a press that leaves it where it was. T7 the tab says
+/// what stays new exactly when some new card is beyond the press, with that number.
 struct SessionInsightsModel: SimSpec {
     static let modes = 3
     static let maxSteps = 60
 
-    enum Fault: Int { case flagOff = 0, rewind }
+    enum Fault: Int { case flagOff = 0, rewind, newerCard }
 
     struct World {
         var core = InsightsFeed()
@@ -85,8 +90,11 @@ struct SessionInsightsModel: SimSpec {
         case 9:
             if world.faults.has(Fault.flagOff.rawValue) { world.fake.insights.isOn.toggle() } else { deliver(&world) }
         case 10:
-            if world.faults.has(Fault.rewind.rawValue) {
-                world.fake.insights.rebuild(world.target, rewind: arg % 2 == 0)
+            if world.faults.has(Fault.rewind.rawValue) || world.faults.has(Fault.newerCard.rawValue) {
+                world.fake.insights.rebuild(
+                    world.target, rewind: arg % 2 == 0 && world.faults.has(Fault.rewind.rawValue),
+                    ahead: arg / 2 % 2 == 0 && world.faults.has(Fault.newerCard.rawValue)
+                )
                 world.mayMove = true
             } else { deliver(&world) }
         default:
@@ -230,9 +238,34 @@ struct SessionInsightsModel: SimSpec {
             if page.newCards == 0 { throw Sim.Violation("T4", "a press is offered with no new cards") }
             if request.session.rawValue != world.target { throw Sim.Violation("T4", "the press names \(request.session.rawValue), not \(world.target)") }
         }
+        try checkReach(page, world: &world)
         let hasCards = !page.groups.allSatisfy { $0.cards.isEmpty } || page.fold != nil || page.settled != nil
         if hasCards, page.emptyWords != nil { throw Sim.Violation("T5", "a tab with cards says it is empty") }
         if !hasCards, page.emptyWords == nil { throw Sim.Violation("T5", "an empty tab has no words") }
+    }
+}
+
+extension SessionInsightsModel {
+    /// T6 and T7, against an oracle that reads the row's own view and the cards' names: a copy at
+    /// version V covers up to record 10 V, and the card `nV` is the one past it. Nothing here calls
+    /// the rule under test.
+    fileprivate func checkReach(_ page: SessionInsightsPage, world: inout World) throws(Sim.Violation) {
+        let id = InsightSessionID(world.target)
+        guard let row = world.core.rows.first(where: { $0.session == id }), row.status == .current, row.markTo != nil,
+              let known = page.newCards, known > 0,
+              let version = row.view.flatMap({ Int($0.dropFirst().prefix { $0 != "." }) })
+        else { return }
+        let cleared = row.cards.filter { $0.age == .new && $0.id != "n\(version)" }.count
+        let left = max(0, known - cleared)
+        world.count(left > 0 ? "newer_card_page" : "covered_page")
+        let offered = page.mark != nil
+        if offered == (cleared == 0 && left > 0) {
+            throw Sim.Violation("T6", "a press is \(offered ? "offered" : "hidden") with \(cleared) new cards it clears and \(left) beyond it")
+        }
+        let said = page.staysNewWords
+        if (said == nil) != (left == 0) || (left > 0 && said?.hasPrefix("\(left) newer than the brief") != true) {
+            throw Sim.Violation("T7", "the tab says \(said ?? "nothing") with \(left) new cards beyond the press")
+        }
     }
 }
 
@@ -260,7 +293,7 @@ final class SessionInsightsModelTests: XCTestCase {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
-        for key in ["page", "press", "mark_offered", "off_answer", "phase_off", "phase_loaded"] where (seen[key] ?? 0) == 0 {
+        for key in ["page", "press", "mark_offered", "off_answer", "phase_off", "phase_loaded", "newer_card_page", "covered_page"] where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key)")
         }
     }

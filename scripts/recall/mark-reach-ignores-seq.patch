@@ -1,0 +1,14 @@
+# test: SessionInsightsModelTests
+diff --git a/Sources/MissionKit/InsightsRule.swift b/Sources/MissionKit/InsightsRule.swift
+index e825d5c..613bb31 100644
+--- a/Sources/MissionKit/InsightsRule.swift
++++ b/Sources/MissionKit/InsightsRule.swift
+@@ -1470,7 +1470,7 @@ public enum InsightsRule {
+     /// ```
+     static func markReach(_ entry: Entry) -> InsightsMarkReach {
+         guard let row = entry.row, entry.status != .notRead, !entry.isDamaged, let markTo = row.markTo else { return .noPress }
+-        let cleared = entry.cards.filter { $0.age == .new && ($0.seq.map { $0 <= markTo.seq } ?? true) }.count
++        let cleared = entry.cards.filter { $0.age == .new }.count
+ 
+         // The drawn count is the only figure for cards the row did not deliver, so a count
+         // that is not known leaves none known.

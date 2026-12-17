@@ -1,0 +1,14 @@
+# test: SessionInsightsModelTests
+diff --git a/Sources/MissionKit/InsightsRule.swift b/Sources/MissionKit/InsightsRule.swift
+index e825d5c..fcc73c7 100644
+--- a/Sources/MissionKit/InsightsRule.swift
++++ b/Sources/MissionKit/InsightsRule.swift
+@@ -1419,7 +1419,7 @@ public enum InsightsRule {
+             if let row = entry.row, entry.status != .notRead, !entry.isDamaged, let view = row.view, let markTo = row.markTo {
+                 // A press that clears none of the new cards would leave the count as it
+                 // was, so the session is left alone and says why.
+-                if markReach(entry).clearsNothing {
++                if false, markReach(entry).clearsNothing {
+                     skipped.append(InsightsSkipped(session: id, name: entry.session.shownName, reason: newerThanBriefWords))
+                     continue
+                 }

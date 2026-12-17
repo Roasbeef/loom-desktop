@@ -70,7 +70,7 @@ and clearing fault bits while the same rule keeps failing.
 | `AppCoreModel` | session vanishes, feed row gone, app restart from persisted digests, reply changes |
 | `ReadersModel` | read fails, slow read |
 | `InsightsFeedModel` | the next read refused, the next read fails, a mark stored and its reply lost, a caught-up press stored and its reply lost, the flag turned off, the daemon restarts (new epoch), a rebuilt copy carries `mark_reset: "rewind"`, a caught-up mark skipped as `unavailable`, a card's records refused as `not_resident` |
-| `SessionInsightsModel` | the flag turned off or on, a rebuilt copy that rewinds the reader's mark; the swarm presses "Mark caught up" through the page's own request |
+| `SessionInsightsModel` | the flag turned off or on, a rebuilt copy that rewinds the reader's mark, a rebuilt copy with a card newer than the brief (`mark_to` does not reach it); the swarm presses "Mark caught up" through the page's own request |
 | `DispatchFormModel` | create reply lost, worktree ignored, first prompt lost, create refused |
 
 ## Rules

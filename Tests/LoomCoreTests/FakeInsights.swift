@@ -71,16 +71,32 @@ struct FakeInsights: Equatable {
     }
 
     /// A session's copy is rebuilt: its view moves, a card arrives and the old marks stay with their cards.
-    mutating func rebuild(_ id: String, rewind: Bool) {
+    /// With `ahead` a second card arrives that is newer than the brief the rebuilt copy covers, so the
+    /// row's `mark_to` does not reach it. The next rebuild covers it.
+    mutating func rebuild(_ id: String, rewind: Bool, ahead: Bool = false) {
         guard var copy = copies[id], !copy.isOff else { return }
         copy.version += 1
         copy.cards.append("c\(copy.version)")
+        if ahead { copy.cards.append("n\(copy.version)") }
         copy.isRewound = rewind
         if rewind { copy.caught = nil }
         copies[id] = copy
     }
 
     func view(_ id: String) -> String { "v\(copies[id]?.version ?? 0).0123456789abcdef" }
+
+    /// A card's record number, which the daemon sends and the page compares with `mark_to.seq`
+    /// (10 times the copy's version). The first card is at 10, `cK` at 10 K, and `nK`, the card newer
+    /// than version K's brief, five past it.
+    static func seq(of card: String) -> Int {
+        let number = Int(card.dropFirst()) ?? 1
+        return card.hasPrefix("n") ? 10 * number + 5 : 10 * number
+    }
+
+    /// A card is new while its record is past the reader's mark, and every card is new before there is one.
+    static func isNew(_ card: String, caught: Int?) -> Bool {
+        caught.map { seq(of: card) > 10 * $0 } ?? true
+    }
 
     private func mark(of copy: Copy) -> JSONValue {
         ["seq": .int(Int64(10 * copy.version)), "brief": .int(Int64(copy.version)), "at": .int(Int64(1_000 + copy.version))]
@@ -93,8 +109,8 @@ struct FakeInsights: Equatable {
         ]
         fields["mark"] = copy.caught.map { .object(["seq": .int(Int64(10 * $0)), "brief": .int(Int64($0)), "at": .int(Int64(1_000 + $0))]) } ?? .null
 
-        // With a mark the head counts the copy's cards as new, as the daemon counts what is past the mark.
-        if copy.caught != nil { fields["new_cards"] = .int(Int64(copy.cards.count)) }
+        // With a mark the head counts the cards past it as new, as the daemon does.
+        if let caught = copy.caught { fields["new_cards"] = .int(Int64(copy.cards.filter { Self.seq(of: $0) > 10 * caught }.count)) }
         return .object(fields)
     }
 
@@ -104,7 +120,9 @@ struct FakeInsights: Equatable {
             "mark_to": mark(of: copy), "left": [],
             "cards": .array(copy.cards.map { card -> JSONValue in
                 var fields: [String: JSONValue] = [
-                    "id": .string(card), "group": "now", "kind": "status", "age": "new", "source": "brief", "text": "a card",
+                    "id": .string(card), "group": "now", "kind": "status", "age": .string(Self.isNew(card, caught: copy.caught) ? "new" : "before"),
+                    "source": "brief", "text": "a card",
+                    "seq": .int(Int64(Self.seq(of: card))),
                 ]
                 if let mine = copy.marks[card] { fields["my_mark"] = .string(mine) }
                 return .object(fields)
