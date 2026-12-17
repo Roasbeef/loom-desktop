@@ -181,7 +181,7 @@ struct InsightsView: View {
             header
             controls
             if board.showsStrip(state) {
-                InsightsOpenNowView(openNow: board.openNow, state: state, act: act)
+                InsightsOpenNowView(openNow: board.openNow, state: state, width: available, act: act)
             }
             if board.isEmpty {
                 emptyState
@@ -189,7 +189,7 @@ struct InsightsView: View {
                 ExpandedSessionView(
                     card: filling, clock: clock, sources: sources, state: state, openCard: openCard,
                     columns: InsightsFeedLayout.columnCount(items: filling.groups.count, width: available, minColumn: InsightsFeedLayout.minGroupColumnWidth),
-                    available: available, act: act
+                    act: act
                 )
                 .id(filling.id)
             } else {
@@ -223,7 +223,6 @@ struct InsightsView: View {
                             SessionCardView(
                                 card: card, clock: clock, sources: sources, state: state, openCard: openCard, act: act,
                                 groupColumns: InsightsFeedLayout.groupColumnCount(groups: card.groups.count, columnWidth: columnWidth),
-                                columnWidth: columnWidth,
                                 expand: { act(.expand(card.id)) }
                             )
                             .id(card.id)
@@ -393,15 +392,22 @@ struct InsightsView: View {
 struct InsightsOpenNowView: View {
     let openNow: InsightsOpenNow
     let state: InsightsPageState
+
+    /// The width the page's content has, from which the number of lists side by side follows.
+    let width: Double
     let act: (InsightsAction) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let count = InsightsFeedLayout.openNowColumnCount(lists: 3, contentWidth: width)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Open now").font(.headline).accessibilityAddTraits(.isHeader)
                 Text("Each line opens its card below").font(Theme.caption).foregroundStyle(InsightsText.quiet)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14, alignment: .top)], alignment: .leading, spacing: 12) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 14, alignment: .top), count: count),
+                alignment: .leading, spacing: 12
+            ) {
                 lane("Loom's records", lines: openNow.records, list: nil)
                 lane("May be waiting on you", lines: openNow.waiting, list: .waiting)
                 lane("Open blockers and caveats", lines: openNow.problems, list: .problems)
@@ -495,8 +501,6 @@ struct SessionCardView: View {
     /// several when few sessions leave the card wide.
     var groupColumns = 1
 
-    /// The width of this card, from which the width of each group column follows.
-    var columnWidth = 0.0
 
     /// Fills the page with this session's cards.
     let expand: () -> Void
@@ -536,7 +540,6 @@ struct SessionCardView: View {
             }
         } else {
             let lists = InsightsFeedLayout.masonry(weights: card.groups.map { $0.cards.count + 1 }, columns: groupColumns)
-            let each = InsightsFeedLayout.groupColumnWidth(columnWidth: columnWidth, columns: groupColumns, inset: 24)
             HStack(alignment: .top, spacing: InsightsFeedLayout.gap) {
                 ForEach(Array(lists.enumerated()), id: \.offset) { _, positions in
                     VStack(alignment: .leading, spacing: InsightsFeedLayout.gap) {
@@ -549,11 +552,11 @@ struct SessionCardView: View {
                             .surface()
                         }
                     }
-                    .frame(width: each, alignment: .topLeading)
+                    .frame(maxWidth: InsightsFeedLayout.maxTextColumnWidth, alignment: .topLeading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .padding(12)
+            .padding(InsightsFeedLayout.cardPadding)
         }
     }
 
@@ -1202,7 +1205,7 @@ struct OtherSessionsView: View {
     let act: (InsightsAction) -> Void
 
     var body: some View {
-        let count = InsightsFeedLayout.columnCount(items: rows.count, width: width - 20, minColumn: 320)
+        let count = InsightsFeedLayout.stripColumnCount(rows: rows.count, contentWidth: width)
         return VStack(alignment: .leading, spacing: 6) {
             Text("Other sessions").font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
             LazyVGrid(
@@ -1307,8 +1310,6 @@ struct ExpandedSessionView: View {
     let openCard: InsightCardRef?
     let columns: Int
 
-    /// The width the page has for this session, from which each group column's follows.
-    let available: Double
     let act: (InsightsAction) -> Void
 
     var body: some View {
@@ -1365,7 +1366,6 @@ struct ExpandedSessionView: View {
     /// The groups in their order, split into columns by their size.
     private var masonry: some View {
         let lists = InsightsFeedLayout.masonry(weights: card.groups.map { $0.cards.count + 1 }, columns: columns)
-        let each = InsightsFeedLayout.groupColumnWidth(columnWidth: available, columns: columns)
         return HStack(alignment: .top, spacing: InsightsFeedLayout.gap) {
             ForEach(Array(lists.enumerated()), id: \.offset) { _, positions in
                 VStack(alignment: .leading, spacing: InsightsFeedLayout.gap) {
@@ -1378,7 +1378,7 @@ struct ExpandedSessionView: View {
                         .surface()
                     }
                 }
-                .frame(width: each, alignment: .topLeading)
+                .frame(maxWidth: InsightsFeedLayout.maxTextColumnWidth, alignment: .topLeading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)

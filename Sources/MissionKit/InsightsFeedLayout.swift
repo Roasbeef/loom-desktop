@@ -67,15 +67,17 @@ extension InsightsMarking {
     public var control: InsightsMarkControl {
         guard targets.isEmpty else { return .available(sessions: targets.count) }
         guard !skipped.isEmpty else { return .unavailable(reason: "Nothing to mark yet: no sessions are listed.") }
-        let shown = skipped.prefix(2).map { "\($0.name) (\(Self.lowered($0.reason)))" }
+        let shown = skipped.prefix(2).map { "\($0.name) (\(Self.reasonWords($0.reason)))" }
         let more = skipped.count - shown.count
         var list = shown.joined(separator: " and ")
         if more > 0 { list += " and \(more) more" }
         return .unavailable(reason: "Nothing to mark yet: " + list + ".")
     }
 
-    /// A reason with its first letter lower-cased, so that it reads inside a sentence.
-    private static func lowered(_ words: String) -> String {
+    /// A reason as it reads inside the sentence. "Nothing to mark yet" is the sentence's own
+    /// opening, so it says "has no cards" there and is not repeated.
+    private static func reasonWords(_ words: String) -> String {
+        if words == "Nothing to mark yet" { return "no cards to mark" }
         guard let first = words.first else { return words }
         return first.lowercased() + words.dropFirst()
     }
@@ -163,7 +165,7 @@ public struct InsightsStripRow: Sendable, Equatable, Identifiable {
         id = card.id
         name = card.name
         run = card.run
-        stateWords = ([card.stateWords] + card.notes).joined(separator: " \u{00B7} ")
+        stateWords = ([card.stateWords] + card.notes + [card.incompleteWords].compactMap { $0 }).joined(separator: " \u{00B7} ")
         needs = card.callouts
         detailWords = [card.workspaceWords, card.stateWords, card.coversWords, card.newer?.words].compactMap { $0 }
     }
@@ -182,7 +184,7 @@ extension InsightsSessionCard {
     /// The session has cards to read, and so is a column. One with only Loom's records
     /// or a reason has nothing a column would hold, and is a row of the strip.
     public var hasContent: Bool {
-        groups.contains { !$0.cards.isEmpty } || fold != nil
+        !groups.isEmpty || fold != nil
     }
 
     /// How much the column holds, for placing it under the column with the least: its
@@ -233,6 +235,18 @@ public enum InsightsFeedLayout {
     /// The page's padding on each side, which the width it is given includes.
     public static let pagePadding = 20.0
 
+    /// The padding inside a session's column on each side, which its groups sit within.
+    public static let cardPadding = 12.0
+
+    /// The narrowest a row of the Other sessions strip is drawn.
+    public static let minStripRowWidth = 320.0
+
+    /// The narrowest a list of the Open now strip is drawn.
+    public static let minOpenNowListWidth = 260.0
+
+    /// The padding of the Other sessions panel on each side.
+    public static let stripPadding = 10.0
+
     /// The space between columns.
     public static let gap = 14.0
 
@@ -274,7 +288,7 @@ public enum InsightsFeedLayout {
     }
 
     /// How many columns a session's groups flow into inside its own column, from that
-    /// column's width: as many as hold `minGroupColumnWidth` each, never more than there
+    /// column's width less the card's padding: as many as hold `minGroupColumnWidth` each, never more than there
     /// are groups and never fewer than one. One session on a wide page gets several, so
     /// its cards do not run across the whole window, and a narrow column gets one.
     ///
@@ -284,22 +298,17 @@ public enum InsightsFeedLayout {
     /// InsightsFeedLayout.groupColumnCount(groups: 6, columnWidth: 1960)  // 4
     /// ```
     public static func groupColumnCount(groups: Int, columnWidth: Double) -> Int {
-        columnCount(items: groups, width: columnWidth, minColumn: minGroupColumnWidth)
+        columnCount(items: groups, width: max(0, columnWidth - 2 * cardPadding), minColumn: minGroupColumnWidth)
     }
 
-    /// How wide each of a session's group columns is drawn: the room left after `inset` and the
-    /// gaps, shared equally, and never more than `maxTextColumnWidth`. The columns sit at the left
-    /// and are not stretched, so a wide window leaves its right side empty and no line gets long.
-    ///
-    /// ## Examples
-    ///
-    /// ```swift
-    /// InsightsFeedLayout.groupColumnWidth(columnWidth: 1960, columns: 2, inset: 24)  // 720
-    /// ```
-    public static func groupColumnWidth(columnWidth: Double, columns: Int, inset: Double = 0) -> Double {
-        let count = Double(max(1, columns))
-        let room = max(0, columnWidth - inset - gap * (count - 1))
-        return min(maxTextColumnWidth, room / count)
+    /// How many columns the Other sessions strip has for this content width, inside its padding.
+    public static func stripColumnCount(rows: Int, contentWidth: Double) -> Int {
+        columnCount(items: rows, width: contentWidth - 2 * stripPadding, minColumn: minStripRowWidth)
+    }
+
+    /// How many lists of the Open now strip sit side by side, inside its padding of 12.
+    public static func openNowColumnCount(lists: Int, contentWidth: Double) -> Int {
+        columnCount(items: lists, width: contentWidth - 24, minColumn: minOpenNowListWidth)
     }
 
     /// Splits items into `columns` lists of positions, each in ascending order, by

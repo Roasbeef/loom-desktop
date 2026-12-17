@@ -27,7 +27,7 @@ import MissionKit
 /// within the daemon's bound. G9 a quiet read comes a full period after the last read ended. G10
 /// every mark press gets exactly one result. G13 no command goes to a daemon that is down. G14 once a daemon is up and no read is out, the page is never drawn as waiting or reading. S1 a
 /// card's records are read once for each time it is opened, and never while the page is closed or for a
-/// card nobody opened. G15 the page's "a catch-up is under way" holds exactly while some daemon is still sending batches. S2 a read of records shares the daemon's one place in flight and its spacing
+/// card nobody opened. G15 the page's "a catch-up is under way" holds exactly while some daemon is still sending batches or has not read the result, and never after the heal. S2 a read of records shares the daemon's one place in flight and its spacing
 /// with the page's reads (G1). S3 a refusal of the records is words in the card and never an error
 /// of the page. In the heal: G11 every daemon that is up and has the flag on is shown whole and equal to what it
 /// holds, and every daemon with it off is said to be off.
@@ -171,6 +171,7 @@ struct InsightsFeedModel: SimSpec {
             throw Sim.Violation("G4", "\(name) finished a catch-up and was not read again exactly once (\(owed) owed)")
         }
         guard !world.core.isReading else { throw Sim.Violation("G11", "the feed was still reading after the heal") }
+        guard !world.core.isCatchingUpAny else { throw Sim.Violation("G15", "a catch-up was still under way after the heal") }
         for (ref, reading) in world.core.sourceReadings.sorted(by: { $0.key.session.rawValue + $0.key.id < $1.key.session.rawValue + $1.key.id }) {
             switch reading {
             case .reading: throw Sim.Violation("S1", "the records of \(ref.session.rawValue)/\(ref.id) were still being read after the heal")
@@ -544,7 +545,7 @@ struct InsightsFeedModel: SimSpec {
             default: break
             }
         }
-        let catching = Self.names.contains { world.core.isCatchingUp($0) }
+        let catching = Self.names.contains { world.core.isCatchingUp($0) || world.core.isAwaitingCatchUpReread($0) }
         if world.core.isCatchingUpAny != catching {
             throw Sim.Violation("G15", "the page says a catch-up is \(world.core.isCatchingUpAny ? "under way" : "over") and the daemons say the opposite")
         }
