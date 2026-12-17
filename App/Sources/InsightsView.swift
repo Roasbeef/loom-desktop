@@ -38,7 +38,10 @@ import SwiftUI
 // `InsightsView` owns the state and the one `act` function that runs the reducer.
 // Its parts take the board, the state and `act`, and draw: `InsightsOpenNowView`,
 // `SessionCardView` (with `CalloutView`, `GroupView`, `InsightCardView` and the
-// fold), `OtherSessionsView` and, in a sheet, `InsightsConfirmView`.
+// fold), `ExpandedSessionView` (one session across the page, its groups flowed into
+// columns by `InsightsFeedLayout`), `OtherSessionsView` and, in a sheet,
+// `InsightsConfirmView`. The number of columns follows the width the page measures
+// for itself: `InsightsFeedLayout.columnCount`, and the columns share that width.
 
 /// The colours of text on this page. The system's secondary text is about 3.9 to 1 on
 /// a light background, under the 4.5 to 1 that small text needs, so this page does not
@@ -107,12 +110,19 @@ struct InsightsView: View {
     /// Saves one card's mark and says how it went. When it is given, a mark's event is
     /// not sent: the view saves the mark and applies the answer to its own state.
     let saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)?
+
+    /// A "Mark all caught up" the daemon is still working on. The button says so and
+    /// takes no second press, so a press never looks like it did nothing.
+    let markingAll: Bool
     @State private var state: InsightsPageState
+
+    /// The width the page was given, measured, from which the column count follows.
+    @State private var width: CGFloat = 0
 
     init(
         board: InsightsBoard, clock: InsightsClock, sources: [InsightCardRef: InsightsSourceReading] = [:],
         initial: InsightsPageState = InsightsPageState(), layout: Layout = .scrolling,
-        saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)? = nil,
+        saveMark: ((InsightsCardMark) async -> InsightsMarkAnswer)? = nil, markingAll: Bool = false,
         send: @escaping (InsightsEvent) -> Void
     ) {
         self.board = board
@@ -120,6 +130,7 @@ struct InsightsView: View {
         self.sources = sources
         self.layout = layout
         self.saveMark = saveMark
+        self.markingAll = markingAll
         self.send = send
         _state = State(initialValue: initial)
     }
@@ -166,7 +177,6 @@ struct InsightsView: View {
 
     private var page: some View {
         let openCard = board.openCard(state)
-        let others = board.shownOthers(state)
         return VStack(alignment: .leading, spacing: 14) {
             header
             controls
@@ -175,71 +185,118 @@ struct InsightsView: View {
             }
             if board.isEmpty {
                 emptyState
+            } else if let filling = board.expandedCard(state) {
+                ExpandedSessionView(
+                    card: filling, clock: clock, sources: sources, state: state, openCard: openCard,
+                    columns: InsightsFeedLayout.columnCount(items: filling.groups.count, width: available, minColumn: InsightsFeedLayout.minGroupColumnWidth), act: act
+                )
+                .id(filling.id)
             } else {
-                // Columns are as many as fit at 300 points or more, filled across each
-                // row and then down. A card sits at the top of its cell and does not
-                // stretch to the height of its neighbour.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
-                    ForEach(board.shownCards(state)) { card in
-                        SessionCardView(card: card, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
-                            .id(card.id)
-                    }
-                }
-                if !others.isEmpty {
-                    OtherSessionsView(others: others, state: state, act: act)
-                }
+                boardColumns(openCard: openCard)
             }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
+    /// The width the content has, inside the page's padding.
+    private var available: Double { max(0, Double(width) - 40) }
+
+    /// The sessions with cards, as columns that share the width equally, and the strip of
+    /// the rest. The columns are as many as fit at the narrowest column width, so the
+    /// page has no empty band. More sessions than columns go under the column with the
+    /// least in it so far, and the page scrolls as a whole.
+    @ViewBuilder
+    private func boardColumns(openCard: InsightCardRef?) -> some View {
+        let sessions = board.columnCards(state)
+        let count = InsightsFeedLayout.columnCount(items: sessions.count, width: available)
+        let lists = InsightsFeedLayout.masonry(weights: sessions.map(\.weight), columns: count)
+        if !sessions.isEmpty {
+            HStack(alignment: .top, spacing: InsightsFeedLayout.gap) {
+                ForEach(Array(lists.enumerated()), id: \.offset) { _, positions in
+                    VStack(alignment: .leading, spacing: InsightsFeedLayout.gap) {
+                        ForEach(positions, id: \.self) { position in
+                            let card = sessions[position]
+                            SessionCardView(
+                                card: card, clock: clock, sources: sources, state: state, openCard: openCard, act: act,
+                                expand: { act(.expand(card.id)) }
+                            )
+                            .id(card.id)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .top)
+                }
+            }
+        }
+        let rows = board.stripRows(state)
+        if !rows.isEmpty {
+            OtherSessionsView(rows: rows, state: state, width: available, act: act)
+        }
+    }
+
+    /// The headline and the sentence of counts on the left, and on the right the place the
+    /// reader last caught up and the control that moves it. They stack when the page is narrow.
     private var header: some View {
+        let words = board.header
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 24) {
+                headline(words)
+                Spacer(minLength: 0)
+                ledger(words)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                headline(words)
+                ledger(words)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func headline(_ words: InsightsHeader) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: board.title)
+            Text(verbatim: words.headline)
                 .font(.title2.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            if let words = board.uncountedWords {
-                Text(verbatim: words).font(Theme.body).foregroundStyle(InsightsText.quiet)
+            Text(verbatim: words.summary).font(Theme.body).foregroundStyle(InsightsText.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// "Last caught up", the button, and, when nothing can be marked, the one sentence
+    /// that says why, under the button. An unavailable button is plain and disabled, so
+    /// it never looks like a working one that did nothing.
+    private func ledger(_ words: InsightsHeader) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            HStack(spacing: 12) {
+                if let caught = words.caughtUp {
+                    Text(verbatim: caught).font(Theme.body).foregroundStyle(InsightsText.quiet)
+                }
+                markAll(words.mark)
             }
-            if let words = board.unknownWords {
-                Text(verbatim: words).font(Theme.body).foregroundStyle(InsightsText.quiet)
+            if case .unavailable(let reason) = words.mark {
+                Text(verbatim: reason)
+                    .font(Theme.caption)
+                    .foregroundStyle(InsightsText.quiet)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 340, alignment: .trailing)
+                    .accessibilityHidden(true)
             }
         }
     }
 
-    /// The controls in one row when they fit, else two, else one each. The words that
-    /// say why nothing can be marked are on a line of their own below them, the full
-    /// width of the page, so they never change how the controls lie.
+    /// The filter and "Open now", in one row when they fit and in two when they do not.
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    filterPicker
-                    openNowToggle
-                    Spacer(minLength: 0)
-                    markAll
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    filterPicker
-                    HStack(spacing: 10) {
-                        openNowToggle
-                        markAll
-                    }
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    filterPicker
-                    openNowToggle
-                    markAll
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                filterPicker
+                openNowToggle
+                Spacer(minLength: 0)
             }
-            if let reason = board.marking.disabledWords {
-                Text(verbatim: reason)
-                    .font(Theme.caption)
-                    .foregroundStyle(InsightsText.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                filterPicker
+                openNowToggle
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -283,17 +340,35 @@ struct InsightsView: View {
         .help(words.help)
     }
 
-    private var markAll: some View {
-        // With no session to mark, the button is disabled and says why, on a page that
-        // lists sessions and on an empty one alike. The reason is also written on a line
-        // below the controls (see `controls`), and is hidden from a screen reader there
-        // because the button's own label already says it.
-        let reason = board.marking.disabledWords
-        return Button("Mark all caught up") { act(.askToConfirm) }
-            .buttonStyle(.borderedProminent)
-            .disabled(reason != nil)
-            .help(reason ?? "Shows which sessions would be marked, to confirm.")
-            .accessibilityLabel(reason.map { "Mark all caught up, unavailable. " + $0 } ?? "Mark all caught up")
+    /// The button. Available, it is the prominent one and a press opens the confirmation
+    /// at once. Unavailable, it is a plain disabled button, and the reason is drawn under it
+    /// (see `ledger`) and spoken in its label. While a catch-up is under way it says so
+    /// and is disabled.
+    @ViewBuilder
+    private func markAll(_ control: InsightsMarkControl) -> some View {
+        switch control {
+        case .available where markingAll:
+            Button {
+            } label: {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Marking caught up\u{2026}")
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(true)
+            .accessibilityLabel("Marking all caught up, in progress")
+        case .available:
+            Button("Mark all caught up") { act(.askToConfirm) }
+                .buttonStyle(.borderedProminent)
+                .help("Shows which sessions would be marked, to confirm.")
+        case .unavailable(let reason):
+            Button("Mark all caught up") { act(.askToConfirm) }
+                .buttonStyle(.bordered)
+                .disabled(true)
+                .help(reason)
+                .accessibilityLabel("Mark all caught up, unavailable. " + reason)
+        }
     }
 
     private var emptyState: some View {
@@ -412,6 +487,9 @@ struct SessionCardView: View {
     let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
 
+    /// Fills the page with this session's cards.
+    let expand: () -> Void
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -441,6 +519,8 @@ struct SessionCardView: View {
     /// as a localized key.
     private var spokenName: String { "Session " + card.name }
 
+    /// The session's name, its pill and the control that fills the page with it. Return on
+    /// the focused header does the same, and a card inside the column keeps Return for itself.
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -458,10 +538,16 @@ struct SessionCardView: View {
                         .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
                         .fixedSize()
                 }
+                ExpandButton(name: card.name, isExpanded: false, action: expand)
             }
             InsightsHeadLine(card: card)
         }
         .padding(12)
+        .focusable()
+        .onKeyPress(.return) {
+            expand()
+            return .handled
+        }
     }
 
     private func note(_ words: String) -> some View {
@@ -768,9 +854,13 @@ struct GroupView: View {
     let openCard: InsightCardRef?
     let act: (InsightsAction) -> Void
 
+    /// Whether a rule is drawn above the group, which a group on a card has and a group in
+    /// its own panel does not.
+    var hasTopRule = true
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
+            if hasTopRule { Divider() }
             Text(verbatim: group.title)
                 .font(Theme.label)
                 .foregroundStyle(InsightsText.quiet)
@@ -1059,34 +1149,26 @@ struct InsightCardView: View {
 
 // MARK: Sessions with no card
 
-/// The one row of sessions that have no card, each with its reason. A session opens
-/// to its head line.
+/// The strip at the bottom of the feed: every session with no cards to read, each as one
+/// row with its name and a one-line state. A session whose records say it needs the reader
+/// shows that need in its row, with a link to the session, so a need is never hidden
+/// behind a chevron. The chevron opens the row to the session's head line.
 struct OtherSessionsView: View {
-    let others: [InsightsOther]
+    let rows: [InsightsStripRow]
     let state: InsightsPageState
+    let width: Double
     let act: (InsightsAction) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let count = InsightsFeedLayout.columnCount(items: rows.count, width: width - 20, minColumn: 320)
+        return VStack(alignment: .leading, spacing: 6) {
             Text("Other sessions").font(Theme.label).foregroundStyle(InsightsText.quiet).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], alignment: .leading, spacing: 4) {
-                ForEach(others) { other in
-                    DisclosureGroup(isExpanded: Binding(
-                        get: { state.openOthers.contains(other.id) }, set: { _ in act(.toggleOther(other.id)) }
-                    )) {
-                        Text(verbatim: other.detailWords.joined(separator: " \u{00B7} "))
-                            .font(Theme.caption)
-                            .foregroundStyle(InsightsText.quiet)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 4)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: other.name).font(.system(size: 13, weight: .semibold))
-                            Text(verbatim: other.reason).font(Theme.caption).foregroundStyle(InsightsText.quiet)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                    .padding(8)
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 14, alignment: .top), count: count),
+                alignment: .leading, spacing: 6
+            ) {
+                ForEach(rows) { row in
+                    StripRowView(row: row, isOpen: state.openOthers.contains(row.id), act: act).id(row.id)
                 }
             }
         }
@@ -1095,6 +1177,180 @@ struct OtherSessionsView: View {
         .surface()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Other sessions")
+    }
+}
+
+/// One row of the strip: the session's name and state, its need with a link when it has
+/// one, and a chevron on the right that opens the row to the session's head line.
+struct StripRowView: View {
+    let row: InsightsStripRow
+    let isOpen: Bool
+    let act: (InsightsAction) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        InsightStateGlyph(run: row.run)
+                        Text(verbatim: row.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    }
+                    Text(verbatim: row.stateWords).font(Theme.caption).foregroundStyle(InsightsText.quiet)
+                    ForEach(row.needs) { need in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(verbatim: need.text)
+                                .font(Theme.caption.weight(.semibold))
+                                .foregroundStyle(InsightsText.tone(need.tone))
+                                .lineLimit(2)
+                            Button(need.controlTitle) { act(.open(need.control)) }
+                                .buttonStyle(.link)
+                                .font(Theme.caption)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
+                Button { act(.toggleOther(row.id)) } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(InsightsText.quiet)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .frame(width: 22, height: 22)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel((isOpen ? "Close " : "Open ") + row.name)
+                .accessibilityValue(isOpen ? "open" : "closed")
+            }
+            if isOpen {
+                Text(verbatim: row.detailWords.joined(separator: " \u{00B7} "))
+                    .font(Theme.caption)
+                    .foregroundStyle(InsightsText.quiet)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(8)
+    }
+}
+
+/// The control that fills the page with one session's cards, and the one that takes it back.
+struct ExpandButton: View {
+    let name: String
+    let isExpanded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(InsightsText.quiet)
+                .frame(width: 22, height: 22)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(isExpanded ? "Back to all sessions (Esc)" : "Show only this session, across the page (Return)")
+        .accessibilityLabel(isExpanded ? "Back to all sessions" : "Show only " + name + " across the page")
+    }
+}
+
+/// One session's cards across the whole page: its header, Loom's records, and its groups
+/// flowed into as many columns as fit, in the same order as on its card. Each group stays
+/// whole, and a group goes under the column with the least in it so far, so the columns end
+/// near the same height. Escape, or the control in the header, goes back to the board.
+struct ExpandedSessionView: View {
+    let card: InsightsSessionCard
+    let clock: InsightsClock
+    let sources: [InsightCardRef: InsightsSourceReading]
+    let state: InsightsPageState
+    let openCard: InsightCardRef?
+    let columns: Int
+    let act: (InsightsAction) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: InsightsFeedLayout.gap, alignment: .top), count: max(1, min(columns, card.callouts.count))),
+                alignment: .leading, spacing: InsightsFeedLayout.gap
+            ) {
+                ForEach(card.callouts) { callout in
+                    CalloutView(callout: callout, act: act).surface()
+                }
+            }
+            ForEach(card.notes, id: \.self) { words in
+                Text(verbatim: words).font(Theme.caption).foregroundStyle(InsightsText.quiet)
+            }
+            masonry
+            if let fold = card.fold {
+                foldView(fold).surface()
+            }
+            if let words = card.incompleteWords {
+                Text(verbatim: words).font(Theme.caption).foregroundStyle(InsightsText.quiet)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Session " + card.name)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                InsightStateGlyph(run: card.run)
+                Text(verbatim: card.name).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                if let pill = card.pillWords {
+                    Text(verbatim: pill)
+                        .font(Theme.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+                }
+                Spacer(minLength: 4)
+                Button { act(.collapse) } label: {
+                    Label("All sessions", systemImage: "arrow.down.right.and.arrow.up.left")
+                }
+                .controlSize(.small)
+                .keyboardShortcut(.cancelAction)
+                .help("Back to all sessions (Esc)")
+                .accessibilityLabel("Back to all sessions")
+            }
+            InsightsHeadLine(card: card)
+        }
+    }
+
+    /// The groups in their order, split into columns by their size.
+    private var masonry: some View {
+        let lists = InsightsFeedLayout.masonry(weights: card.groups.map { $0.cards.count + 1 }, columns: columns)
+        return HStack(alignment: .top, spacing: InsightsFeedLayout.gap) {
+            ForEach(Array(lists.enumerated()), id: \.offset) { _, positions in
+                VStack(alignment: .leading, spacing: InsightsFeedLayout.gap) {
+                    ForEach(positions, id: \.self) { position in
+                        GroupView(
+                            group: card.groups[position], clock: clock, sources: sources, state: state, openCard: openCard, act: act,
+                            hasTopRule: false
+                        )
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .surface()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+        }
+    }
+
+    private func foldView(_ fold: InsightsFold) -> some View {
+        DisclosureGroup(isExpanded: Binding(
+            get: { state.openFolds.contains(card.id) }, set: { _ in act(.toggleFold(card.id)) }
+        )) {
+            ForEach(fold.groups) { group in
+                GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: fold.title).font(Theme.label)
+                Text(verbatim: fold.detail).font(Theme.caption).foregroundStyle(InsightsText.quiet)
+            }
+        }
+        .padding(12)
     }
 }
 
