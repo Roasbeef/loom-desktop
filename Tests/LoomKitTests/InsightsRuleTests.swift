@@ -386,7 +386,7 @@ final class InsightsRuleTests: XCTestCase {
         XCTAssertEqual(try reason(InsightsSample.loneBoard(session: unchecked, heads: [head()])), "Needs not checked")
         XCTAssertEqual(try reason(InsightsSample.loneBoard(heads: [head(newCards: nil)])), "New count not known")
         XCTAssertEqual(
-            try reason(InsightsSample.loneBoard(heads: [head(gaps: "1")])), "No new cards, some records could not be read"
+            try reason(InsightsSample.loneBoard(heads: [head(gaps: "1")])), "No new cards, some records were not summarized"
         )
         XCTAssertEqual(try reason(InsightsSample.loneBoard(heads: [head(openRows: nil)])), "Some counts could not be read")
         XCTAssertEqual(try reason(InsightsSample.loneBoard(heads: [head()])), "Nothing new")

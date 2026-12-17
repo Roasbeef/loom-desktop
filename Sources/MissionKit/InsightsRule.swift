@@ -877,7 +877,7 @@ public enum InsightsRule {
             guard case .known = newCount else { return "New count not known" }
             let open = openCount
             if open > 0 { return open == 1 ? "No new cards, 1 open problem" : "No new cards, \(open) open problems" }
-            if gapCount > 0 { return "No new cards, some records could not be read" }
+            if gapCount > 0 { return "No new cards, some records were not summarized" }
             if headOpen == nil || headGaps == nil || mayWait == .unknown { return "Some counts could not be read" }
 
             // "Nothing new" says there is nothing to read, which is untrue beside records the
