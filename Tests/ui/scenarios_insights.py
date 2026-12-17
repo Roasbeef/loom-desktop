@@ -202,3 +202,32 @@ def deleting_a_sessions_insights_asks_first_and_says_what_it_removes(c):
     check(any("transcript is not touched" in t for t in texts), "the confirmation does not say the transcript is kept")
     c.app.press("Cancel")
     wait_for(lambda: not any("The saved copy of those cards." in t for t in c.app.texts()), 5, "the confirmation to close")
+
+
+@scenario()
+def the_feed_header_says_why_nothing_can_be_marked_and_a_session_fills_the_page(c):
+    """The header is a headline, a sentence and the Mark all caught up control, which says in one sentence why it is unavailable. A column's expand control fills the page with that session and Back to all sessions restores the board. Unproven on a cluster with no session that has cards."""
+    start_session(c, "Feed layout")
+    open_feed(c)
+    wait_for(lambda: insights(c)["phase"] in ("off", "loaded"), FEED_WAIT, "the first read to end")
+    if insights(c)["phase"] == "off":
+        raise Unproven("this cluster's daemon has Insights off, so there is no header to read")
+    wait_for(lambda: not insights(c)["reading"], FEED_WAIT, "the first read to end")
+
+    # The control is never a working-looking button that does nothing: unavailable, it carries its reason.
+    texts = c.app.texts()
+    marks = [t for t in texts if t.startswith("Mark all caught up")]
+    check(marks, "the header has no Mark all caught up control")
+    if any("unavailable" in t for t in marks):
+        check(any("unavailable. Nothing to mark yet:" in t for t in marks), f"the unavailable control gives no reason: {marks}")
+        check(not c.app.enabled("Mark all caught up, unavailable"), "an unavailable control is enabled")
+
+    import re
+    expand = [m.group(0) for m in (re.match(r"^Show only .+ across the page", t) for t in texts) if m]
+    if not expand:
+        raise Unproven("this cluster holds no session with cards to read, so no column has an expand control")
+    c.app.press(expand[0])
+    c.app.see("^Back to all sessions")
+    check(len([t for t in c.app.texts() if t.startswith("Show only ")]) == 0, "another session's expand control is still drawn")
+    c.app.press("Back to all sessions")
+    c.app.see(r"^Show only .+ across the page")
