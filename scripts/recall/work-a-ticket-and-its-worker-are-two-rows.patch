@@ -1,0 +1,12 @@
+# test: WorkBoardModelTests
+--- a/Sources/MissionKit/WorkList.swift
++++ b/Sources/MissionKit/WorkList.swift
+@@ -203,7 +203,7 @@ public enum WorkRule {
+         for project in projects {
+             for ticket in project.page?.tickets ?? [] {
+                 let subject = InboxSubject.ticket(project: project.id, ticket: ticket.id)
+-                if owedTickets.contains(subject) || ticket.session.map(owedSessions.contains) == true { continue }
++                if owedTickets.contains(subject) { continue }
+                 rows.append(ticketRow(ticket, subject: subject, in: project, context))
+             }
+         }

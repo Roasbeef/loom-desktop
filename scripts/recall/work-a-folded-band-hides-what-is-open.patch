@@ -1,0 +1,12 @@
+# test: WorkBoardModelTests
+--- a/Sources/LoomCore/WorkBoard.swift
++++ b/Sources/LoomCore/WorkBoard.swift
+@@ -97,7 +97,7 @@ public struct WorkBoard: Sendable, Equatable {
+     /// The rows a band draws. A folded band still draws what is open, so the pane never shows
+     /// something no row of the list is marked for.
+     public func drawnRows(of section: WorkSection) -> [WorkRow] {
+-        isUnfolded(section.band) ? section.rows : section.rows.filter { opening.selection == .thread($0.subject) }
++        isUnfolded(section.band) ? section.rows : []
+     }
+ 
+     /// The selections the list draws, top to bottom, which Next and Previous step through.
