@@ -1,7 +1,7 @@
 # test: WorkBoardModelTests
 --- a/Sources/LoomCore/WorkBoard.swift
 +++ b/Sources/LoomCore/WorkBoard.swift
-@@ -200,7 +200,7 @@ public struct WorkBoard: Sendable, Equatable {
+@@ -203,7 +203,7 @@ public struct WorkBoard: Sendable, Equatable {
          choose(.thread(row.subject))
      }
  

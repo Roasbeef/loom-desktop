@@ -23,11 +23,11 @@ final class WorkRuleTests: XCTestCase {
 
     private func rows(
         _ states: [ProjectState] = [], sessions: [WorkSession] = [], activity: [SessionActivity] = [], feed: [String: AttentionRow] = [:],
-        reviewing: Set<String> = [], since: Int? = nil
+        reviewing: Set<String> = [], saved: [SavedAttention] = [], since: Int? = nil
     ) -> (rows: [WorkRow], board: InboxBoard) {
         let doing = Dictionary(uniqueKeysWithValues: activity.map { ($0.sessionID, $0) })
         let threads = sessions.filter { $0.isResident && $0.standing == nil }.map { InboxThread(id: $0.id, name: $0.name, activity: doing[$0.id]) }
-        let board = InboxRule.board(threads: threads, feed: feed, reviewing: reviewing, tickets: ProjectRule.waiting(states), now: 1_000, clock: { "\($0)" })
+        let board = InboxRule.board(threads: threads, feed: feed, reviewing: reviewing, saved: .read(listed: saved.map(\.sessionID), rows: Dictionary(uniqueKeysWithValues: saved.map { ($0.sessionID, $0) })), tickets: ProjectRule.waiting(states), now: 1_000, clock: { "\($0)" })
         return (WorkRule.rows(board: board, projects: states, sessions: sessions, activity: doing, since: since), board)
     }
 
@@ -50,6 +50,23 @@ final class WorkRuleTests: XCTestCase {
         let made = rows(sessions: [session("s")], activity: [activity("s", "needs_you", approvals: 5)])
         XCTAssertEqual(made.rows.map(\.title), ["5 approvals: Session s"])
         XCTAssertEqual(WorkRule.headline(made.board, rows: made.rows), "1 waiting on you")
+    }
+
+    func testASavedSessionThatWaitsIsARowThatCountsAllItHolds() {
+        let made = rows(
+            sessions: [session("a", isResident: false), session("b", isResident: false), session("c", isResident: false), session("d", isResident: false)],
+            saved: [
+                SavedAttention(sessionID: "a", pendingApprovals: 0, openAsks: 3, openFinds: 0, oldestOpenAt: 5, updatedAt: 9),
+                SavedAttention(sessionID: "b", pendingApprovals: 1, openAsks: 0, openFinds: 0, updatedAt: 9),
+                SavedAttention(sessionID: "c", pendingApprovals: 0, openAsks: 0, openFinds: 2, updatedAt: 9),
+                SavedAttention(sessionID: "gone", pendingApprovals: 1, openAsks: 1, openFinds: 0, updatedAt: 9),
+            ]
+        )
+        XCTAssertEqual(made.rows.map(\.title), ["Approval: Session b", "3 questions: Session a", "Session c", "Session d"])
+        XCTAssertEqual(made.rows.map(\.band), [.waiting, .waiting, .earlier, .earlier])
+        XCTAssertEqual(WorkRule.sections(made.rows)[0].needs, 4)
+        XCTAssertEqual(WorkRule.headline(made.board, rows: made.rows), "6 waiting on you")
+        XCTAssertEqual(WorkRule.unlisted(made.board, rows: made.rows), 2, "a session the catalogue does not list is still counted")
     }
 
     func testAFinishedSessionIsNewOnlyAfterTheLine() {

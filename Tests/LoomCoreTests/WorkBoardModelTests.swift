@@ -140,7 +140,7 @@ struct WorkBoardModel: SimSpec {
         world.board.apply(.typing(false))
         world.board.apply(.filter(.everything))
         world.board.apply(.search(""))
-        for index in world.agents.indices { world.agents[index].isFeedRead = true; world.agents[index].isResident = true }
+        for index in world.agents.indices { world.agents[index].isFeedRead = true }
         if !world.isHere { world.isHere = true; world.isArriving = true; world.board.apply(.arrived) }
         try read(&world)
         for _ in 0..<400 {
@@ -214,7 +214,11 @@ struct WorkBoardModel: SimSpec {
         guard case .thread(let subject) = selection else { return }
         switch subject {
         case .session(let id):
-            guard let index = world.agents.firstIndex(where: { $0.id == id }), world.agents[index].approvals > 0 else { return }
+            guard let index = world.agents.firstIndex(where: { $0.id == id }) else { return }
+
+            // A saved session is one row for all it holds, and resuming it answers them in turn.
+            if world.agents[index].approvals == 0, !world.agents[index].isResident, !world.agents[index].asks.isEmpty { world.agents[index].asks.removeFirst() }
+            guard world.agents[index].approvals > 0 else { return }
             world.agents[index].approvals -= 1
             if world.agents[index].approvals == 0 { world.agents[index].raised = nil }
         case .ask(let session, let ask):
@@ -266,8 +270,12 @@ struct WorkBoardModel: SimSpec {
             guard ProjectRule.listsThread(standing: standing, activity: activity[agent.id], feed: feed[agent.id]) else { return nil }
             return InboxThread(id: agent.id, name: agent.id, activity: activity[agent.id])
         }
+        let saved = world.agents.filter { !$0.isResident }.map {
+            SavedAttention(sessionID: $0.id, pendingApprovals: $0.approvals, openAsks: $0.asks.count, openFinds: $0.finds.count, updatedAt: 1)
+        }
         world.inbox = InboxRule.board(
-            threads: threads, feed: feed, raised: raised, tickets: ProjectRule.waiting([project]), now: world.now, clock: { "\($0)" }
+            threads: threads, feed: feed, raised: raised, saved: .read(listed: saved.map(\.sessionID), rows: Dictionary(uniqueKeysWithValues: saved.map { ($0.sessionID, $0) })),
+            tickets: ProjectRule.waiting([project]), now: world.now, clock: { "\($0)" }
         )
         let rows = WorkRule.rows(board: world.inbox, projects: [project], sessions: sessions, activity: activity, since: world.since)
         world.board.settle(rows, machines: [], isRead: true)
@@ -304,6 +312,7 @@ struct WorkBoardModel: SimSpec {
             if agent.approvals > 0 { owed.insert(.session(agent.id)) }
             if agent.isFeedRead { for ask in agent.asks { owed.insert(.ask(session: agent.id, id: ask)) } }
         }
+        for agent in world.agents where !agent.isResident && agent.approvals + agent.asks.count > 0 { owed.insert(.session(agent.id)) }
         for ticket in world.tickets where ticket.stage.hasPrefix("person/") { owed.insert(.ticket(project: "p", ticket: ticket.id)) }
         return owed
     }
@@ -337,9 +346,10 @@ struct WorkBoardModel: SimSpec {
         }
 
         // The number the Dock shows is the number of rows a person can count.
-        let deciding = waiting.filter { $0.kind != .review && $0.kind != .check }
-        guard world.inbox.needing == deciding.count + WorkRule.unlisted(world.inbox) else {
-            throw Sim.Violation("W1", "the Dock says \(world.inbox.needing), and \(deciding.count) rows wait")
+        let counted = board.sections.first { $0.band == .waiting }?.needs ?? 0
+        let isWhole = board.hiddenWaiting == 0
+        guard !isWhole || world.inbox.needing == counted, WorkRule.unlisted(world.inbox, rows: board.rows) == 0 else {
+            throw Sim.Violation("W1", "the Dock says \(world.inbox.needing), and the rows add up to \(counted)")
         }
     }
 

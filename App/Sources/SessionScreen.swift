@@ -1081,7 +1081,7 @@ struct ApprovalButtons: View {
                 }
                     .help(record.rememberedAuthority)
             } label: {
-                Image(systemName: "chevron.down")
+                Image(systemName: "chevron.down").accessibilityLabel("More ways to allow")
             }
             .menuIndicator(.hidden)
             .menuStyle(.button)

@@ -168,6 +168,9 @@ private struct NowList: View {
                         Text(model.work.filter.rawValue)
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                     }
+                    // A menu drawn as a button takes its name from its label and from nothing outside it.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Show \(model.work.filter.rawValue)")
                 }
                 .menuIndicator(.hidden)
                 .menuStyle(.button)
@@ -175,8 +178,6 @@ private struct NowList: View {
                 .fixedSize()
                 .controlSize(.small)
                 .help("Show one kind of work")
-                .accessibilityLabel("Show")
-                .accessibilityValue(model.work.filter.rawValue)
             }
         }
         .padding(.horizontal, 16)
@@ -201,9 +202,10 @@ private struct NowList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     if model.work.hiddenWaiting > 0 { hidden }
-                    ForEach(model.work.sections) { band($0) }
+                    ForEach(model.work.sections.filter { $0.band == .waiting }) { band($0) }
                     notes
                     machineRows
+                    ForEach(model.work.sections.filter { $0.band != .waiting }) { band($0) }
                     elsewhere
                     if model.work.rows.isEmpty { empty } else if model.work.shown.isEmpty { noMatch }
                 }
@@ -262,9 +264,9 @@ private struct NowList: View {
 
     @ViewBuilder
     private var notes: some View {
-        let unlisted = WorkRule.unlisted(model.board)
+        let unlisted = WorkRule.unlisted(model.board, rows: model.work.rows)
         if unlisted > 0 {
-            Text("\(unlisted) more \(unlisted == 1 ? "waits" : "wait") in saved sessions or past the first page of a board.")
+            Text("\(unlisted) more \(unlisted == 1 ? "waits" : "wait") past what a daemon lists at once.")
                 .font(Theme.caption).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 12)
         }
     }
@@ -385,7 +387,7 @@ private struct BandHeading: View {
     var body: some View {
         if section.band == .waiting {
             Heading(
-                title: section.band.title, count: section.rows.count - section.reviews, isAttention: true,
+                title: section.band.title, count: section.needs, isAttention: true,
                 beside: section.reviews > 0 ? "\(section.reviews) to review" : nil
             )
                 .accessibilityElement(children: .combine)
@@ -514,7 +516,7 @@ private struct NowPane: View {
     @ViewBuilder
     private func thread(_ row: WorkRow) -> some View {
         switch row.kind {
-        case .answer, .saved: PlainPane(row: row)
+        case .answer, .saved, .savedNeed: PlainPane(row: row)
         case .idle where !row.thread.isTicket: PlainPane(row: row)
         default:
             if isRouter(row), let project = row.project {
@@ -564,6 +566,9 @@ private struct PlainPane: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: row.title).font(Theme.title).textSelection(.enabled)
                     Text(row.kind.word).font(Theme.caption).foregroundStyle(.secondary)
+                }
+                if case .savedNeed = row.kind {
+                    Text("This session is not running. Open it and resume it to answer.").font(Theme.body)
                 }
                 LastMessage(activity: model.activity[row.thread.sessionID], brief: nil, working: false)
                 HStack {

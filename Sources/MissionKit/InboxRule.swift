@@ -38,11 +38,11 @@ import LoomKit
 //   ticket has no session of its own in the list, so it is never a target of "Next
 //   Session Needing You". The web's Projects rail folder is the sidebar's Projects
 //   destination here.
-// - Saved sessions are counted, not listed. The web counts each from the catalogue's
+// - Saved sessions are counted here and listed by `WorkRule`. The web counts each from the catalogue's
 //   summary (loom protocol-change/122) and draws a row for each one that holds
 //   something open, with a Resume button. Here `sessions.saved_attention` feeds the
-//   counts, the headline and the rail note (`InboxSaved`), and a saved session gets
-//   no row of its own. Against a daemon that does not know the command, or before
+//   counts and the headline (`InboxSaved`), and one that waits is a row of Now
+//   (`savedNeeds`), which opens the session. Against a daemon that does not know the command, or before
 //   the first read, the notes keep saying saved sessions are not checked.
 // - A "To review" group exists for the sessions the caller names in `reviewing`.
 //   The web decides that by reading each idle session's worktree, and `ReviewScan`
@@ -291,15 +291,19 @@ public struct InboxBoard: Sendable, Equatable {
     /// session outside this set has not had its asks and stuck strands read, which is
     /// not the same as having none, so the notifier does not take a first read as news.
     public let checked: Set<String>
+    /// The sessions that are not running and still wait on the owner, as the catalogue's
+    /// summary of each says. The inbox's groups do not list them and `needing` counts them.
+    public let savedNeeds: [SavedAttention]
 
     /// The board of nothing read yet.
     public static let empty = InboxBoard(sections: [], tally: InboxTally(), reported: 0, checked: [])
 
-    init(sections: [InboxSection], tally: InboxTally, reported: Int, checked: Set<String> = []) {
+    init(sections: [InboxSection], tally: InboxTally, reported: Int, checked: Set<String> = [], savedNeeds: [SavedAttention] = []) {
         self.sections = sections
         self.tally = tally
         self.reported = reported
         self.checked = checked
+        self.savedNeeds = savedNeeds
     }
 
     /// Every row, in the order the groups are drawn.
@@ -609,8 +613,14 @@ public enum InboxRule {
             sections: sections(rows(threads: threads, feed: feed, raised: raised, reviewing: reviewing, tickets: tickets, now: now, clock: clock)),
             tally: tally(threads: threads, feed: feed, saved: saved, tickets: tickets, ticketsLeftOut: ticketsLeftOut),
             reported: threads.filter { $0.activity != nil }.count,
-            checked: Set(feed.keys)
+            checked: Set(feed.keys),
+            savedNeeds: needs(of: saved)
         )
+    }
+
+    private static func needs(of saved: InboxSaved) -> [SavedAttention] {
+        guard case .read(let listed, let rows) = saved else { return [] }
+        return listed.compactMap { rows[$0] }.filter { $0.pendingApprovals + $0.openAsks > 0 }
     }
 
     // MARK: Groups

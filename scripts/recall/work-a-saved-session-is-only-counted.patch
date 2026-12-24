@@ -1,0 +1,12 @@
+# test: WorkBoardModelTests
+--- a/Sources/MissionKit/WorkList.swift
++++ b/Sources/MissionKit/WorkList.swift
+@@ -212,7 +212,7 @@ public enum WorkRule {
+         var rows = owed.map { waiting($0, context) }
+ 
+         // A session that stopped running while it waited is still owed, and opens to be resumed.
+-        let saved = board.savedNeeds.compactMap { need in context.sessions[need.sessionID].map { savedNeed(need, $0, context) } }
++        let saved = board.savedNeeds.prefix(0).compactMap { need in context.sessions[need.sessionID].map { savedNeed(need, $0, context) } }
+         rows += saved
+ 
+         // A piece of work that waits has its row already, whichever of its parts is waiting.

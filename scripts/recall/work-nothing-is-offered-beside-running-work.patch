@@ -1,7 +1,7 @@
 # test: WorkBoardModelTests
 --- a/Sources/LoomCore/WorkBoard.swift
 +++ b/Sources/LoomCore/WorkBoard.swift
-@@ -211,7 +211,7 @@ public struct WorkBoard: Sendable, Equatable {
+@@ -214,7 +214,7 @@ public struct WorkBoard: Sendable, Equatable {
  
      /// Something is offered whenever what is open asks nothing of the person.
      private mutating func offer() {

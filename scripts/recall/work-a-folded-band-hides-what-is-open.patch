@@ -9,4 +9,4 @@
 +        isUnfolded(section.band) ? section.rows : []
      }
  
-     /// The selections the list draws, top to bottom, which Next and Previous step through.
+     /// The selections the list draws, top to bottom, which Next and Previous step through. A

@@ -100,9 +100,12 @@ public struct WorkBoard: Sendable, Equatable {
         isUnfolded(section.band) ? section.rows : section.rows.filter { opening.selection == .thread($0.subject) }
     }
 
-    /// The selections the list draws, top to bottom, which Next and Previous step through.
+    /// The selections the list draws, top to bottom, which Next and Previous step through. A
+    /// machine that is down stops what depends on it, so it follows what waits.
     public var drawn: [InboxSelection] {
-        drawnRows.map { .thread($0.subject) } + machines.map { .machine($0) }
+        let rows = drawnRows
+        return rows.filter(\.isWaiting).map { .thread($0.subject) } + machines.map { .machine($0) }
+            + rows.filter { !$0.isWaiting }.map { .thread($0.subject) }
     }
 
     /// Whether a row is drawn as something the person has not looked at.

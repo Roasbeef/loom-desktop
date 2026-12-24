@@ -73,13 +73,12 @@ def the_projects_entry_is_in_the_sidebar_before_any_project_exists(c):
     if c.app.snap()["projects"]["projects"]:
         raise Unproven("a project already exists, so the empty sidebar cannot be seen")
 
-    # The sidebar rows carry no accessibility names, so the capture is the evidence for
-    # the entry itself. The poll asks `projects.list` every few ticks, so it waits.
+    # The section's heading holds the button and is drawn only with the section. The rows
+    # under it carry no accessibility names, so the capture is the evidence for their words.
+    # The poll asks `projects.list` every few ticks, so it waits.
     c.app.go("now")
-    time.sleep(10)
-    c.app.see("A project is one router for one repository")
+    wait_for(lambda: c.app.enabled("New Project"), 20, "the sidebar to offer New Project")
     shoot(c, "sidebar-no-project")
-    check(c.app.enabled("New Project"), "the sidebar offers New Project")
 
 
 @scenario("PJ-01", "PJ-02", "PJ-03", "PJ-04", "PJ-05")
@@ -229,7 +228,8 @@ def a_project_is_created_set_up_and_given_work(c):
 
     # Step one chooses the folder. A folder that does not exist is refused in words.
     c.app.go("now")
-    c.app.press("New Project")
+    # From the menu, since a long sidebar scrolls its Projects heading out of the tree.
+    c.app.menu("New Project\u2026")
     c.app.cmd("projectfield new/folder /no/such/folder")
     c.app.see("That folder doesn't exist")
     check(not c.app.enabled("Create Project"), "a missing folder cannot be made a project")

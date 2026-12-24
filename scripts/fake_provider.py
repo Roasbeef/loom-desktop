@@ -40,6 +40,7 @@ script produced the call.
 """
 import json
 import re
+import socketserver
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -620,6 +621,16 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("fake-provider: " + fmt % args + "\n")
 
 
+class LoopbackServer(ThreadingHTTPServer):
+    """`HTTPServer` looks its own host name up between binding and listening, which takes half
+    a minute on a machine whose resolver does not answer, as in the test VM. Nothing here
+    reads the name."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 18999
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    LoopbackServer(("127.0.0.1", port), Handler).serve_forever()

@@ -44,6 +44,8 @@ public enum WorkBand: Int, Sendable, CaseIterable, Comparable {
 public enum WorkKind: Sendable, Equatable {
     /// Stopped on an approval. `count` is how many the session has pending.
     case approval(count: Int)
+    /// A session that is not running and still waits, by what its saved summary counts.
+    case savedNeed(approvals: Int, asks: Int)
     case question
     case failure
     /// A failed check that nobody is handling. It is read, as the web view has it.
@@ -62,6 +64,7 @@ public enum WorkKind: Sendable, Equatable {
     var rank: Int {
         switch self {
         case .approval: return 0
+        case .savedNeed(let approvals, _): return approvals > 0 ? 0 : 1
         case .question: return 1
         case .failure: return 2
         case .check: return 3
@@ -71,8 +74,17 @@ public enum WorkKind: Sendable, Equatable {
     }
 
     public var isApproval: Bool {
-        if case .approval = self { return true }
-        return false
+        switch self {
+        case .approval: return true
+        case .savedNeed(let approvals, _): return approvals > 0
+        default: return false
+        }
+    }
+
+    /// How many things a row of this kind adds to the number a person is told waits.
+    var needs: Int {
+        if case .savedNeed(let approvals, let asks) = self { return approvals + asks }
+        return rank <= WorkKind.failure.rank ? 1 : 0
     }
 
     /// The word a screen reader says for the row's glyph.
@@ -80,6 +92,7 @@ public enum WorkKind: Sendable, Equatable {
         switch self {
         case .approval: return "Approval"
         case .question: return "Question"
+        case .savedNeed: return "Saved, waiting on you"
         case .failure: return "Failed"
         case .check: return "Check failed"
         case .review: return "Ready to review"
@@ -149,6 +162,9 @@ public struct WorkSection: Sendable, Equatable, Identifiable {
     public let rows: [WorkRow]
     public var id: WorkBand { band }
 
+    /// How many things its rows owe a decision, an answer or a look at a failure.
+    public var needs: Int { rows.reduce(0) { $0 + $1.kind.needs } }
+
     /// How many of its rows wait only to be read. No agent is stopped for one, so a heading
     /// says them apart, as the headline does.
     public var reviews: Int { WorkRule.reading(rows) }
@@ -195,8 +211,12 @@ public enum WorkRule {
         let owed = board.rows.filter { $0.group == .needsYou || $0.group == .toReview }
         var rows = owed.map { waiting($0, context) }
 
+        // A session that stopped running while it waited is still owed, and opens to be resumed.
+        let saved = board.savedNeeds.compactMap { need in context.sessions[need.sessionID].map { savedNeed(need, $0, context) } }
+        rows += saved
+
         // A piece of work that waits has its row already, whichever of its parts is waiting.
-        let owedSessions = Set(owed.map(\.sessionID).filter { !$0.isEmpty })
+        let owedSessions = Set((owed + saved.map(\.thread)).map(\.sessionID).filter { !$0.isEmpty })
         let owedTickets = Set(owed.map(\.subject).filter { if case .ticket = $0 { return true } else { return false } })
 
         rows += board.rows.filter { $0.group == .finds }.map { find($0, context) }
@@ -225,10 +245,10 @@ public enum WorkRule {
         }
     }
 
-    /// What the daemons say waits and no row shows: saved sessions, which are counted from
-    /// the catalogue, and tickets past the first page of a board.
-    public static func unlisted(_ board: InboxBoard) -> Int {
-        max(0, board.needing - board.needsYou.count) + board.tally.ticketsLeftOut
+    /// What the daemons say waits and no row shows: what a daemon counts and does not list in
+    /// one reply, and tickets past the first page of a board.
+    public static func unlisted(_ board: InboxBoard, rows: [WorkRow]) -> Int {
+        max(0, board.needing - rows.filter(\.isWaiting).reduce(0) { $0 + $1.kind.needs }) + board.tally.ticketsLeftOut
     }
 
     private struct Context {
@@ -291,6 +311,29 @@ public enum WorkRule {
         return WorkRow(
             kind: kind, band: .waiting, title: title, detail: joined(context.name(project), under), project: project,
             atMs: row.since, pullRequest: row.ticket?.pullRequest, thread: row
+        )
+    }
+
+    /// A session that is not running and waits, from the catalogue's summary of it.
+    private static func savedNeed(_ need: SavedAttention, _ session: WorkSession, _ context: Context) -> WorkRow {
+        let project = context.project(ofSession: session.id)
+        let name = InboxRule.shownName(InboxThread(id: session.id, name: session.name, activity: nil))
+        let count = need.pendingApprovals + need.openAsks
+        let title: String
+        switch (need.pendingApprovals, need.openAsks) {
+        case (1, 0): title = "Approval: \(name)"
+        case (0, 1): title = "Question: \(name)"
+        case (_, 0): title = "\(count) approvals: \(name)"
+        case (0, _): title = "\(count) questions: \(name)"
+        default: title = "\(count) waiting: \(name)"
+        }
+        return WorkRow(
+            kind: .savedNeed(approvals: need.pendingApprovals, asks: need.openAsks), band: .waiting, title: title,
+            detail: joined(context.name(project), "saved, resume it to answer"), project: project, atMs: need.oldestOpenAt, pullRequest: nil,
+            thread: InboxRow(
+                subject: .session(session.id), kind: .quiet, group: .quiet, name: name, head: title,
+                since: need.oldestOpenAt, now: need.oldestOpenAt ?? 0
+            )
         )
     }
 

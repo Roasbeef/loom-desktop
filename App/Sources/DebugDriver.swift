@@ -849,7 +849,7 @@ enum NowSnapshot {
         let courier = model.courier.courier
         return [
             "headline": WorkRule.headline(model.board, rows: work.rows), "subline": WorkRule.subline(model.board, rows: work.rows),
-            "unlisted": WorkRule.unlisted(model.board), "hiddenWaiting": work.hiddenWaiting, "lastKnown": model.lastKnown ?? 0,
+            "unlisted": WorkRule.unlisted(model.board, rows: work.rows), "hiddenWaiting": work.hiddenWaiting, "lastKnown": model.lastKnown ?? 0,
             "since": model.visits.since ?? 0, "projectsSince": model.visits.projects.mapValues(\.line),
             "filter": work.filter.rawValue, "query": work.query, "next": work.next?.key ?? "", "listWidth": model.debugNowListWidth,
             "sections": work.sections.map { section -> [String: Any] in

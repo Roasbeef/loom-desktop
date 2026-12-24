@@ -1,7 +1,7 @@
 # test: WorkBoardModelTests
 --- a/Sources/LoomCore/WorkBoard.swift
 +++ b/Sources/LoomCore/WorkBoard.swift
-@@ -165,7 +165,7 @@ public struct WorkBoard: Sendable, Equatable {
+@@ -168,7 +168,7 @@ public struct WorkBoard: Sendable, Equatable {
          if opening.selection != nil { opening = InboxRule.settle(opening, rows: threads, machines: machines, place: place) }
          read = read.filter { entry in rows.contains { $0.subject == entry.key } }
  

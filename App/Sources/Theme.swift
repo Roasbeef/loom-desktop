@@ -283,7 +283,7 @@ struct WorkGlyph: View {
     var body: some View {
         Group {
             switch kind {
-            case .approval, .question: Diamond().fill(Theme.attention)
+            case .approval, .question, .savedNeed: Diamond().fill(Theme.attention)
             case .review: Diamond().stroke(Theme.attention, lineWidth: 1.4).padding(1)
             case .failure, .check: Triangle().fill(Theme.failure)
             case .working: Circle().fill(Theme.working).padding(1.5)

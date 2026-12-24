@@ -145,7 +145,8 @@ Four screens, plus a palette:
   what they said and a gallery of projects, which showed the same work four times.
   - What waits on a person is first, in the order of what it stops and then the longest
     wait. What ended while they were gone is next, then what is working, then the rest.
-    A row's title is the question or the result, not the session's name.
+    A row's title is the question or the result, not the session's name. A session that
+    stopped running while it waited is a row too, and a machine that is down follows what waits.
   - What waits is never folded or cut, and a filter that hides some of it says how many.
   - After a decision the next item opens. An approval never opens itself: it is offered,
     and a person presses. Nothing opens while they type.
