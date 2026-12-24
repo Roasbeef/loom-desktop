@@ -1,4 +1,4 @@
-.PHONY: help test sim sim-replay coverage recall core-purity app run uitest uitest-update uitest-foreground parity docs-check
+.PHONY: help test sim sim-replay coverage recall core-purity app run uitest uitest-vm uitest-vm-setup uitest-update uitest-foreground parity docs-check
 
 help: ## List the common commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -47,6 +47,13 @@ uitest: ## UI scenarios, no focus taken. Gates only a PR that touches App/Source
 uitest-foreground: ## Also the scenarios that need a key window. Same gating as uitest
 	CONFIG=release SWIFT_FLAGS="-Xswiftc -DDEBUG" scripts/bundle.sh
 	python3 tests/ui/run.py --foreground $(ARGS)
+
+uitest-vm-setup: ## Build the macOS guest that uitest-vm clones. Once per machine, about 26 GB to download
+	scripts/uitest-vm-setup.sh
+
+uitest-vm: ## Every UI scenario in a macOS VM, off this screen: make uitest-vm LOOM_CHECKOUT=<loom> [ARGS="--only inbox"]
+	CONFIG=release SWIFT_FLAGS="-Xswiftc -DDEBUG" scripts/bundle.sh
+	LOOMD_BIN=$(LOOM_CHECKOUT)/bin/loomd scripts/uitest-vm.sh $(ARGS)
 
 uitest-update: ## Accept current screens as the visual baselines
 	python3 tests/ui/run.py --only appearance --update
