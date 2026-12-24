@@ -743,7 +743,10 @@ struct CommandPalette: View {
             .init(id: "inbox", title: "Inbox", subtitle: "\(model.board.needing) waiting", icon: "tray", liveness: nil, hint: "⌘1") { model.destination = .inbox },
             .init(id: "mission", title: "Mission Control", subtitle: "The whole fleet", icon: "square.grid.2x2", liveness: nil, hint: "⌘2") { model.destination = .mission },
             .init(id: "machines", title: "Machines", subtitle: "Where everything runs", icon: "server.rack", liveness: nil, hint: "⌘3") { model.destination = .machines },
-            .init(id: "projects", title: "Projects", subtitle: "Routers, tickets and workers", icon: "folder.badge.gearshape", liveness: nil, hint: nil) { model.destination = .projects },
+            .init(id: "projects", title: "Projects", subtitle: "Routers, tickets and workers", icon: "square.stack", liveness: nil, hint: "⌘5") {
+                model.projectSelection = nil
+                model.destination = .projects
+            },
             .init(id: "newproject", title: "New Project", subtitle: "Make a project for a folder", icon: "folder.badge.plus", liveness: nil, hint: nil) {
                 model.destination = .projects
                 model.isCreatingProject = true
@@ -754,6 +757,12 @@ struct CommandPalette: View {
             },
             .init(id: "settings", title: "Settings", subtitle: "Daemons and notifications", icon: "gearshape", liveness: nil, hint: "⌘,") { openSettings() },
         ]
+        for card in model.projectCards {
+            all.append(.init(
+                id: "project/\(card.id)", title: card.name, subtitle: "Project \u{00B7} \(card.words)", icon: "square.stack",
+                liveness: card.needing > 0 ? .needsYou : nil, hint: nil
+            ) { model.openProject(card.id) })
+        }
         for record in model.sessions {
             let state = Mission.liveness(session: record, activity: model.activity[record.id])
             all.append(.init(

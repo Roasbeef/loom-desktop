@@ -2,42 +2,58 @@ import LoomKit
 import MissionKit
 import SwiftUI
 
-// The Projects destination: each project with its tickets grouped by the daemon's
-// stage words, and beside it the open ticket or the project's own page. A project's
-// page shows its router, the messages the router declined to route, and the worker
-// of each ticket, because project mode is one long-lived router per repository
-// that decides what becomes work, and each ticket runs in a worker session of its
-// own.
+// The Projects destination. With nothing chosen it is the gallery, a card for each
+// project. A chosen project is its page (`ProjectPage.swift`), and a chosen ticket is read
+// in the middle of that page with the project's work still beside it.
 //
-// The list holds one page of each board (the daemon's page zero, twenty tickets,
-// needs-a-person first). A project with more says how many it left out.
+// What is in a project, how its work is grouped and what a card counts are
+// `MissionKit/ProjectPlaces.swift`. These views draw those values.
 
 struct ProjectsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
-        let projects = model.projectStates
+        if let id = model.projectSelection?.project, let project = model.projectStates.first(where: { $0.id == id }) {
+            ProjectPage(project: project).id(id)
+        } else {
+            ProjectGallery()
+        }
+    }
+}
+
+/// Every project as a card, most recent activity first.
+private struct ProjectGallery: View {
+    @Environment(AppModel.self) private var model
+    @State private var query = ""
+
+    var body: some View {
+        let cards = model.projectCards
+        let shown = ProjectPlaces.matching(cards, query: query)
         Group {
-            if projects.isEmpty {
+            if cards.isEmpty {
                 ContentUnavailableView {
-                    Label("No projects", systemImage: "folder.badge.gearshape")
+                    Label("No projects", systemImage: "square.stack")
                 } description: {
                     Text(model.daemons.contains { $0.projectsAnswered }
                         ? "A project is one router for one repository. Choose a folder and Loom proposes how to check its work."
                         : "No connected daemon has project mode on.")
                 } actions: {
                     Button("New Project") { model.isCreatingProject = true }
+                        .buttonStyle(.borderedProminent)
                 }
+            } else if shown.isEmpty {
+                ContentUnavailableView.search(text: query)
             } else {
-                HSplitView {
-                    List(selection: $model.projectSelection) {
-                        ForEach(projects) { project in ProjectSection(project: project) }
+                // Ages count on while nothing else on the page changes.
+                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 290, maximum: 460), spacing: 14)], spacing: 14) {
+                            ForEach(shown) { ProjectCardView(card: $0) }
+                        }
+                        .padding(24)
+                        .frame(maxWidth: 1180)
+                        .frame(maxWidth: .infinity)
                     }
-                    .listStyle(.sidebar)
-                    .frame(minWidth: 280, idealWidth: 340, maxWidth: 460)
-                    detail
-                        .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -47,214 +63,84 @@ struct ProjectsView: View {
                     .help("Make a project for a folder")
             }
         }
+        .searchable(text: $query, placement: .toolbar, prompt: "Search projects")
         .navigationTitle("Projects")
-        .navigationSubtitle(subtitle(projects))
         .accessibilityIdentifier("projects-view")
     }
-
-    @ViewBuilder
-    private var detail: some View {
-        switch model.projectSelection {
-        case .ticket(let project, let ticket)?: TicketPane(project: project, ticket: ticket).id("\(project)/\(ticket)")
-        case .project(let id)?: ProjectPanel(project: id).id(id)
-        case nil:
-            ContentUnavailableView("Pick a ticket", systemImage: "ticket", description: Text("Choose a ticket, or a project's router, in the list."))
-        }
-    }
-
-    private func subtitle(_ projects: [ProjectState]) -> String {
-        let need = projects.reduce(0) { $0 + ProjectRule.needing($1.summary) }
-        return need == 0 ? "" : "\(need) waiting"
-    }
 }
 
-private struct ProjectSection: View {
+private struct ProjectCardView: View {
     @Environment(AppModel.self) private var model
-    let project: ProjectState
+    let card: ProjectCard
+    @State private var isHovering = false
 
     var body: some View {
-        Section {
-            Label("Router and workers", systemImage: "point.3.connected.trianglepath.dotted")
-                .tag(ProjectSelection.project(project.id))
-            if let page = project.page {
-                ForEach(ProjectRule.groups(page.tickets), id: \.stage.word) { group in
-                    HStack(spacing: 6) {
-                        Text(verbatim: group.stage.word).font(Theme.meta)
-                        Text("\(group.tickets.count)").font(Theme.caption).foregroundStyle(.tertiary)
-                        Text(verbatim: ProjectRule.gloss(group.stage)).font(Theme.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .padding(.top, 4)
-                    ForEach(group.tickets) { ticket in
-                        TicketRow(ticket: ticket).tag(ProjectSelection.ticket(project: project.id, ticket: ticket.id))
-                    }
-                }
-                if let left = page.leftOut, left > 0 {
-                    Text("\(left) more tickets are not shown.")
-                        .font(Theme.caption).foregroundStyle(.secondary)
-                }
-                if page.unreadable > 0 {
-                    Text("\(page.unreadable) tickets could not be read.").font(Theme.caption).foregroundStyle(.secondary)
-                }
-            } else {
-                Text("The board has not been read.").font(Theme.caption).foregroundStyle(.secondary)
-            }
-        } header: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: project.summary.name).font(.headline)
-                Text(verbatim: ProjectRule.countWords(project.summary)).font(Theme.caption).foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("project/\(project.id)")
-        }
-    }
-}
-
-private struct TicketRow: View {
-    let ticket: ProjectTicket
-
-    var body: some View {
-        HStack {
-            Text(verbatim: ProjectRule.titleWords(ticket)).lineLimit(1)
-            Spacer(minLength: 6)
-            if let age = ProjectRule.age(ticket, now: Int(Date().timeIntervalSince1970 * 1000)) {
-                Text(age.words).font(Theme.caption.monospacedDigit()).foregroundStyle(age.isOverdue ? Theme.attention : .secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("ticket/\(ticket.id)")
-    }
-}
-
-/// A project's page: the router, what it declined, and the workers.
-struct ProjectPanel: View {
-    @Environment(AppModel.self) private var model
-    let project: String
-    @State private var offered: [String: TicketResult] = [:]
-
-    /// The messages whose Offer Again is out, so a second press queues nothing.
-    @State private var offering: Set<String> = []
-
-    private var state: ProjectState? { model.projectStates.first { $0.id == project } }
-
-    var body: some View {
-        if let state {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: state.summary.name).font(.system(size: 20, weight: .semibold))
-                        Text(verbatim: state.summary.workspace).font(Theme.meta).foregroundStyle(.secondary).textSelection(.enabled)
-                        Text(verbatim: ProjectRule.health(state.summary)).font(Theme.meta).foregroundStyle(.secondary)
-                    }
-                    ProjectComposer(project: project)
-                    router(state)
-                    declined(state)
-                    workers(state)
-                    ProjectSettingsView(project: project)
-                }
-                .padding(24)
-                .frame(maxWidth: 680, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
-            ContentUnavailableView("This project is not listed", systemImage: "folder")
-        }
-    }
-
-    // MARK: Router
-
-    private func record(_ id: String?) -> SessionRecord? {
-        id.flatMap { id in model.sessions.first { $0.id == id } }
-    }
-
-    private func router(_ state: ProjectState) -> some View {
-        let session = record(state.summary.routerSession)
-        return PaneSection("Router") {
-            Text(verbatim: ProjectRule.routerWords(session?.state)
-                + (session.map { " \u{00B7} \(ProjectRule.activityWords(model.activity[$0.id]))" } ?? "")).font(Theme.body)
-            if let page = state.page, page.replies > 0 {
-                Text("\(page.replies) replies queued").font(Theme.caption).foregroundStyle(.secondary)
-            }
-            if let session {
-                Button("Open Router Session") { model.destination = .session(session.id) }.buttonStyle(.bordered)
-            }
-            // The daemon serves what the router could not decide, and no log of what
-            // it did decide, so the page says only what it can read.
-            Text("The daemon lists the messages the router declined three times. It does not serve a log of the rest of its decisions.")
-                .font(Theme.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private func declined(_ state: ProjectState) -> some View {
-        PaneSection("Not routed") {
-            let unrouted = state.page?.unrouted ?? []
-            if unrouted.isEmpty {
-                Text("The router has declined nothing.").font(Theme.caption).foregroundStyle(.secondary)
-            }
-            ForEach(unrouted) { item in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: "Untrusted text from \(item.actor) via \(item.source)").font(Theme.caption).foregroundStyle(.secondary)
-                    Text(verbatim: item.text).font(Theme.body).textSelection(.enabled)
-                    Text(verbatim: "Reason: \(item.reason)"
-                        + (ProjectRule.declinedAge(item, now: Int(Date().timeIntervalSince1970 * 1000)).map { " \u{00B7} \($0) ago" } ?? ""))
-                        .font(Theme.caption).foregroundStyle(.secondary)
-                    HStack {
-                        Button("Offer Again") { offerAgain(item, project: state.id) }.buttonStyle(.bordered)
-                            .disabled(offering.contains(item.trigger))
-                            .accessibilityLabel("Offer message again: \(item.trigger)")
-                        if let result = offered[item.trigger] {
-                            Text(verbatim: result.words).font(Theme.caption).foregroundStyle(result.isRefusal ? Theme.failure : .secondary)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Queues a declined message for the router again. The engine refuses one that is
-    /// not waiting, and its sentence is shown as it came.
-    private func offerAgain(_ item: ProjectUnrouted, project: String) {
-        guard let daemon = model.daemon(holdingProject: project), let control = daemon.control,
-              offering.insert(item.trigger).inserted else { return }
-        Task {
-            defer { offering.remove(item.trigger) }
-            do {
-                try await control.requeueTrigger(project, trigger: item.trigger)
-
-                // The message leaves the declined list once it is queued, so there is nothing
-                // to say beside it; the router's next read of it is its own news.
-                offered[item.trigger] = nil
-                await daemon.readProjectsNow()
-            } catch LoomError.server(let code, let message, _) {
-                offered[item.trigger] = TicketResult(words: ProjectRule.requeueRefusal(code: code, message: message), isRefusal: true)
-            } catch {
-                offered[item.trigger] = TicketResult(words: error.localizedDescription, isRefusal: true)
-            }
-        }
-    }
-
-    // MARK: Workers
-
-    private func workers(_ state: ProjectState) -> some View {
-        PaneSection("Workers") {
-            let tickets = (state.page?.tickets ?? []).filter { $0.session != nil }
-            if tickets.isEmpty {
-                Text("No ticket has a worker session.").font(Theme.caption).foregroundStyle(.secondary)
-            }
-            ForEach(tickets) { ticket in
-                HStack {
+        Button { model.openProject(card.id) } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 11) {
+                    ProjectMark(name: card.name, size: 34)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: ProjectRule.titleWords(ticket)).lineLimit(1)
-                        Text(verbatim: "\(ticket.stage.word) \u{00B7} session \(record(ticket.session)?.state.label.lowercased() ?? "not listed")"
-                            + (ticket.session.map { " \u{00B7} \(ProjectRule.activityWords(model.activity[$0]))" } ?? ""))
-                            .font(Theme.caption).foregroundStyle(.secondary)
+                        Text(verbatim: card.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                        Text(verbatim: card.about).font(Theme.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
                     }
-                    Spacer()
-                    Button("Ticket") { model.projectSelection = .ticket(project: state.id, ticket: ticket.id) }.buttonStyle(.borderless)
-                    if let session = ticket.session, record(session) != nil {
-                        Button("Open Worker") { model.destination = .session(session) }.buttonStyle(.borderless)
-                    }
+                    Spacer(minLength: 0)
+                    if card.needing > 0 { NeedsBadge(count: card.needing) }
                 }
+                HStack(spacing: 6) {
+                    if card.working > 0 { StatusDot(liveness: .working) }
+                    Text(card.words)
+                    Spacer(minLength: 4)
+                    if let last = card.lastMs { Text(Date(milliseconds: last).compactAge).monospacedDigit().foregroundStyle(.tertiary) }
+                }
+                .font(Theme.caption)
+                .foregroundStyle(.secondary)
             }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .surface(fill: isHovering ? Theme.tintStrong : Theme.tint, radius: 12)
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .accessibilityLabel("Open project \(card.name), \(card.needing > 0 ? "\(card.needing) need you, " : "")\(card.words)")
+        .accessibilityIdentifier("project/\(card.id)")
     }
+}
+
+/// A project's mark: its initial on a quiet tile. It is grey, because colour in this app
+/// says that something needs a person.
+struct ProjectMark: View {
+    let name: String
+    let size: CGFloat
+
+    private var initial: String { name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? "\u{2022}" }
+
+    var body: some View {
+        Text(verbatim: initial)
+            .font(.system(size: size * 0.52, weight: .semibold, design: .rounded))
+            .foregroundStyle(.secondary)
+            .frame(width: size, height: size)
+            .background(Theme.tintStrong, in: .rect(cornerRadius: size * 0.28))
+            .accessibilityHidden(true)
+    }
+}
+
+/// How many things wait on the owner, in the one colour that means so.
+struct NeedsBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+            .foregroundStyle(Theme.attention)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Theme.attention.opacity(0.14), in: .capsule)
+            .accessibilityLabel("\(count) need you")
+    }
+}
+
+extension Date {
+    init(milliseconds: Int) { self.init(timeIntervalSince1970: Double(milliseconds) / 1000) }
 }

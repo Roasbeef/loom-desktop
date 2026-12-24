@@ -169,19 +169,6 @@ public enum ProjectRule {
         }
     }
 
-    /// The tickets of a board grouped into runs of one stage word, in board order.
-    public static func groups(_ tickets: [ProjectTicket]) -> [(stage: ProjectStage, tickets: [ProjectTicket])] {
-        var groups: [(stage: ProjectStage, tickets: [ProjectTicket])] = []
-        for ticket in ordered(tickets) {
-            if let index = groups.firstIndex(where: { $0.stage.word == ticket.stage.word }) {
-                groups[index].tickets.append(ticket)
-            } else {
-                groups.append((ticket.stage, [ticket]))
-            }
-        }
-        return groups
-    }
-
     // MARK: Words
 
     /// What a stage means, in a few words beside the daemon's own word. The word is

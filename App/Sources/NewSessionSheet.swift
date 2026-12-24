@@ -23,6 +23,41 @@ extension DaemonConnection {
         return ConfigurationChoices.read(at: root.appendingPathComponent("loom.toml"))
     }
 
+    /// Carries out what a new-session form decided to send, and says how it ended in the
+    /// form's own terms. The sheet and a project's page both send through it.
+    func perform(_ request: DispatchForm.Request) async -> DispatchForm.Result {
+        let creation = CreationOptions(
+            profile: request.profile,
+            model: request.model,
+            isShareable: request.isShareable,
+            pins: request.vision.map { ["vision": $0] } ?? [:],
+            worktree: request.wantsWorktree ? WorktreeRequest(base: request.worktreeBase) : nil,
+            project: request.project
+        )
+        do {
+            return .sent(session: try await dispatch(
+                workspace: request.workspace,
+                name: request.name,
+                prompt: request.prompt,
+                placement: request.placement,
+                configuration: request.configuration,
+                requestKey: request.requestKey,
+                options: creation
+            ))
+        } catch let partial as CreatedButUnsent {
+            return .createdButUnsent(session: partial.sessionID, words: partial.localizedDescription)
+        } catch let refused as WorktreeNotHonoured {
+            return .worktreeIgnored(words: refused.localizedDescription)
+        } catch {
+            return .failed(words: error.localizedDescription)
+        }
+    }
+
+    /// The projects a new session can join, on a daemon that keeps members.
+    var joinableProjects: [ProjectSummary] {
+        self.projects.map(\.summary).filter(\.keepsMembers)
+    }
+
     /// The models and profiles of a configuration as the daemon judges them,
     /// which works for a daemon on another machine and says which models read
     /// images. A daemon without `models.list`, or a failed read, falls back to
@@ -64,6 +99,8 @@ struct DispatchSheet: View {
     @State private var worktreeChoice = WorktreeChoice.folder
     @State private var worktreeBase = ""
     @State private var projects: [ProjectRef] = []
+    /// The project the session joins, by id, or empty for none.
+    @State private var joining = ""
     @FocusState private var isPromptFocused: Bool
 
     // The form's rules live in `DispatchForm`: when Dispatch is allowed, what the hint says,
@@ -81,7 +118,7 @@ struct DispatchSheet: View {
 
     /// Everything the form's rules read, as one value, so a change to any field reaches it.
     private var signature: [String] {
-        [daemonID, "\(placement)", workspace, configuration, profile, modelKey, visionKey, "\(isShareable)", "\(worktreeChoice)", worktreeBase, name, prompt]
+        [daemonID, "\(placement)", workspace, configuration, profile, modelKey, visionKey, "\(isShareable)", "\(worktreeChoice)", worktreeBase, name, prompt, joining]
     }
 
     /// Tells the form what the sheet now holds, with the judgements only this Mac's disk can make.
@@ -102,6 +139,7 @@ struct DispatchSheet: View {
         _ = form.apply(.edit(.shareable(isShareable)))
         _ = form.apply(.edit(.worktree(worktreeChoice == .ownTree ? .ownTree : .folder)))
         _ = form.apply(.edit(.worktreeBase(worktreeBase, problem: WorktreeWords.problem(withBase: worktreeBase))))
+        _ = form.apply(.edit(.project(joining.isEmpty ? nil : joining)))
         _ = disk
     }
 
@@ -180,6 +218,9 @@ struct DispatchSheet: View {
                             .foregroundStyle(Theme.attention)
                     }
                 }
+                if let joinable = daemon?.joinableProjects, !joinable.isEmpty {
+                    ChoicePicker(title: "Project", selection: $joining, options: [("None", "")] + joinable.map { ($0.name, $0.id) })
+                }
                 TextField("Name", text: $name, prompt: Text("The first line of your message"))
                     .accessibilityLabel("Session name")
                 if !catalogue.profiles.isEmpty {
@@ -253,7 +294,9 @@ struct DispatchSheet: View {
             // A remembered folder that has since gone away is a mistake to avoid
             // offering, so it is dropped rather than shown with an error.
             workspace = model.actions.newSessionFolder ?? (FolderCheck.judge(lastWorkspace).isUsable ? lastWorkspace : "")
+            joining = model.actions.newSessionProject ?? ""
             model.actions.newSessionFolder = nil
+            model.actions.newSessionProject = nil
         }
         .onChange(of: daemonID) {
             placement = .local
@@ -261,6 +304,7 @@ struct DispatchSheet: View {
             profile = ""
             modelKey = ""
             visionKey = ""
+            joining = ""
         }
         .onChange(of: placement) {
             // Changing where it runs changes what the workspace field means.
@@ -393,33 +437,8 @@ struct DispatchSheet: View {
     private func send() {
         guard let daemon else { return }
         for case .dispatch(let request) in form.apply(.submit) {
-            let creation = CreationOptions(
-                profile: request.profile,
-                model: request.model,
-                isShareable: request.isShareable,
-                pins: request.vision.map { ["vision": $0] } ?? [:],
-                worktree: request.wantsWorktree ? WorktreeRequest(base: request.worktreeBase) : nil
-            )
             Task {
-                let result: DispatchForm.Result
-                do {
-                    let id = try await daemon.dispatch(
-                        workspace: request.workspace,
-                        name: request.name,
-                        prompt: request.prompt,
-                        placement: request.placement,
-                        configuration: request.configuration,
-                        requestKey: request.requestKey,
-                        options: creation
-                    )
-                    result = .sent(session: id)
-                } catch let partial as CreatedButUnsent {
-                    result = .createdButUnsent(session: partial.sessionID, words: partial.localizedDescription)
-                } catch let refused as WorktreeNotHonoured {
-                    result = .worktreeIgnored(words: refused.localizedDescription)
-                } catch {
-                    result = .failed(words: error.localizedDescription)
-                }
+                let result = await daemon.perform(request)
                 for effect in form.apply(.finished(result)) {
                     switch effect {
                     case .rememberWorkspace(let folder): if placement == .local { lastWorkspace = folder }
