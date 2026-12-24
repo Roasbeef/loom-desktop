@@ -1,0 +1,12 @@
+# test: ProjectTalkModelTests
+--- a/Sources/LoomCore/ProjectTalk.swift
++++ b/Sources/LoomCore/ProjectTalk.swift
+@@ -165,7 +165,7 @@ public struct ProjectTalk: Sendable, Equatable {
+         // How far down the entries reached before this page, or nil when nothing was held.
+         let wasEmpty = readAt == nil && entries.isEmpty
+         let floor = wasEmpty ? nil : next ?? 0
+-        let above = page.next.map { line in entries.filter { $0.seq < line } } ?? []
++        let above = page.next.map { line in entries.filter { $0.seq <= line } } ?? []
+         let below = before.map { line in entries.filter { $0.seq >= line } } ?? []
+         entries = above + page.entries + below
+         guard var walk else {

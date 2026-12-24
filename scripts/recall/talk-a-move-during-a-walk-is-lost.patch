@@ -1,0 +1,12 @@
+# test: ProjectTalkModelTests
+--- a/Sources/LoomCore/ProjectTalk.swift
++++ b/Sources/LoomCore/ProjectTalk.swift
+@@ -181,7 +181,7 @@ public struct ProjectTalk: Sendable, Equatable {
+             return isShown ? [.read(before: line)] : []
+         }
+         next = page.next
+-        readAt = walk.revision
++        readAt = page.revision
+         self.walk = nil
+         return settle()
+     }

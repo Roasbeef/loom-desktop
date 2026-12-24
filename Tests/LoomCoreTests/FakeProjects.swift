@@ -1,7 +1,7 @@
 @testable import LoomKit
 
 /// The simulated daemon's half of loom's protocol-change/138: each project's words behind a
-/// revision, its state, and which sessions are in it.
+/// revision, its state, and which sessions are in it. Its conversations are `FakeTalk`'s.
 ///
 /// It is strict where the real daemon is. A write at an old revision is `conflict` and changes
 /// nothing. Words outside the bounds are a bare `bad_request`, as the catalogue answers them.
@@ -24,12 +24,16 @@ struct FakeProjects: Equatable {
 
     static let commands: Set<String> = [
         "projects.list", "projects.get", "projects.update", "projects.archive", "projects.restore",
-        "projects.add_session", "projects.remove_session",
+        "projects.add_session", "projects.remove_session", "projects.conversation",
     ]
 
     var projects: [Project] = []
     /// The project each member session is in.
     var members: [String: String] = [:]
+    /// The project `p`'s conversation, or nil for a daemon that does not know the command.
+    var talk: FakeTalk? = FakeTalk()
+    /// How many reads of the conversation fail before one succeeds.
+    var talkFailures = 0
 
     mutating func receive(_ command: String, body: JSONValue) -> Result<JSONValue, Refusal> {
         if command == "projects.list" {
@@ -40,6 +44,14 @@ struct FakeProjects: Equatable {
             return .failure(Refusal(code: "not_found"))
         }
         switch command {
+        case "projects.conversation":
+            guard let talk else { return .failure(Refusal(code: "bad_request", message: "unsupported control command")) }
+            guard !projects[index].isArchived else { return .failure(Refusal(code: "not_found")) }
+            guard talkFailures == 0 else {
+                talkFailures -= 1
+                return .failure(Refusal(code: "unavailable"))
+            }
+            return .success(talk.page(before: body["before"]?.natural))
         case "projects.update":
             guard body["revision"]?.natural == projects[index].revision else {
                 return .failure(Refusal(code: "conflict", message: "the project changed since you read it; read it again"))

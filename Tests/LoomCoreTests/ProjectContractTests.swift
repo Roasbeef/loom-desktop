@@ -2,7 +2,7 @@ import XCTest
 @testable import LoomKit
 import LoomShell
 
-/// The commands of loom's protocol-change/138 against a real loomd, started with its own state
+/// The commands of loom's protocol-change/138 and 139 against a real loomd, started with its own state
 /// directory and port. It runs only when `LOOMD_BIN` names a daemon binary, and it skips on a
 /// daemon that does not serve them.
 ///
@@ -78,6 +78,49 @@ final class ProjectContractTests: XCTestCase {
         XCTAssertEqual(back.map(\.id), [made.project])
         let empty = try await control.archivedProjects()
         XCTAssertEqual(empty, [])
+        await control.close()
+    }
+
+    /// protocol-change/139. No model answers here, so the posts wait, and what is checked is the
+    /// shape of an entry, the paging, and that a page says where the one above begins.
+    func testAConversationIsReadInPages() async throws {
+        let running = try ContractDaemon.launch(port: 17761)
+        defer { running.stop() }
+        let (host, control) = try await running.connect()
+        defer { Task { await host.stop() } }
+        try running.makeRepository()
+
+        let made = try await control.createProject(workspace: running.workspace.path, name: "loom")
+        let empty: ProjectTalkPage
+        do {
+            empty = try await control.projectConversation(made.project)
+        } catch let error as LoomError where error.isUnknownCommand {
+            throw XCTSkip("this loomd does not serve projects.conversation")
+        }
+        XCTAssertEqual(empty.entries, [])
+        XCTAssertNil(empty.next)
+
+        // More posts than a page holds.
+        var triggers: [String] = []
+        for index in 0..<55 {
+            triggers.append(try await control.postToProject(made.project, requestID: "r-\(index)", text: "request \(index)").trigger)
+        }
+        let newest = try await control.projectConversation(made.project)
+        XCTAssertEqual(newest.unreadable, 0)
+        XCTAssertGreaterThan(newest.revision, empty.revision)
+        let above = try await control.projectConversation(made.project, before: try XCTUnwrap(newest.next))
+        XCTAssertNil(above.next)
+        let all = above.entries + newest.entries
+        XCTAssertEqual(all.map(\.seq), all.map(\.seq).sorted())
+        let posts = all.compactMap { entry -> (String, String)? in
+            if case .post(let trigger, let text, false, _, _) = entry.kind { (trigger, text) } else { nil }
+        }
+        XCTAssertEqual(posts.map(\.0), triggers, "a post's entry is found by its receipt's trigger")
+        XCTAssertEqual(posts.first?.1, "request 0")
+
+        let board = try await control.projectBoard(made.project)
+        XCTAssertGreaterThanOrEqual(board.revision, newest.revision, "the board counts the same lines")
+        await refused("not_found") { _ = try await control.projectConversation("p-none") }
         await control.close()
     }
 
