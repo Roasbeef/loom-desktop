@@ -1,0 +1,67 @@
+#!/bin/sh
+# Runs the UI scenarios in a throwaway macOS guest, so nothing is drawn on this
+# machine's screen and no focus is taken. Arguments go to Tests/ui/run.py.
+#
+#   LOOMD_BIN=<loom checkout>/bin/loomd scripts/uitest-vm.sh [--only name] [--update]
+#
+# It runs the build/Loom.app that is there; `make uitest-vm` makes it first. The
+# report, the screenshots and any retaken baselines come back to build/uitest-vm.
+# The clone is deleted at the end, or kept running with KEEP_VM=1.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(dirname "$here")
+. "$here/uitest-vm-lib.sh"
+
+: "${LOOMD_BIN:?name the loomd to test against}"
+loom=$(CDPATH= cd -- "$(dirname -- "$LOOMD_BIN")/.." && pwd -P)
+# The installed `loom`, which provisions the test cluster with the `loomd` installed
+# beside it. Both carry their own Erlang. The daemon under test is LOOMD_BIN.
+installed=${LOOM_INSTALLED:-$HOME/.local/lib/loom}
+vm=loom-uitest-$$
+out="$root/build/uitest-vm"
+
+for need in "$root/build/Loom.app" "$loom/build/erlang-shipment" "$installed/client/bin/loom" "$installed/server/bin/loomd"; do
+    [ -e "$need" ] || { echo "missing $need" >&2; exit 1; }
+done
+
+finish() {
+    if [ -n "${KEEP_VM:-}" ]; then
+        echo "kept $vm: ssh -i $key admin@$(tart ip "$vm")"
+        return
+    fi
+    tart stop "$vm" >/dev/null 2>&1 || true
+    tart delete "$vm" >/dev/null 2>&1 || true
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
+
+tart clone "$image" "$vm"
+boot "$vm"
+wait_for_port "$vm"
+until guest "$vm" 'pgrep -x Dock >/dev/null'; do sleep 2; done
+
+copy="rsync -a --delete -e"
+remote="ssh $ssh_opts -o IdentitiesOnly=yes -i $key"
+to="admin@$(tart ip "$vm")"
+guest "$vm" 'mkdir -p tree/build loom/build installed'
+$copy "$remote" "$root/Tests" "$root/scripts" "$to:tree/"
+$copy "$remote" "$root/build/Loom.app" "$to:tree/build/"
+$copy "$remote" "$loom/bin" "$to:loom/"
+$copy "$remote" "$loom/build/erlang-shipment" "$to:loom/build/"
+[ ! -d "$loom/build/codemode-seed" ] || $copy "$remote" "$loom/build/codemode-seed" "$to:loom/build/"
+$copy "$remote" "$installed/client/" "$to:installed/client/"
+$copy "$remote" "$installed/server/" "$to:installed/server/"
+
+# A login over SSH does not unlock the keychain, and the app saves a daemon's credential there.
+args=
+for arg; do args="$args '$arg'"; done
+status=0
+guest "$vm" "security unlock-keychain -p admin && export PATH=\$HOME/installed/server/bin:/opt/homebrew/bin:\$PATH LOOM_BIN=\$HOME/installed/client/bin/loom LOOMD_BIN=\$HOME/loom/bin/loomd \
+    LOOM_CLUSTER_INSIGHTS=${LOOM_CLUSTER_INSIGHTS:-}; cd tree && python3 -u Tests/ui/run.py --foreground $args" || status=$?
+
+rm -rf "$out"
+mkdir -p "$out"
+rsync -a -e "$remote" "$to:tree/build/uitest/" "$out/" || true
+rsync -a -e "$remote" "$to:tree/Tests/ui/baselines/" "$out/baselines/" || true
+echo "report: $out/report.html"
+exit "$status"

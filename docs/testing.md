@@ -9,6 +9,7 @@ The test tools exist to answer one question: does the app a person runs do what 
 | Pure rules | `make test` | Protocol assembly, projection, turn folding, the composer's parse, panel boards, sidebar rows, markdown, diffs, merge rules | XCTest, in `Tests/LoomKitTests/` |
 | Simulation | `make test` (`make sim` for a long campaign) | The pure core, `Sources/LoomCore`, under generated schedules of frames, ticks, faults and user intents, with invariants checked after every step | `Tests/LoomCoreTests/`, see `docs/core.md` |
 | Scenarios | `make uitest` | Features work end to end against a real cluster | Accessibility tree and app state |
+| Scenarios in a VM | `make uitest-vm` | All the scenarios, with nothing on your screen | As above, and pixels |
 | Foreground | `make uitest-foreground` | Real key equivalents with a key window. Takes focus briefly | App state |
 | Parity | `make parity` | No row claims `yes` without a scenario, and no scenario covers a row that is not `yes` | `tests/ui/parity_check.py` |
 
@@ -105,53 +106,21 @@ Then change the row in `docs/parity.md` to `yes`. Every scenario starts with all
 - `tests/ui/readme_shots.py` retakes `docs/images`. Look at the images: the suite does not read them.
 
 
-## Running the display scenarios in a macOS VM (plan, not working)
+## Running the scenarios in a macOS VM
 
-Nothing in this section is installed or downloaded. It lists what to ask the owner to approve.
-
-The scenarios that read pixels (`needs_display`) or need a key window (`foreground`) cannot run on the owner's screen
-without taking it over, and they prove nothing on a locked one. A macOS guest has a screen of its own that is never
-locked, so both kinds can run there at any hour with the owner's desktop untouched. The scenarios that read only the
-driver's state and the accessibility tree (`Scenario.headless` in `tests/ui/scenarios.py`) already run on the host with
-the app as an accessory app and its window parked off the screen, so the VM is for the pixel and foreground scenarios.
-
-**What runs it.** Apple's Virtualization framework, driven by Tart (`brew install cirruslabs/cli/tart`), which keeps a
-macOS image as a copy-on-write disk and starts it with no window. It needs an Apple Silicon host and a guest of the
-same macOS major version or older. macOS licensing allows two guests on one host.
-
-**What is installed.**
-
-- On the host: Tart (about 50 MB) and an SSH key for the guest user.
-- In the guest image, once: Python 3 for `tests/ui/run.py`, auto-login for the guest user, and settings that never
-  sleep or lock the screen. `ditto`, `plutil`, `codesign` and `screencapture` ship with macOS. The release build is made
-  on the host and copied, so the guest needs no Swift toolchain. Accessibility and screen-recording permission are not
-  needed, because the debug driver reads the app's own windows.
-
-**Cost.** A macOS base image is about 20 GB to download and 40 to 50 GB on disk. Each clone shares blocks with it and
-grows by what a run writes, a few hundred MB, and is deleted afterwards. Give the guest 4 CPUs and 8 GB of RAM, which
-the host loses for the length of a run (about 25 minutes).
-
-**How the build and the daemon get in.** The host builds `build/Loom.app` with the bundle step of `make uitest`
-(`CONFIG=release SWIFT_FLAGS="-Xswiftc -DDEBUG" scripts/bundle.sh`) and takes the harness loomd from a loom checkout
-(`LOOMD_BIN`, which needs its sibling `build/erlang-shipment`). Both are copied into the guest with `rsync` over SSH,
-together with `tests/ui`, `scripts` and the committed baselines. The guest runs `python3 tests/ui/run.py --foreground`
-against that loomd on its own loopback, so no port is shared with the host. Results and screenshots are copied back
-into `build/uitest-vm/`.
-
-**Target sketch. It does not work until Tart and an image are installed.**
-
-```make
-uitest-vm: ## UI scenarios in a macOS VM: make uitest-vm LOOM_CHECKOUT=<loom> VM_IMAGE=<tart image>
-	CONFIG=release SWIFT_FLAGS="-Xswiftc -DDEBUG" scripts/bundle.sh
-	tart clone $(VM_IMAGE) loom-uitest
-	tart run --no-graphics loom-uitest &
-	scripts/vm-wait-ssh.sh loom-uitest
-	rsync -a build/Loom.app tests scripts $(LOOM_CHECKOUT)/bin $(LOOM_CHECKOUT)/build/erlang-shipment admin@$$(tart ip loom-uitest):uitest/
-	ssh admin@$$(tart ip loom-uitest) 'cd uitest && LOOMD_BIN=$$PWD/bin/loomd python3 tests/ui/run.py --foreground $(ARGS)'
-	rsync -a admin@$$(tart ip loom-uitest):uitest/build/uitest/ build/uitest-vm/
-	tart stop loom-uitest
-	tart delete loom-uitest
+```sh
+make uitest-vm-setup                        # once per machine
+make uitest-vm LOOM_CHECKOUT=<loom checkout> [ARGS="--only inbox"]
 ```
 
-`scripts/vm-wait-ssh.sh` does not exist yet. The visual baselines were taken on the host's display, and fonts and colour
-management differ by hardware, so the first VM run needs `uitest-update` there to accept the guest's own baselines.
+`make uitest-vm` runs every scenario, including the ones that read pixels (`needs_display`) or need a key window (`foreground`), in a macOS guest with a screen of its own. Nothing is drawn on your screen and no focus is taken, and the guest's screen never locks, so no scenario is `blocked` for that reason. The report, the captures and the baselines come back to `build/uitest-vm/`.
+
+**The guest.** [Tart](https://github.com/openai/tart) drives Apple's Virtualization framework (`brew install openai/tools/tart`). `scripts/uitest-vm-setup.sh` installs macOS from Apple's own installer into an image called `loom-uitest-base`, creates a user that is logged in at boot, and turns off sleep and the screen lock. It then installs Homebrew, Python with Pillow, git and Erlang. This needs an Apple Silicon Mac on macOS 27 or newer, since older hosts cannot create the guest's user without Setup Assistant.
+
+**A run.** `scripts/uitest-vm.sh` clones the image, boots the clone with no window, copies the build and the daemon in over SSH, runs `Tests/ui/run.py --foreground`, copies the results back and deletes the clone. Every run therefore starts from the same machine. `KEEP_VM=1` keeps the clone and prints how to log in to it. The daemon under test is `bin/loomd` in `LOOM_CHECKOUT`. The cluster's certificates are made by the `loom` and `loomd` installed under `~/.local/lib/loom` (`LOOM_INSTALLED` names another place), as they are on the host.
+
+**Cost.** The installer is a 26 GB download, and the image takes about 38 GB with the tools in it. Tart keeps the installer in `~/.tart/cache`, and it can be deleted once the image exists. A clone shares the image's blocks and has 6 CPUs and 12 GB of memory while it runs. Apple's license allows two guests at once, so two runs can go side by side.
+
+**Baselines.** The guest owns the committed baselines, because its display, wallpaper and scroll bars never change. Retake them with `make uitest-vm LOOM_CHECKOUT=<loom> ARGS="--only appearance --update"`, copy `build/uitest-vm/baselines/` over `Tests/ui/baselines/`, and look at each one. A run on your own screen can differ from them.
+
+**What it cannot judge.** Frame timing. The guest draws through a virtual GPU, and `frames_hold_while_streaming` allows 5% of frames over 25 ms: three runs there gave one pass and two failures, at 5.2% and 8.0%. Judge that scenario on a real screen.
