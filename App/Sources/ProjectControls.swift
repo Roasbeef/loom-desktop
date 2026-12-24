@@ -1,5 +1,6 @@
 import LoomCore
 import LoomKit
+import LoomShell
 import MissionKit
 import SwiftUI
 
