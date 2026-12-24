@@ -40,10 +40,10 @@ this branch. `an_ask_is_answered_from_the_card_above_the_composer` and
 `the_session_menu_decides_only_the_armed_card_in_view` fail on `main` too, and
 `the_inbox_menu_follows_the_open_thread_and_a_thread_opens_in_its_own_window` is flaky on both.
 
-Left for the test VM (issue 25): look at a project page and a ticket at 880 and 1400 wide, light
-and dark, after the change that made the page fit the smallest window; retake the 1400 inbox
-baselines once the approval card is armed, since they show "Arming…" and can miss by 3.8%; and
-run the whole suite once on the head, since most screen scenarios ran before `ProjectDesk`.
+The test VM (issue 25) ran the whole suite at `7836e39`, and the page and a ticket fit at 880 and
+1400 wide, light and dark. The baselines here are from a Mac's own screen. The VM draws without a
+wallpaper tint, so its set, and the wait that keeps "Arming…" out of the inbox frames, belong with
+the VM's own change.
 
 Five Insights scenarios prove nothing on a test cluster, which holds no saved Insights:
 `a_daemon_with_the_flag_shows_a_head_and_a_row_for_each_session_it_holds`,
