@@ -119,6 +119,8 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
     card = next(each for each in shown["cards"] if each["id"] == pid)
     check(card["needing"] >= 1, f"the card says that something waits: {card}")
     heading = next(s for s in c.app.snap()["sidebar"]["Project"] if s["project"] == pid)
+    waiting = next((section["count"] for section in entry["work"] if section["title"] == "Needs you"), 0)
+    check(waiting == card["needing"], f"the page and the card agree: {waiting}, {card['needing']}")
     check(heading["needing"] == card["needing"], f"the heading and the card agree: {heading['needing']}, {card['needing']}")
 
     # The router and the worker are reached from the project, so the conversation list and the

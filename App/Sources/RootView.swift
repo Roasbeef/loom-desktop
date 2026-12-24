@@ -211,7 +211,7 @@ private struct SidebarView: View {
                     // Each project's own row says what waits in it, so this counts only
                     // while those rows are not drawn.
                     Label("Projects", systemImage: "square.stack")
-                        .badge(grouping == .project ? 0 : model.projectStates.reduce(0) { $0 + ProjectRule.needing($1.summary) })
+                        .badge(grouping == .project ? 0 : model.projectCards.reduce(0) { $0 + $1.needing })
                         .tag(SidebarItem.place(.projects))
                 }
                 Label("Agent feed", systemImage: "list.bullet.rectangle")

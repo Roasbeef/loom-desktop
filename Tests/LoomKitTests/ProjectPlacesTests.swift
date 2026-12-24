@@ -160,10 +160,12 @@ final class ProjectPlacesTests: XCTestCase {
         let state = project([ticket("ask", "person/answer"), ticket("read", "person/check"), ticket("run", "working", session: "w")])
         let sections = work(state, [record("s"), record("t")], [activity("s", "working")], needing: ["w", "router"])
         let card = ProjectPlaces.card(state, work: sections)
-        XCTAssertEqual(card.needing, 4)
+        XCTAssertEqual(card.needing, 3, "work to read is not what the inbox's badge counts")
+        XCTAssertEqual(card.reviewing, 1)
+        XCTAssertEqual(card.waiting, "3 need you \u{00B7} 1 to review")
         XCTAssertEqual(card.working, 1)
         XCTAssertEqual(card.sessions, 2, "neither the router nor a worker is one of the owner's sessions")
-        XCTAssertEqual(card.words, "1 working \u{00B7} 2 sessions")
+        XCTAssertEqual(card.words, "1 to review \u{00B7} 1 working \u{00B7} 3 tickets \u{00B7} 2 sessions")
     }
 
     func testACardCountsWaitingTicketsTheBoardDidNotCarry() {
@@ -171,11 +173,25 @@ final class ProjectPlacesTests: XCTestCase {
         XCTAssertEqual(ProjectPlaces.card(past, work: work(past, [])).needing, 4)
         let unread = ProjectState(summary: summary(extra: ["needs_person": 2]), page: nil)
         XCTAssertEqual(ProjectPlaces.card(unread, work: work(unread, [])).needing, 2)
+
+        let mixed = project(
+            [ticket("ask", "person/answer"), ticket("read", "person/check")], total: 30,
+            extra: ["counts": ["person/answer": 2, "person/check": 3, "working": 4]]
+        )
+        let card = ProjectPlaces.card(mixed, work: work(mixed, []))
+        XCTAssertEqual([card.needing, card.reviewing], [2, 3], "each ticket past the board counts in its own lane")
+    }
+
+    func testACardOfEndedWorkDoesNotReadAsUnused() {
+        let done = project([ticket("a", "ended/closed"), ticket("b", "ended/closed")])
+        XCTAssertEqual(ProjectPlaces.card(done, work: work(done, [])).words, "2 tickets")
+        XCTAssertEqual(ProjectPlaces.card(project(), work: []).words, "No work yet")
+        XCTAssertEqual(ProjectPlaces.card(project(), work: []).waiting, "Nothing needs you")
     }
 
     func testCardsAreInOrderOfActivityAndASearchKeepsEveryWord() {
         func card(_ id: String, _ name: String, _ last: Int?, needing: Int = 0) -> ProjectCard {
-            ProjectCard(id: id, name: name, about: "the \(name) work", needing: needing, working: 0, sessions: 1, lastMs: last)
+            ProjectCard(id: id, name: name, about: "the \(name) work", needing: needing, reviewing: 0, working: 0, tickets: 0, sessions: 1, lastMs: last)
         }
         let cards = [card("1", "zed", nil, needing: 5), card("2", "Beta", 1), card("3", "alpha", 1), card("4", "new", 2)]
         XCTAssertEqual(ProjectPlaces.ordered(cards).map(\.id), ["4", "3", "2", "1"])
@@ -187,7 +203,7 @@ final class ProjectPlacesTests: XCTestCase {
 
     func testProjectsHeadTheSidebarAndLooseSessionsFollowByFolder() {
         let cards = [("p2", "zed"), ("p1", "Loom")].map {
-            ProjectCard(id: $0.0, name: $0.1, about: "", needing: $0.0 == "p1" ? 2 : 0, working: 0, sessions: 0, lastMs: nil)
+            ProjectCard(id: $0.0, name: $0.1, about: "", needing: $0.0 == "p1" ? 2 : 0, reviewing: 0, working: 0, tickets: 0, sessions: 0, lastMs: nil)
         }
         func sections(filter: String? = nil) -> [SidebarSection] {
             SidebarRows.sections(

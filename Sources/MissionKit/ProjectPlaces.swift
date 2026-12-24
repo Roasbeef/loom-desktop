@@ -85,8 +85,13 @@ public struct ProjectCard: Sendable, Equatable, Identifiable {
     public let name: String
     /// The owner's description, or the folder when there is none.
     public let about: String
+    /// What waits on an answer or a decision of the owner's, as the inbox's badge counts it.
+    /// Work to read is `reviewing`, so the two never disagree.
     public let needing: Int
+    public let reviewing: Int
     public let working: Int
+    /// Every ticket the project has had, the ended ones too.
+    public let tickets: Int
     public let sessions: Int
     public let lastMs: Int?
 
@@ -94,9 +99,19 @@ public struct ProjectCard: Sendable, Equatable, Identifiable {
     /// draws that apart and in amber.
     public var words: String {
         var parts: [String] = []
+        if reviewing > 0 { parts.append("\(reviewing) to review") }
         if working > 0 { parts.append("\(working) working") }
-        parts.append(sessions == 1 ? "1 session" : "\(sessions) sessions")
-        return parts.joined(separator: " \u{00B7} ")
+        if tickets > 0 { parts.append(tickets == 1 ? "1 ticket" : "\(tickets) tickets") }
+        if sessions > 0 { parts.append(sessions == 1 ? "1 session" : "\(sessions) sessions") }
+        return parts.isEmpty ? "No work yet" : parts.joined(separator: " \u{00B7} ")
+    }
+
+    /// What waits on the owner, for the line under a page's title.
+    public var waiting: String {
+        var parts: [String] = []
+        if needing > 0 { parts.append(needing == 1 ? "1 needs you" : "\(needing) need you") }
+        if reviewing > 0 { parts.append("\(reviewing) to review") }
+        return parts.isEmpty ? "Nothing needs you" : parts.joined(separator: " \u{00B7} ")
     }
 }
 
@@ -166,7 +181,10 @@ public enum ProjectPlaces {
             default: group = .idle
             }
         }
-        let said = ticket.question?.text ?? ticket.failure
+
+        // The daemon's word leads, and a ticket with nothing of its own to say is explained.
+        let explained: String? = group == .ended ? nil : ProjectRule.gloss(ticket.stage)
+        let said = ticket.question?.text ?? ticket.failure ?? explained
         let detail = [ticket.stage.word, waitingWorker == nil ? said.map(InboxRule.oneLine) : "the worker waits for you"]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
         return ProjectWorkItem(
@@ -210,13 +228,16 @@ public enum ProjectPlaces {
         let listed = all.filter { $0.id.hasPrefix("session/") && $0.id != router }
 
         // A board carries one page. The tickets that wait beyond it are counted, not listed.
-        let needing = items(.needsYou).count + items(.toReview).count + ProjectRule.leftOutWaiting(project)
+        let unlisted = ProjectRule.unlistedWaiting(project)
+        let counted = project.summary.counts.values.reduce(0, +)
         return ProjectCard(
             id: project.id,
             name: project.summary.name,
             about: project.summary.about.map(InboxRule.oneLine) ?? FolderPicker.abbreviate(project.summary.workspace),
-            needing: project.page == nil ? max(needing, ProjectRule.needing(project.summary)) : needing,
+            needing: items(.needsYou).count + unlisted.answering,
+            reviewing: items(.toReview).count + unlisted.reviewing,
             working: items(.working).count,
+            tickets: max(counted, project.page?.tickets.count ?? 0),
             sessions: listed.count,
             lastMs: latest(all.map(\.atMs) + [project.summary.createdMs])
         )

@@ -32,7 +32,7 @@ struct ProjectPage: View {
         }
         .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(project.summary.name)
-        .navigationSubtitle(ProjectRule.health(project.summary))
+        .navigationSubtitle(ProjectPlaces.card(project, work: model.projectWork(project)).waiting)
         .inspector(isPresented: $model.showsProjectPane) {
             ProjectSidePane(project: project)
                 .inspectorColumnWidth(min: 280, ideal: 350, max: 560)

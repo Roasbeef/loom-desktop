@@ -1139,7 +1139,7 @@ enum ProjectsSnapshot {
                     "counts": project.summary.counts, "countWords": ProjectRule.countWords(project.summary),
                     "needing": ProjectRule.needing(project.summary), "read": project.page != nil,
                     "work": model.projectWork(project).map { section -> [String: Any] in
-                        ["title": section.group.title, "rows": section.items.map { ["id": $0.id, "title": $0.title, "detail": $0.detail] }]
+                        ["title": section.group.title, "count": section.items.count, "rows": section.items.map { ["id": $0.id, "title": $0.title, "detail": $0.detail] }]
                     },
                     "tickets": (project.page?.tickets ?? []).map { ticket -> [String: Any] in
                         [
