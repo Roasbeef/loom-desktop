@@ -273,7 +273,9 @@ public enum ProjectRule {
 
     /// How many of a project's tickets need a person, from the list's counts.
     public static func needing(_ summary: ProjectSummary) -> Int {
-        summary.stages.filter(\.stage.needsPerson).reduce(0) { $0 + $1.count }
+        // The engine's own count, from a daemon that sends it, before one derived from stage words.
+        if let told = summary.needsPerson { return told }
+        return summary.stages.filter(\.stage.needsPerson).reduce(0) { $0 + $1.count }
     }
 
     /// The line a healthy board shows.
