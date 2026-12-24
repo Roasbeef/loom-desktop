@@ -234,6 +234,8 @@ public struct InboxRow: Sendable, Equatable, Identifiable {
     /// When the wait began, in Unix milliseconds, from the daemon's own record.
     /// Ordering a feed item reads it, so the order needs no clock.
     public let since: Int?
+    /// The ticket as the board carried it, for a ticket's row.
+    let ticket: ProjectTicket?
     public var id: String { subject.key }
     public var sessionID: String { subject.sessionID }
 
@@ -245,8 +247,9 @@ public struct InboxRow: Sendable, Equatable, Identifiable {
 
     init(
         subject: InboxSubject, kind: InboxKind, group: InboxGroup, name: String, sortName: String? = nil, head: String,
-        since: Int?, now: Int
+        since: Int?, now: Int, ticket: ProjectTicket? = nil
     ) {
+        self.ticket = ticket
         self.subject = subject
         self.kind = kind
         self.group = group
@@ -597,7 +600,7 @@ public enum InboxRule {
             return InboxRow(
                 subject: .ticket(project: ref.project, ticket: ref.ticket.id), kind: .ticket(lane),
                 group: group(of: .ticket(lane)), name: ProjectRule.titleWords(ref.ticket), head: ProjectRule.head(ref),
-                since: ref.ticket.openedMs, now: now
+                since: ref.ticket.openedMs, now: now, ticket: ref.ticket
             )
         }
     }
@@ -820,7 +823,7 @@ public enum InboxRule {
 extension InboxRow {
     /// The same row with its age counted to `now`.
     fileprivate func aged(now: Int) -> InboxRow {
-        InboxRow(subject: subject, kind: kind, group: group, name: name, sortName: sortName, head: head, since: since, now: now)
+        InboxRow(subject: subject, kind: kind, group: group, name: name, sortName: sortName, head: head, since: since, now: now, ticket: ticket)
     }
 
     /// Whether the row is an item of the attention feed rather than a session's

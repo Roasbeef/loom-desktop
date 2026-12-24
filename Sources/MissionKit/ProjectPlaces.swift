@@ -298,7 +298,7 @@ public enum ProjectPlaces {
 
     /// A reservation without a failure is a create still in flight, and a moved session is
     /// this daemon's tombstone. Neither is work a person can open.
-    private static func isListed(_ record: SessionRecord) -> Bool {
+    static func isListed(_ record: SessionRecord) -> Bool {
         if record.hasMoved { return false }
         if case .reserved(let failure) = record.state { return failure != nil }
         return true
