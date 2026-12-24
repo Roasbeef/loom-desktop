@@ -300,6 +300,10 @@ private struct ProjectContext: View {
                 router(project)
                 declined(project)
                 ProjectSettingsView(project: project.id)
+                if project.summary.keepsMembers {
+                    Divider()
+                    Button("Archive Project\u{2026}") { model.archivingProject = project.summary }.buttonStyle(.bordered)
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

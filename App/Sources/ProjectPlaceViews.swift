@@ -229,9 +229,13 @@ struct ProjectDetailsSheet: View {
             TextEditor(text: field(.instructions))
                 .font(Theme.body)
                 .scrollContentBackground(.hidden)
-                .padding(6)
+                // The editor insets its text by itself, so less is added here to start its
+                // words where the fields above start theirs.
+                .padding(.vertical, 5)
+                .padding(.horizontal, 2)
                 .frame(minHeight: 160, idealHeight: 220, maxHeight: 360)
-                .background(Theme.tint, in: .rect(cornerRadius: Theme.radiusInner))
+                .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)) }
                 .accessibilityLabel("Project instructions")
             Text(ProjectWording.instructionsNote).font(Theme.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -248,14 +252,16 @@ struct ProjectDetailsSheet: View {
         }
     }
 
+    @ViewBuilder
     private var footer: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            if let notice = profile.notice {
-                Text(verbatim: notice.words).font(Theme.caption)
-                    .foregroundStyle(notice.kind == .refused ? AnyShapeStyle(Theme.failure) : AnyShapeStyle(.secondary))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("project-details-result")
-            }
+        // A line of its own, because a clash takes a sentence or two.
+        if let notice = profile.notice {
+            Text(verbatim: notice.words).font(Theme.caption)
+                .foregroundStyle(notice.kind == .refused ? AnyShapeStyle(Theme.failure) : AnyShapeStyle(.secondary))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("project-details-result")
+        }
+        HStack(spacing: 10) {
             Spacer(minLength: 0)
             if !profile.changes.isEmpty, !profile.isSaving {
                 Button("Put Back") { model.tellCabinet(ofProject: project, .discard(project: project)) }
@@ -289,10 +295,7 @@ struct ProjectInstructionsPreview: View {
                     Text(verbatim: held).font(Theme.body).lineLimit(8).textSelection(.enabled)
                 }
             }
-            HStack(spacing: 8) {
-                Button("Edit Details\u{2026}") { model.projectSheet = .details(project: project.id) }.buttonStyle(.bordered)
-                Button("Archive Project\u{2026}") { model.archivingProject = project }.buttonStyle(.bordered)
-            }
+            Button("Edit Details\u{2026}") { model.projectSheet = .details(project: project.id) }.buttonStyle(.bordered)
         }
         .task(id: project.id) { model.tellCabinet(ofProject: project.id, .show(project: project.id)) }
     }
