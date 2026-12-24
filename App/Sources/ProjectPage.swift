@@ -45,12 +45,13 @@ struct ProjectPage: View {
         .task(id: ProjectPlaces.lane(router: router)) {
             if let router = ProjectPlaces.lane(router: router) { model.daemon(holding: router)?.attach(router) }
         }
-        .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(project.summary.name)
         .navigationSubtitle(ProjectPlaces.card(project, work: model.projectWork(project)).waiting)
         .inspector(isPresented: $model.showsProjectPane) {
             ProjectSidePane(project: project)
-                .inspectorColumnWidth(min: 280, ideal: 350, max: 560)
+                // The smallest window has room for no more than this beside the sidebar.
+                .inspectorColumnWidth(min: 260, ideal: 300, max: 560)
         }
         .toolbar {
             if isTicket {

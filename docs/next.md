@@ -35,9 +35,17 @@ work and context. On a Mac at `76995e6` the 830 unit, simulation and host tests 
 project, sidebar and worktree scenarios passed (two of them only on a newer daemon than the
 harness build, which does not serve `projects.settings`).
 
-Left before it is done: the scenarios that need the screen or the focus have not run on
-this layout, and the matrix baselines need retaking, because the sidebar changed in every
-frame. `an_executor_loss_is_reported` still fails when run alone, here and on `main`; it
+The scenarios that need the screen or the focus ran at `b36fc48`, and none failed because of
+this branch. `an_ask_is_answered_from_the_card_above_the_composer` and
+`the_session_menu_decides_only_the_armed_card_in_view` fail on `main` too, and
+`the_inbox_menu_follows_the_open_thread_and_a_thread_opens_in_its_own_window` is flaky on both.
+
+Left for the test VM (issue 25): look at a project page and a ticket at 880 and 1400 wide, light
+and dark, after the change that made the page fit the smallest window; retake the 1400 inbox
+baselines once the approval card is armed, since they show "Arming…" and can miss by 3.8%; and
+run the screen scenarios of the project pages once on the head.
+
+`an_executor_loss_is_reported` still fails when run alone, here and on `main`; it
 passes once a session has run on that executor, so it depends on the run order.
 
 The first version kept the request's rules in the view, and a lost "Posted" was the cost.
