@@ -27,6 +27,18 @@ Its in-flight items either landed in the parity work below or moved to
 | Projects slice 1: the Projects destination, project tickets as inbox threads, a ticket's pane with the daemon's controls, the router page | branch `native/projects` | PR open. Create, settings, the composer and the diff are the next slices. Parity rows PJ-01 to PJ-06; PJ-06 (a log of what the router decided) is `no` because the daemon serves no such read. |
 | Slice 5 (notifications) | `docs/native-pass.md` | PR open on `native/notifications`. |
 
+### Projects first (2026-12-24)
+
+Branch `wip/project-thread-qqm7lv`. The sidebar groups by project by default, Projects is a
+gallery, and a project's page is its router's conversation with a composer and a pane of
+work and context. It was written on Linux, where the libraries build and the views do not,
+so the app target, the UI scenarios and the matrix baselines (the sidebar changed on every
+frame) are unproven until they run on a Mac. Parity rows HM-01, PJ-01, PJ-05, PJ-09 and
+PJ-11 to PJ-13 are `code` until then.
+
+Next here is PJ-14, once a daemon serves loom's protocol-change/138: the details editor
+needs a core value, because an update echoes a revision and can meet a conflict.
+
 ### The attention inbox port
 
 The web view's attention inbox (Loom #1316) is ported in two PRs:

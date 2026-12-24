@@ -138,12 +138,18 @@ Rules the views follow:
   the daemon reports no such time, and it stays blank until a change is seen. A folded
   run never says "wrote" about a call that failed.
 
-Four screens, plus a palette:
+Five screens, plus a palette:
 
 - **Inbox** merges approvals, failed runs and unhealthy machines with dependents,
   across every connected daemon.
 - **Mission Control** leads with what needs you, answerable in place, then one strip
   per agent. A session whose latest reply is unread reads bold.
+- **Projects** is a gallery of cards, and a project's page is its conversation: the
+  router's transcript over one composer that asks the project for work or starts a
+  session in it. The pane beside it lists the project's work by whose move it is, and
+  its context. A ticket opens in the middle and the work stays beside it. The sidebar
+  lists the same projects with their sessions under them, so a row keeps its place
+  when its status changes.
 - **Session** shows the transcript, approvals above the composer, steer and stop while
   busy, and an inspector with the worktree's changes, every agent, and usage.
 - **Machines** shows each daemon's view of its nodes and what depends on each.
@@ -161,7 +167,7 @@ reference client: only filesystem and full-network grants, and never a mixed req
 |---|---|
 | ⌘K | Command palette |
 | ⌘N, ⇧⌘N | New agent, connect a daemon |
-| ⌘1, ⌘2, ⌘3 | Inbox, Mission Control, Machines |
+| ⌘1, ⌘2, ⌘3, ⌘4, ⌘5 | Inbox, Mission Control, Machines, Agent feed, Projects |
 | ⌘J | Next session needing you |
 | ↩ | Send, or queue behind the running turn |
 | ⌘↩ | Send, or steer the running turn |
