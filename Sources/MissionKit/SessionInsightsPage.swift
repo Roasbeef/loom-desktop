@@ -5,7 +5,7 @@ import LoomKit
 // (docs/design-notes/session-insights.md, sections 9.2 and 9.3 in Loom). Both are drawn
 // from the same page value, which is worked out here from what the feed read for one
 // session and never from a second read of its own. The words, the order of the groups
-// and the fold are `InsightsRule`'s, so the tab and the Agent feed cannot disagree
+// and the fold are `InsightsRule`'s, so the tab and Now cannot disagree
 // about the same card.
 //
 // ## Flow

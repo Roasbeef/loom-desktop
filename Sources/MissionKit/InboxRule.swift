@@ -16,18 +16,16 @@ import LoomKit
 // `InboxRule.board` is the one entry point the app reads: it turns threads and feed
 // rows into rows with `rows`, puts them in groups with `sections`, counts them with
 // `tally`, and keeps the three together as an `InboxBoard`. Every surface that
-// shows a number or a list of what needs the owner (the Inbox's badge, the window's
-// subtitle, the Dock badge, the menu bar, the notifier, "Next Session Needing You",
-// Mission Control's Needs You block, the sidebar's Needs You group and the inbox
-// itself) reads that one board, so two surfaces cannot disagree. `folderEntries`,
-// `visible` and `shownFolder` decide what the rail offers and what the list draws;
-// `selection` names the open thread; `headline` and `countNote` say what the counts
-// read.
+// shows a number or a list of what needs the owner (Now's badge in the sidebar and
+// its headline, the window's subtitle, the Dock badge, the menu bar, the notifier,
+// "Next Session Needing You" and the sidebar's Needs You group) reads that one
+// board, so two surfaces cannot disagree. `selection` names the open thread;
+// `headline` and `countNote` say what the counts read.
 //
 // "Needs you" counts approvals, asks, stuck strands and failed runs, which are the
 // rows the web's "Needs you" band draws. An unhealthy machine is not one of them:
-// the web classifier has no such kind, so this app does not count it. The inbox
-// still lists a sick machine in a "Machines" section of its own, which the board
+// the web classifier has no such kind, so this app does not count it. Now
+// still lists a sick machine as a row of its own, which the board
 // does not carry and no count includes.
 //
 // ## Where this departs from the web
@@ -124,35 +122,6 @@ public enum InboxGroup: Int, Sendable, CaseIterable, Comparable {
         case .finds: return "noticed outside the task"
         case .updates: return "working, nothing asked; message them here"
         case .quiet: return "no one is waiting on you"
-        }
-    }
-}
-
-/// The folders of the rail. A folder narrows the list and tells the daemon
-/// nothing.
-public enum InboxFolder: Sendable, CaseIterable, Equatable, Hashable {
-    case everything, needing, reviewing, finding, updating
-
-    /// The words of a folder: "Everything, by need" for the one that shows every
-    /// group, and the group's own name for the others.
-    public var title: String {
-        switch self {
-        case .everything: return "Everything, by need"
-        case .needing: return "Needs you"
-        case .reviewing: return "To review"
-        case .finding: return "Finds"
-        case .updating: return "Updates"
-        }
-    }
-
-    /// The group a folder shows, or nil for the folder that shows all of them.
-    var group: InboxGroup? {
-        switch self {
-        case .everything: return nil
-        case .needing: return .needsYou
-        case .reviewing: return .toReview
-        case .finding: return .finds
-        case .updating: return .updates
         }
     }
 }
@@ -308,7 +277,7 @@ public enum InboxSaved: Sendable, Equatable {
 /// Everything the app shows about what needs the owner, decided once. The rows, the
 /// groups they sit in and the counts come from one call to `InboxRule.board`, so
 /// the badges, the subtitle, the Dock tile, the menu bar, the notifier, the jump to
-/// the next session, Mission Control, the sidebar and the inbox read the same
+/// the next session, Now and the sidebar read the same
 /// values and cannot differ.
 public struct InboxBoard: Sendable, Equatable {
     /// The groups that hold any row, in the order the inbox draws them.
@@ -687,33 +656,6 @@ public enum InboxRule {
     private static func precedes(_ a: String, _ b: String, then c: String, _ d: String) -> Bool {
         if a != b { return a.utf8.lexicographicallyPrecedes(b.utf8) }
         return c.utf8.lexicographicallyPrecedes(d.utf8)
-    }
-
-    // MARK: Folders
-
-    /// The folders the rail offers and their counts. "Everything, by need" is
-    /// always first and carries no count; each other folder is offered only while
-    /// its group holds a row, and its count is the number of rows its band draws.
-    public static func folderEntries(_ sections: [InboxSection]) -> [(folder: InboxFolder, count: Int?)] {
-        [(InboxFolder.everything, nil)] + [InboxFolder.needing, .reviewing, .finding, .updating].compactMap { folder in
-            let count = sections.first { $0.group == folder.group }?.count ?? 0
-            return count > 0 ? (folder, count) : nil
-        }
-    }
-
-    /// The folder the list is narrowed to: the chosen one while its group holds a
-    /// row, and "Everything, by need" once it has emptied, so a list never draws as
-    /// blank under a folder the rail no longer offers.
-    public static func shownFolder(chosen: InboxFolder, sections: [InboxSection]) -> InboxFolder {
-        folderEntries(sections).contains { $0.folder == chosen } ? chosen : .everything
-    }
-
-    /// The sections a folder draws. "Everything, by need" draws every group; any
-    /// other folder draws its own. "Waiting" and the folded quiet line have no
-    /// folder of their own, so they show only under "Everything, by need".
-    public static func visible(_ sections: [InboxSection], in folder: InboxFolder) -> [InboxSection] {
-        guard let group = folder.group else { return sections }
-        return sections.filter { $0.group == group }
     }
 
     // MARK: Selection

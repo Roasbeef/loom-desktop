@@ -203,14 +203,12 @@ final class ProjectPlacesTests: XCTestCase {
         XCTAssertEqual(ProjectPlaces.card(project(), work: []).waiting, "Nothing needs you")
     }
 
-    func testCardsAreInOrderOfActivityAndASearchKeepsEveryWord() {
+    func testCardsAreInOrderOfActivity() {
         func card(_ id: String, _ name: String, _ last: Int?, needing: Int = 0) -> ProjectCard {
             ProjectCard(id: id, name: name, about: "the \(name) work", needing: needing, reviewing: 0, working: 0, tickets: 0, sessions: 1, lastMs: last)
         }
         let cards = [card("1", "zed", nil, needing: 5), card("2", "Beta", 1), card("3", "alpha", 1), card("4", "new", 2)]
         XCTAssertEqual(ProjectPlaces.ordered(cards).map(\.id), ["4", "3", "2", "1"])
-        XCTAssertEqual(ProjectPlaces.matching(cards, query: " ALPHA work ").map(\.id), ["3"])
-        XCTAssertEqual(ProjectPlaces.matching(cards, query: "").count, 4)
     }
 
     // MARK: Sidebar

@@ -8,9 +8,8 @@
 ////
 //// ## Flow
 ////
-//// `InboxRule.settle` runs after every refresh. `InboxRule.open` and
-//// `InboxRule.narrow` run on the owner's own choices, a click on a row and a
-//// click on a folder.
+//// `InboxRule.settle` runs after every refresh. `InboxRule.open` runs on the
+//// owner's own choice, a click on a row.
 
 import Foundation
 
@@ -115,17 +114,6 @@ extension InboxRule {
     ) -> InboxOpening {
         let chosen = InboxOpening(selection: selection, held: nil, isResolved: false)
         return keep(chosen, rows: rows, machines: machines).flatMap { $0.isResolved ? nil : $0 } ?? opening
-    }
-
-    /// The owner chose a folder, whose list draws `visible`. An open thread the
-    /// folder does not draw would leave the pane and the highlight disagreeing, so
-    /// the folder's first thread opens, which is the owner's own click moving it. A
-    /// machine is listed under every folder and stays open.
-    public static func narrow(_ opening: InboxOpening, visible: [InboxRow], rows: [InboxRow], machines: [String]) -> InboxOpening {
-        guard case .thread(let subject)? = opening.selection else { return opening }
-        if visible.contains(where: { $0.subject == subject }) { return opening }
-        guard let next = visible.first else { return opening }
-        return open(.thread(next.subject), rows: rows, machines: machines)
     }
 
     private static func first(rows: [InboxRow], machines: [String]) -> InboxOpening {

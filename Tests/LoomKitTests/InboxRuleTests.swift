@@ -285,14 +285,9 @@ final class InboxRuleTests: XCTestCase {
             let shuffled = sections(threads.shuffled(using: &generator), feed: rows.shuffled(using: &generator), reviewing: reviewing)
             XCTAssertEqual(straight, shuffled)
 
-            // Every row is in exactly one section, and a folder's count is the number of
-            // rows its band draws.
+            // Every row is in exactly one section.
             let all = InboxRule.rows(threads: threads, feed: Dictionary(uniqueKeysWithValues: rows.map { ($0.sessionID, $0) }), reviewing: reviewing, now: 10_000_000)
             XCTAssertEqual(straight.reduce(0) { $0 + $1.count }, all.count)
-            for entry in InboxRule.folderEntries(straight) {
-                guard let count = entry.count else { continue }
-                XCTAssertEqual(count, InboxRule.visible(straight, in: entry.folder).first?.count)
-            }
         }
     }
 
@@ -375,45 +370,6 @@ final class InboxRuleTests: XCTestCase {
         let ms = 1_763_400_000_000
         XCTAssertEqual(ClockTime.local(ms), ClockTime.words(ms, in: .current))
         XCTAssertEqual(ThreadRule.render([.clock(ms)]), ClockTime.words(ms, in: .current))
-    }
-
-    // MARK: Folders
-
-    private func mixed() -> [InboxSection] {
-        sections([
-            thread("b", "approval", activity("needs_you", approvals: 1, message: "Approve the push?")),
-            thread("a", "finished", activity("idle", message: "Done.")),
-            thread("c", "working", activity("working", glances: [("", "reading the spec")])),
-        ])
-    }
-
-    /// Ports `only_the_groups_that_hold_something_have_a_folder_test`.
-    func testOnlyTheGroupsThatHoldSomethingHaveAFolder() {
-        let entries = InboxRule.folderEntries(mixed())
-        XCTAssertEqual(entries.map(\.folder), [.everything, .needing, .updating])
-        XCTAssertEqual(entries.map { $0.count }, [nil, 1, 1])
-        XCTAssertEqual(entries.map(\.folder.title), ["Everything, by need", "Needs you", "Updates"])
-    }
-
-    /// Ports `a_press_narrows_the_list_and_everything_clears_it_test`: Waiting and the
-    /// folded line have no folder, so they show only under Everything.
-    func testAFolderNarrowsTheListAndEverythingClearsIt() {
-        let all = mixed()
-        XCTAssertEqual(InboxRule.visible(all, in: .updating).map(\.group), [.updates])
-        XCTAssertEqual(InboxRule.visible(all, in: .needing).map(\.group), [.needsYou])
-        XCTAssertEqual(InboxRule.visible(all, in: .everything).map(\.group), [.needsYou, .waiting, .updates])
-    }
-
-    /// Ports `a_press_for_an_unlisted_folder_changes_nothing_test` and
-    /// `an_emptied_folder_draws_as_everything_test`.
-    func testAnUnlistedOrEmptiedFolderShowsEverything() {
-        let all = mixed()
-        XCTAssertEqual(InboxRule.shownFolder(chosen: .reviewing, sections: all), .everything)
-        XCTAssertEqual(InboxRule.shownFolder(chosen: .finding, sections: all), .everything)
-        XCTAssertEqual(InboxRule.shownFolder(chosen: .updating, sections: all), .updating)
-
-        let emptied = sections([thread("c", "working", activity("idle"))])
-        XCTAssertEqual(InboxRule.shownFolder(chosen: .updating, sections: emptied), .everything)
     }
 
     // MARK: The board
@@ -669,19 +625,6 @@ final class InboxRuleTests: XCTestCase {
         XCTAssertEqual(InboxRule.settle(healed, rows: [], machines: [], place: .elsewhere), .none)
     }
 
-    /// A folder that emptied is drawn as Everything, and the model forgets it, so a
-    /// later item in that folder does not narrow the list again unasked.
-    func testAnEmptiedFolderIsForgottenWhenItFillsAgain() {
-        let needing = sections([thread("n", "need", activity("needs_you", approvals: 1))])
-        let working = sections([thread("w", "work", activity("working"))])
-        var chosen = InboxFolder.needing
-        XCTAssertEqual(InboxRule.shownFolder(chosen: chosen, sections: needing), .needing)
-
-        chosen = InboxRule.shownFolder(chosen: chosen, sections: working)
-        XCTAssertEqual(chosen, .everything)
-        XCTAssertEqual(InboxRule.shownFolder(chosen: chosen, sections: needing), .everything)
-    }
-
     /// A machine behaves as a thread does: it stays open when it recovers, marked resolved.
     func testAMachineStaysOpenWhenItRecovers() {
         let opening = InboxRule.open(.machine("m"), rows: [], machines: ["m"])
@@ -689,26 +632,6 @@ final class InboxRuleTests: XCTestCase {
         let healed = InboxRule.settle(opening, rows: [], machines: [])
         XCTAssertEqual(healed.selection, .machine("m"))
         XCTAssertTrue(healed.isResolved)
-    }
-
-    /// A folder click moves the open thread only when the folder does not draw it.
-    func testAFolderMovesTheOpenThreadOnlyWhenItDoesNotDrawIt() {
-        let all = sections([thread("w", "work", activity("working")), thread("n", "need", activity("needs_you", approvals: 1))])
-        let every = InboxRule.selectable(all)
-        let needing = InboxRule.selectable(InboxRule.visible(all, in: .needing))
-
-        let onWork = InboxRule.open(.thread(.session("w")), rows: every, machines: [])
-        let moved = InboxRule.narrow(onWork, visible: needing, rows: every, machines: [])
-        XCTAssertEqual(moved.selection, .thread(.session("n")))
-
-        let onNeed = InboxRule.open(.thread(.session("n")), rows: every, machines: [])
-        XCTAssertEqual(InboxRule.narrow(onNeed, visible: needing, rows: every, machines: []), onNeed)
-
-        let machine = InboxRule.open(.machine("m"), rows: every, machines: ["m"])
-        XCTAssertEqual(InboxRule.narrow(machine, visible: needing, rows: every, machines: ["m"]), machine)
-
-        // A folder that draws nothing leaves the choice alone.
-        XCTAssertEqual(InboxRule.narrow(onWork, visible: [], rows: every, machines: []), onWork)
     }
 
     /// Property: over any sequence of refreshes that keep the open thread listed, the
