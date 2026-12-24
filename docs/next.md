@@ -43,7 +43,14 @@ this branch. `an_ask_is_answered_from_the_card_above_the_composer` and
 Left for the test VM (issue 25): look at a project page and a ticket at 880 and 1400 wide, light
 and dark, after the change that made the page fit the smallest window; retake the 1400 inbox
 baselines once the approval card is armed, since they show "Arming…" and can miss by 3.8%; and
-run the screen scenarios of the project pages once on the head.
+run the whole suite once on the head, since most screen scenarios ran before `ProjectDesk`.
+
+Five Insights scenarios prove nothing on a test cluster, which holds no saved Insights:
+`a_daemon_with_the_flag_shows_a_head_and_a_row_for_each_session_it_holds`,
+`a_refresh_that_ends_early_keeps_what_the_page_showed`,
+`the_inbox_reads_insights_while_it_is_shown_and_a_count_is_never_zero`,
+`deleting_a_sessions_insights_asks_first_and_says_what_it_removes` and
+`the_feed_header_says_why_nothing_can_be_marked_and_a_session_fills_the_page`.
 
 `an_executor_loss_is_reported` still fails when run alone, here and on `main`; it
 passes once a session has run on that executor, so it depends on the run order.
