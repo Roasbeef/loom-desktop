@@ -357,7 +357,7 @@ struct TicketPane: View {
                 }
                 HStack(spacing: 10) {
                     if reader.review != nil {
-                        Button("Read Changes Again") { Task { await readChanges(ticket) } }.buttonStyle(.bordered)
+                        Button("Read Changes Again") { Task { await readChanges(ticket) } }.buttonStyle(.bordered).fixedSize()
                     }
                     Text(verbatim: ProjectRule.changesCaption).font(Theme.caption).foregroundStyle(.secondary)
                 }

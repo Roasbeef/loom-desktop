@@ -76,6 +76,7 @@ def the_projects_entry_is_in_the_sidebar_before_any_project_exists(c):
 
     # The sidebar rows carry no accessibility names, so the capture is the evidence for
     # the entry itself. The poll asks `projects.list` every few ticks, so it waits.
+    c.app.go("mission")
     c.app.see("Mission Control")
     time.sleep(10)
     shoot(c, "sidebar-no-project")

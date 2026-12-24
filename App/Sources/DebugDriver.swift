@@ -148,7 +148,9 @@ enum DebugDriver {
             case "inbox": model.destination = .inbox
             case "mission": model.destination = .mission
             case "machines": model.destination = .machines
-            case "projects": model.destination = .projects
+            case "projects":
+                // The sidebar's entry is the gallery, whichever project was open last.
+                model.openProjects()
             case "insights": model.destination = .insights
             case "session" where parts.count > 2: model.destination = .session(parts[2])
             default: break
@@ -187,6 +189,7 @@ enum DebugDriver {
             model.showsInspector = false
             model.showsProjectPane = true
             UserDefaults.standard.removeObject(forKey: "projectPaneTab")
+            model.projectSelection = nil
             for project in model.projectStates { model.tell(project.summary, .mode(.ask)) }
 
             // A scenario that failed with a sheet open must not swallow the next one's
@@ -194,6 +197,7 @@ enum DebugDriver {
             // leaves its binding set and the next sheet never appears.
             model.isDispatching = false
             model.isAddingDaemon = false
+            model.isCreatingProject = false
             model.actions.showsPeople = false
             try? await Task.sleep(for: .milliseconds(400))
             if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
