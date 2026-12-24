@@ -90,6 +90,10 @@ public struct SessionRecord: Sendable, Identifiable, Equatable {
     /// ticket's worker are listed with every other session, and a client that offers
     /// a list of conversations leaves them out and reaches a worker from its ticket.
     public let standing: ProjectStanding?
+    /// The project an ordinary session was put in, which the daemon states beside the
+    /// session and not as a standing (loom's protocol-change/138). A member is still one of
+    /// the owner's conversations and stays in every list a router or a worker is left out of.
+    public let membership: String?
     /// The worktree of its own the session was created with, which the daemon
     /// reports only for such a session (loom's protocol-change/133).
     public let worktree: SessionWorktree?
@@ -108,6 +112,7 @@ public struct SessionRecord: Sendable, Identifiable, Equatable {
         executorNode = body["executor_node"]?.string
         hasMoved = body["moved"] != nil
         standing = ProjectStanding(body["standing"])
+        membership = body["project"]?.string
         worktree = SessionWorktree(body["worktree"])
     }
 

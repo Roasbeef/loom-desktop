@@ -185,7 +185,6 @@ final class ProjectRuleTests: XCTestCase {
             ticket("c", "person/check"), ticket("a2", "person/answer"), ticket("e", "ended/closed"),
         ]
         XCTAssertEqual(ProjectRule.ordered(tickets).map(\.id), ["a1", "a2", "r", "c", "w", "e"])
-        XCTAssertEqual(ProjectRule.groups(tickets).map(\.stage.word), ["person/answer", "person/review", "person/check", "working", "ended/closed"])
     }
 
     func testAReviewOrACheckIsReadAndEveryOtherWaitingStageIsAnswered() {

@@ -1,0 +1,12 @@
+# test: ProjectDeskModelTests
+--- a/Sources/LoomCore/ProjectDesk.swift
++++ b/Sources/LoomCore/ProjectDesk.swift
+@@ -191,7 +191,7 @@
+         switch answer {
+         case .posted(let receipt):
+             notice = Notice(kind: .posted, words: ProjectPost.receiptWords(receipt))
+-            if ProjectPost.text(text) == sent.text { text = "" }
++            text = ""
+             return [.readBoard]
+         case .refused(let code, let message):
+             // Nothing was posted, so the next attempt is a new request.

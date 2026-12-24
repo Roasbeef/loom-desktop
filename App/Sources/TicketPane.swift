@@ -144,6 +144,9 @@ struct TicketPane: View {
     @Environment(AppModel.self) private var model
     let project: String
     let ticket: String
+    /// Where the reading column sits when the pane is wider than it is. The inbox reads from
+    /// the left, beside its list, and a project's page has the pane to itself.
+    var alignment = Alignment.leading
     @State private var reader = TicketReader()
 
     private var state: ProjectState? { model.projectStates.first { $0.id == project } }
@@ -204,7 +207,7 @@ struct TicketPane: View {
             }
             .padding(24)
             .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: alignment)
         }
     }
 
@@ -354,7 +357,7 @@ struct TicketPane: View {
                 }
                 HStack(spacing: 10) {
                     if reader.review != nil {
-                        Button("Read Changes Again") { Task { await readChanges(ticket) } }.buttonStyle(.bordered)
+                        Button("Read Changes Again") { Task { await readChanges(ticket) } }.buttonStyle(.bordered).fixedSize()
                     }
                     Text(verbatim: ProjectRule.changesCaption).font(Theme.caption).foregroundStyle(.secondary)
                 }

@@ -90,11 +90,15 @@ struct DispatchFormModel: SimSpec {
         case 13:
             createParameterChanged = "c\(arg % 2)" != world.form.fields.configuration
             _ = world.form.apply(.edit(.configuration("c\(arg % 2)")))
+        case 14:
+            let project: String? = arg % 3 == 0 ? nil : "p\(arg % 3)"
+            createParameterChanged = project != world.form.fields.project
+            _ = world.form.apply(.edit(.project(project)))
         default: try submit(&world)
         }
 
         // The key moves with every create parameter and with nothing else.
-        if kind != 9, kind != 10, kind != 11, kind != 12, kind != 14, kind != 15 {
+        if kind != 9, kind != 10, kind != 11, kind != 12, kind != 15 {
             let moved = world.form.requestKey != keyBefore
             if createParameterChanged, !moved, kind != 8 || world.form.fields.daemon != "local" {
                 throw Sim.Violation("O4", "a create parameter changed (edit \(kind)) and the key stayed \(keyBefore)")

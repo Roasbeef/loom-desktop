@@ -21,7 +21,8 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `InspectorTab.Offer(phase)` | `LoomCore/SessionInsightsOffer.swift` | whether the session panel offers its Insights tab: absent only when the feed's phase is `off`, present once it has read, unknown before | `SessionInsightsPane` hosts one `InsightsHost` per panel; `InspectorTab.shown` makes the tab list |
 | `InsightsTurnOn`, `InsightsReaders`, `SessionInsightsContent`, `SessionInsightsControls` | `LoomCore/InsightsTurnOn.swift`, `SessionInsightsPaneRule.swift` | the owner's consent flow for turning a session's Insights on (a probe that reads the route's recipient, then an approval of exactly that recipient, asked again when the route changes), which of its states the panel is in, which controls only the owner gets, and when the shared inbox host opens (the first reader) and closes (the last) | `LoomShell/InsightsTurnOnHost` sends the two presses; `SessionInsightsPane` draws. It has unit, host and contract tests and no sim model: its state is seven phases with one press out at a time, and a unit test per transition covers them, where a swarm would add no schedules a person can make |
 | `Readers` | `LoomCore/Readers.swift` | which background reads are due, within the daemon's budgets | `LoomShell/ReadHost`; the thread pane, the update cards, the rail, an ask's record, the jobs tab and the side question hold surfaces there |
-| `DispatchForm` | `LoomCore/DispatchForm.swift` | the new-session form's rules and its idempotency key | `DispatchSheet` |
+| `DispatchForm` | `LoomCore/DispatchForm.swift` | the new-session form's rules and its idempotency key | `DispatchSheet`; a project's page, inside its `ProjectDesk` |
+| `ProjectDesk` | `LoomCore/ProjectDesk.swift` | a project page's composer: when a request is posted and under which id, what is said of it, what stays typed, whether a session it started takes the window, and that a declined message is queued once | `LoomShell/ProjectDeskHost`, one desk per project |
 
 A core value has no `async`, no clock, no timer and no OS call. `scripts/core-purity.sh` fails
 `make test` if anything under `Sources/LoomCore` (and `LoomKit/ControlLane.swift`) names one, as
@@ -38,7 +39,7 @@ daemon has pushed a frame to the lane and 5 s after (section 8, "Timeouts").
 
 | Component | In a simulation |
 | --- | --- |
-| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `Readers`, `InsightsFeed`, `DispatchForm`, `InboxRule`, `Notices` | production, unchanged |
+| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectPlaces`, `InboxRule`, `Notices` | production, unchanged |
 | a socket | a FIFO of frames with faults at both ends |
 | the daemon | `FakeDaemon` (session half), `FakeControl` (control half), strict where the real one is |
 | the clock | virtual: moves only on a generated tick or a jump to `nextDue` |
@@ -72,6 +73,7 @@ and clearing fault bits while the same rule keeps failing.
 | `InsightsFeedModel` | the next read refused, the next read fails, a mark stored and its reply lost, a caught-up press stored and its reply lost, the flag turned off, the daemon restarts (new epoch), a rebuilt copy carries `mark_reset: "rewind"`, a caught-up mark skipped as `unavailable`, a card's records refused as `not_resident` |
 | `SessionInsightsModel` | the flag turned off or on, a rebuilt copy that rewinds the reader's mark, a rebuilt copy with a card newer than the brief (`mark_to` does not reach it); the swarm presses "Mark caught up" through the page's own request |
 | `DispatchFormModel` | create reply lost, worktree ignored, first prompt lost, create refused |
+| `ProjectDeskModel` | post reply lost, post lost before it arrives, post refused, no daemon connected, first prompt lost; what is posted becomes tickets that the page and its card are built from |
 
 ## Rules
 
@@ -94,6 +96,11 @@ The rest are this app's:
   (first prompt, owner before background), R0 to R3, R5 and R6 (reads; a surface that becomes shown is read at
   once unless it settles first, and never before its settle time), and liveness after the heal.
 
+- J1 to J7 (`ProjectDeskModelTests`): a request id names one text (J1), a request is posted once for each time
+  the person meant it (J2), what is typed stays until the daemon holds it (J3), one request, dispatch and
+  requeue of a message are out at a time (J4), what the page says of a request is true of the daemon (J5), a new
+  session takes the window only from the page it was started on (J6), and the page lists every ticket once with a
+  card that counts them (J7).
 - S1 to S3 (`InsightsFeedModelTests`): a card's records are read once for each time it is opened, never while the
   page is closed and never for a card nobody opened (S1); a read of records shares the daemon's one place in
   flight and its spacing with the page's reads, which G1 holds (S2); a refusal of the records is words in the
@@ -172,6 +179,11 @@ the run at which it failed. Nothing in the harness is specific to a patch. A mis
 change that makes the harness miss a patch is a regression.
 
 ## Known gaps
+
+- Three project surfaces still decide in the shell, from before `ProjectDesk`: a ticket's pane (`TicketReader`:
+  the confirmation, what a lost reply to an act means, when changes are read again), a project's settings
+  (`ProjectSettingsView`: what a save at a stale revision does) and the new-project sheet (`NewProjectSheet`: create,
+  then read, then save). The simulation sees none of them; the UI scenarios do.
 
 - `AppCore`'s inputs are gathered from observed models, so a change is reported one main-actor turn later,
   as the old observation reported it. Feeding each input to the core where it changes would touch every

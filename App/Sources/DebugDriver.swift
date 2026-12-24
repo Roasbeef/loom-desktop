@@ -148,7 +148,9 @@ enum DebugDriver {
             case "inbox": model.destination = .inbox
             case "mission": model.destination = .mission
             case "machines": model.destination = .machines
-            case "projects": model.destination = .projects
+            case "projects":
+                // The sidebar's entry is the gallery, whichever project was open last.
+                model.openProjects()
             case "insights": model.destination = .insights
             case "session" where parts.count > 2: model.destination = .session(parts[2])
             default: break
@@ -185,12 +187,17 @@ enum DebugDriver {
             // Frees every daemon slot, so one scenario cannot starve the next, and
             // closes the inspector, so the next one starts from the default layout.
             model.showsInspector = false
+            model.showsProjectPane = true
+            UserDefaults.standard.removeObject(forKey: "projectPaneTab")
+            model.projectSelection = nil
+            for project in model.projectStates { model.tell(project.summary, .mode(.ask)) }
 
             // A scenario that failed with a sheet open must not swallow the next one's
             // typing. The flags go first, because a sheet ended underneath SwiftUI
             // leaves its binding set and the next sheet never appears.
             model.isDispatching = false
             model.isAddingDaemon = false
+            model.isCreatingProject = false
             model.actions.showsPeople = false
             try? await Task.sleep(for: .milliseconds(400))
             if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
@@ -339,8 +346,8 @@ enum DebugDriver {
             // Opens the inbox thread whose row identity is given, as a click on the row would.
             if let row = model.board.rows.first(where: { $0.id == parts[1] }) { model.chooseInbox(.thread(row.subject)) }
         case "projectpick" where parts.count > 1:
-            // Selects a project's page, or one of its tickets, as a click on the list does.
-            // The list's rows are not in the accessibility tree.
+            // Selects a project's page, or one of its tickets, as a click on its row does.
+            // The sidebar's rows are not in the accessibility tree.
             model.projectSelection = parts.count > 2 ? .ticket(project: parts[1], ticket: parts[2]) : .project(parts[1])
         case "ticketdraft" where parts.count > 2:
             // Writes the answer to a ticket's question as typing would, without a key window.
@@ -348,7 +355,24 @@ enum DebugDriver {
         case "projectfield" where parts.count > 1:
             // Writes a project form's field as typing would, without a key window:
             // `projectfield post/<project> text`, `new/folder`, `new/check` and so on.
-            model.projectFields[parts[1]] = line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
+            let typed = line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
+            if let project = model.projectStates.first(where: { parts[1] == "post/\($0.id)" }) {
+                model.tell(project.summary, .typed(typed))
+            } else {
+                model.projectFields[parts[1]] = typed
+            }
+        case "projectpane" where parts.count > 1:
+            // Shows the pane's Work or Context tab, which a person picks from a segmented control.
+            guard let tab = ProjectPaneTab(rawValue: parts[1]) else { reply = "not-found"; break }
+            UserDefaults.standard.set(tab.rawValue, forKey: "projectPaneTab")
+        case "projectmode" where parts.count > 1:
+            // Sets what the open project's composer does: `projectmode ask` or `projectmode session`.
+            guard let project = model.projectStates.first(where: { $0.id == model.projectSelection?.project }) else { reply = "not-found"; break }
+            model.tell(project.summary, .mode(parts[1] == "session" ? .session : .ask))
+        case "projectform" where parts.count > 1:
+            // Writes the message of a project's new session as typing would.
+            guard let project = model.projectStates.first(where: { $0.id == parts[1] })?.summary else { reply = "not-found"; break }
+            model.editProjectForm(project, [.prompt(line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? "")])
         case "palette":
             model.isPaletteOpen = parts.count > 1 && parts[1] == "open"
         case "projectraw" where parts.count > 1:
@@ -913,7 +937,12 @@ enum SidebarSnapshot {
         var out: [String: Any] = [:]
         for grouping in SidebarGrouping.allCases {
             out[grouping.rawValue] = model.sidebarSections(grouping: grouping, machineFilter: filter.isEmpty ? nil : filter)
-                .map { ["title": $0.title, "count": $0.count, "rows": rows($0.rows)] as [String: Any] }
+                .map {
+                    [
+                        "title": $0.title, "count": $0.count, "rows": rows($0.rows),
+                        "project": $0.project ?? "", "needing": $0.needing,
+                    ] as [String: Any]
+                }
         }
         out["saved"] = rows(model.sidebarSaved(machineFilter: filter.isEmpty ? nil : filter))
         out["savedOpen"] = defaults.bool(forKey: "sidebarSavedOpen")
@@ -1105,6 +1134,10 @@ enum ProjectsSnapshot {
         }
         return [
             "selection": selection, "creating": model.isCreatingProject,
+            "pane": model.showsProjectPane,
+            "cards": model.projectCards.map { card -> [String: Any] in
+                ["id": card.id, "name": card.name, "about": card.about, "words": card.words, "needing": card.needing]
+            },
             "results": Dictionary(uniqueKeysWithValues: model.ticketResults.compactMap { key, value -> (String, String)? in
                 guard case .ticket(let project, let ticket) = key else { return nil }
                 return ("\(project)/\(ticket)", value.words)
@@ -1114,6 +1147,9 @@ enum ProjectsSnapshot {
                     "id": project.id, "name": project.summary.name, "router": project.summary.routerSession ?? "",
                     "counts": project.summary.counts, "countWords": ProjectRule.countWords(project.summary),
                     "needing": ProjectRule.needing(project.summary), "read": project.page != nil,
+                    "work": model.projectWork(project).map { section -> [String: Any] in
+                        ["title": section.group.title, "count": section.items.count, "rows": section.items.map { ["id": $0.id, "title": $0.title, "detail": $0.detail] }]
+                    },
                     "tickets": (project.page?.tickets ?? []).map { ticket -> [String: Any] in
                         [
                             "id": ticket.id, "title": ProjectRule.titleWords(ticket), "stage": ticket.stage.word,

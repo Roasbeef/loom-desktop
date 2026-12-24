@@ -111,6 +111,10 @@ private struct LoomCommands: Commands {
                 model.isAddingDaemon = true
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("New Project…") {
+                model.destination = .projects
+                model.isCreatingProject = true
+            }
         }
         CommandGroup(after: .toolbar) {
             ForEach(AppearanceChoice.allCases) { choice in
@@ -123,7 +127,7 @@ private struct LoomCommands: Commands {
             }
             .keyboardShortcut("b")
             Button("Toggle Inspector") {
-                model.showsInspector.toggle()
+                model.toggleInspector()
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
         }
@@ -139,6 +143,8 @@ private struct LoomCommands: Commands {
                 .keyboardShortcut("3")
             Button("Agent Feed") { model.destination = .insights }
                 .keyboardShortcut("4")
+            Button("Projects") { model.openProjects() }
+            .keyboardShortcut("5")
             Divider()
             Button("Next Session Needing You") { model.goToNextNeedingYou() }
                 .keyboardShortcut("j")

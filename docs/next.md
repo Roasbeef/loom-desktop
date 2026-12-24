@@ -27,6 +27,42 @@ Its in-flight items either landed in the parity work below or moved to
 | Projects slice 1: the Projects destination, project tickets as inbox threads, a ticket's pane with the daemon's controls, the router page | branch `native/projects` | PR open. Create, settings, the composer and the diff are the next slices. Parity rows PJ-01 to PJ-06; PJ-06 (a log of what the router decided) is `no` because the daemon serves no such read. |
 | Slice 5 (notifications) | `docs/native-pass.md` | PR open on `native/notifications`. |
 
+### Projects first (2026-12-24)
+
+Branch `wip/project-thread-qqm7lv`. The sidebar groups by project by default, Projects is a
+gallery, and a project's page is its router's conversation with a composer and a pane of
+work and context. On a Mac at `76995e6` the 830 unit, simulation and host tests and all 18
+project, sidebar and worktree scenarios passed (two of them only on a newer daemon than the
+harness build, which does not serve `projects.settings`).
+
+The scenarios that need the screen or the focus ran at `b36fc48`, and none failed because of
+this branch. `an_ask_is_answered_from_the_card_above_the_composer` and
+`the_session_menu_decides_only_the_armed_card_in_view` fail on `main` too, and
+`the_inbox_menu_follows_the_open_thread_and_a_thread_opens_in_its_own_window` is flaky on both.
+
+The test VM (issue 25) ran the whole suite at `7836e39`, and the page and a ticket fit at 880 and
+1400 wide, light and dark. The baselines here are from a Mac's own screen. The VM draws without a
+wallpaper tint, so its set, and the wait that keeps "Arming…" out of the inbox frames, belong with
+the VM's own change.
+
+Five Insights scenarios prove nothing on a test cluster, which holds no saved Insights:
+`a_daemon_with_the_flag_shows_a_head_and_a_row_for_each_session_it_holds`,
+`a_refresh_that_ends_early_keeps_what_the_page_showed`,
+`the_inbox_reads_insights_while_it_is_shown_and_a_count_is_never_zero`,
+`deleting_a_sessions_insights_asks_first_and_says_what_it_removes` and
+`the_feed_header_says_why_nothing_can_be_marked_and_a_session_fills_the_page`.
+
+`an_executor_loss_is_reported` still fails when run alone, here and on `main`; it
+passes once a session has run on that executor, so it depends on the run order.
+
+The first version kept the request's rules in the view, and a lost "Posted" was the cost.
+They are `ProjectDesk` now, simulated from a keystroke to the numbers on the card. The
+ticket pane, the settings and the new-project sheet are older and still decide in the
+shell (`docs/core.md`, "Known gaps"); they are the next to move.
+
+Next here is PJ-14, once a daemon serves loom's protocol-change/138: the details editor
+needs a core value, because an update echoes a revision and can meet a conflict.
+
 ### The attention inbox port
 
 The web view's attention inbox (Loom #1316) is ported in two PRs:

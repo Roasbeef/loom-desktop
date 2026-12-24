@@ -25,8 +25,63 @@ extension AppModel {
             machine: { [self] in machine(of: $0) },
             machineFilter: machineFilter,
             gitPointer: { [self] in gitPointer(of: $0) },
-            needing: Set(board.needingSessions)
+            needing: Set(board.needingSessions),
+            projects: grouping == .project ? projectCards : [],
+            projectOf: { [self] in project(of: $0) }
         )
+    }
+
+    // MARK: Projects as places
+
+    /// The project a session is in, judged among the projects of the daemon that holds it.
+    func project(of record: SessionRecord) -> String? {
+        guard let daemon = daemon(holding: record.id) else { return nil }
+        return ProjectPlaces.project(of: record, among: daemon.projects.map(\.summary))
+    }
+
+    /// A project's work as its page and its card list it.
+    func projectWork(_ project: ProjectState) -> [ProjectWorkSection] {
+        guard let daemon = daemon(holdingProject: project.id) else { return [] }
+        return ProjectPlaces.work(
+            project, sessions: daemon.sessions, activity: daemon.activity,
+            needing: Set(board.needingSessions), projects: daemon.projects.map(\.summary)
+        )
+    }
+
+    /// Every project's card, in the gallery's order.
+    var projectCards: [ProjectCard] {
+        ProjectPlaces.ordered(projectStates.map { ProjectPlaces.card($0, work: projectWork($0)) })
+    }
+
+    /// Shows the gallery, whichever project was open last.
+    func openProjects() {
+        projectSelection = nil
+        destination = .projects
+    }
+
+    /// Shows a project's page.
+    func openProject(_ id: String) {
+        projectSelection = .project(id)
+        destination = .projects
+    }
+
+    /// Shows what a row of a project's work names: a ticket beside the project, or a session.
+    func open(_ target: ProjectWorkItem.Target, in project: String) {
+        switch target {
+        case .ticket(let ticket):
+            projectSelection = .ticket(project: project, ticket: ticket)
+            destination = .projects
+        case .session(let id):
+            destination = .session(id)
+        }
+    }
+
+    /// Opens the full new-session form for a project: its folder, and its membership on a
+    /// daemon that keeps members.
+    func startSession(in project: ProjectSummary) {
+        actions.newSessionFolder = project.workspace
+        actions.newSessionProject = project.keepsMembers ? project.id : nil
+        isDispatching = true
     }
 
     func sidebarSaved(machineFilter: String?) -> [SidebarRow] {

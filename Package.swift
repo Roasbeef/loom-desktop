@@ -26,7 +26,7 @@ let package = Package(
         .target(name: "LoomCore", dependencies: ["LoomKit", "MissionKit"]),
         // The shell around the core: actors that own sockets and timers and carry out
         // what the core decided.
-        .target(name: "LoomShell", dependencies: ["LoomKit", "LoomCore"]),
+        .target(name: "LoomShell", dependencies: ["LoomKit", "LoomCore", "MissionKit"]),
         .executableTarget(name: "loom-probe", dependencies: ["LoomKit", "MissionKit", "LoomShell"]),
         .executableTarget(
             name: "Loom",

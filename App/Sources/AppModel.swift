@@ -688,6 +688,17 @@ final class AppModel {
         didSet { UserDefaults.standard.set(showsInspector, forKey: "showsInspector") }
     }
 
+    /// Whether the pane beside a project's conversation is open. It starts open, because it
+    /// holds the project's work, and it is kept apart from a session's inspector.
+    var showsProjectPane = UserDefaults.standard.object(forKey: "showsProjectPane") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsProjectPane, forKey: "showsProjectPane") }
+    }
+
+    /// Opens or closes the pane on the right of whatever is in front.
+    func toggleInspector() {
+        if destination == .projects { showsProjectPane.toggle() } else { showsInspector.toggle() }
+    }
+
     /// The appearance a person chose. The system's own is the default.
     var appearance = AppearanceChoice.stored {
         didSet {
@@ -1006,10 +1017,14 @@ final class AppModel {
     /// inbox, and the pane that stays says what was done.
     var ticketResults: [ProjectSelection: TicketResult] = [:]
 
-    /// Text a project form holds, by field name (`post/<project>`, `check/<project>`,
+    /// Text a project form holds, by field name (`check/<project>`,
     /// `new/folder`, and so on), so a half-written request survives a move through the
     /// list and a test can write a field without a key window.
     var projectFields: [String: String] = [:]
+
+    /// The composer of each project's page. It outlives the page, so a message half written,
+    /// or a request that is out, survives a move to another one.
+    let projectDesks = ProjectDeskHost()
 
     /// Whether the new-project sheet is open.
     var isCreatingProject = false

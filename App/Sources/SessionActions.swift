@@ -77,6 +77,9 @@ final class SessionActions {
     /// A folder the next new-session form starts with, set by a project heading.
     var newSessionFolder: String?
 
+    /// The project the next new-session form joins, set where the form is opened from one.
+    var newSessionProject: String?
+
     /// The last refusal, in words, until a person dismisses it.
     var error: String?
 

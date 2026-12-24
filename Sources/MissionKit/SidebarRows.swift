@@ -27,10 +27,26 @@ public struct SidebarRow: Sendable, Equatable, Identifiable {
 }
 
 /// A heading with its rows and the number a heading states.
-public struct SidebarSection: Sendable, Equatable {
+public struct SidebarSection: Sendable, Equatable, Identifiable {
     public let title: String
     public let rows: [SidebarRow]
+    /// The project the heading names and opens, or nil for a heading that is only a word:
+    /// a state, a machine, or a folder that is not a project.
+    public let project: String?
+    /// How many things in the project wait on the owner. Zero for any other heading.
+    public let needing: Int
     public var count: Int { rows.count }
+
+    /// Two headings can read the same, a project and a folder beside it, so a list keys
+    /// on this and not on the title.
+    public var id: String { project.map { "project/\($0)" } ?? "heading/\(title)" }
+
+    public init(title: String, rows: [SidebarRow], project: String? = nil, needing: Int = 0) {
+        self.title = title
+        self.rows = rows
+        self.project = project
+        self.needing = needing
+    }
 }
 
 /// How the sidebar's sections are chosen and ordered.
@@ -117,6 +133,11 @@ public enum SidebarRows {
     /// section, and a machine filter keeps only that machine's rows. Saved rows are
     /// left to the caller, which folds them apart. `needing` names the sessions the
     /// inbox board lists under "Needs you", which lead the status grouping.
+    ///
+    /// Grouped by project, every project in `projects` has a heading, with rows or without,
+    /// by name, because the heading is how a person opens it. Sessions in no project follow,
+    /// under their folder. A machine filter is asking about sessions, so it leaves out a
+    /// project that has none there.
     public static func sections(
         _ records: [SessionRecord],
         activity: [String: SessionActivity],
@@ -125,6 +146,8 @@ public enum SidebarRows {
         machineFilter: String? = nil,
         gitPointer: (SessionRecord) -> String? = { _ in nil },
         needing: Set<String> = [],
+        projects: [ProjectCard] = [],
+        projectOf: (SessionRecord) -> String? = { _ in nil },
         now: Date = Date()
     ) -> [SidebarSection] {
         let rows: [(SessionRecord, SidebarRow)] = records
@@ -144,13 +167,28 @@ public enum SidebarRows {
                 let found = rows.filter { liveness($0.0) == state }.map(\.1)
                 return found.isEmpty ? nil : SidebarSection(title: title, rows: found)
             }
-        case .project, .machine:
+        case .project:
             let live = rows.filter { liveness($0.0) != .off }
-            let key: (SidebarRow) -> String = { grouping == .project ? $0.project : $0.machine }
-            return Dictionary(grouping: live.map(\.1), by: key)
-                .map { SidebarSection(title: $0.key, rows: $0.value) }
-                .sorted { $0.title < $1.title }
+            let known = Set(projects.map(\.id))
+            var placed: [String: [SidebarRow]] = [:]
+            var loose: [SidebarRow] = []
+            for (record, row) in live {
+                if let id = projectOf(record), known.contains(id) { placed[id, default: []].append(row) } else { loose.append(row) }
+            }
+            let headed = projects
+                .sorted { ProjectPlaces.byName(($0.name, $0.id), ($1.name, $1.id)) }
+                .map { SidebarSection(title: $0.name, rows: placed[$0.id] ?? [], project: $0.id, needing: $0.needing) }
+                .filter { machineFilter == nil || !$0.rows.isEmpty }
+            return headed + headings(loose, by: \.project)
+        case .machine:
+            return headings(rows.filter { liveness($0.0) != .off }.map(\.1), by: \.machine)
         }
+    }
+
+    private static func headings(_ rows: [SidebarRow], by key: (SidebarRow) -> String) -> [SidebarSection] {
+        Dictionary(grouping: rows, by: key)
+            .map { SidebarSection(title: $0.key, rows: $0.value) }
+            .sorted { $0.title < $1.title }
     }
 
     /// Rows that are not running, which the sidebar folds under "Saved".

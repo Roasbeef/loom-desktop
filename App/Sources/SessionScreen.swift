@@ -225,6 +225,13 @@ enum StrandName {
     }
 }
 
+/// A session's transcript on its own, for a page that is not the session's.
+struct SessionTranscript: View {
+    let controller: SessionController
+
+    var body: some View { TranscriptView(controller: controller, query: "") }
+}
+
 /// The reading column.
 ///
 /// It follows the newest output while the person is at the bottom and stays put

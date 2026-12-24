@@ -76,6 +76,7 @@ def the_projects_entry_is_in_the_sidebar_before_any_project_exists(c):
 
     # The sidebar rows carry no accessibility names, so the capture is the evidence for
     # the entry itself. The poll asks `projects.list` every few ticks, so it waits.
+    c.app.go("mission")
     c.app.see("Mission Control")
     time.sleep(10)
     shoot(c, "sidebar-no-project")
@@ -96,17 +97,32 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
     asked = wait_ticket(c, pid, "person/answer")
     check("Answer" in asked["actions"], f"the daemon lists answer: {asked}")
 
-    # The Projects destination groups the ticket under the daemon's own stage word.
+    # The project's page lists the ticket by whose move it is and keeps the daemon's own
+    # stage word on the row. The router and what it declined are under Context.
     c.app.go("projects")
     c.app.cmd(f"projectpick {pid}")
+    c.app.see("^Needs you, [1-9]", 15)
+    c.app.see("Fix the retry loop, person/answer")
+    shoot(c, "projects-page-work")
+    c.app.cmd("projectpane Context")
     c.app.see("Router running|Router saved", 15)
     c.app.see("Not routed")
-    c.app.see("Workers")
-    shoot(c, "projects-router-page")
+    shoot(c, "projects-page-context")
+    c.app.cmd("projectpane Work")
     shown = c.app.snap()["projects"]
     entry = next(p for p in shown["projects"] if p["id"] == pid)
     check("person/answer" in entry["countWords"], f"the counts read in the daemon's words: {entry['countWords']}")
     check(entry["router"], "the project names its router session")
+    work = {section["title"]: [row["id"] for row in section["rows"]] for section in entry["work"]}
+    check(f"ticket/{asked['id']}" in work.get("Needs you", []), f"a ticket that asks is under Needs you: {work}")
+
+    # The gallery's card and the sidebar's heading count the same thing.
+    card = next(each for each in shown["cards"] if each["id"] == pid)
+    check(card["needing"] >= 1, f"the card says that something waits: {card}")
+    heading = next(s for s in c.app.snap()["sidebar"]["Project"] if s["project"] == pid)
+    waiting = next((section["count"] for section in entry["work"] if section["title"] == "Needs you"), 0)
+    check(waiting == card["needing"], f"the page and the card agree: {waiting}, {card['needing']}")
+    check(heading["needing"] == card["needing"], f"the heading and the card agree: {heading['needing']}, {card['needing']}")
 
     # The router and the worker are reached from the project, so the conversation list and the
     # inbox's session threads leave them out while neither waits on the owner.
@@ -239,10 +255,13 @@ def a_project_is_created_set_up_and_given_work(c):
     wait_for(lambda: not c.app.snap()["projects"]["creating"], 15, "the sheet to close")
     check(settings_value(c, pid, "check") == ["make unit"], "the daemon holds the saved check")
 
-    # The project's page reads the settings back with where each value comes from.
+    # The page's Context reads the settings back with where each value comes from.
+    c.app.cmd(f"projectpick {pid}")
+    c.app.cmd("projectpane Context")
     c.app.see("set for this project")
-    c.app.see("Request work")
+    check(not c.app.enabled("Post Request"), "an empty request cannot be posted")
     shoot(c, "project-page-settings")
+    c.app.cmd("projectpane Work")
 
     # The composer posts a request, which the router turns into a ticket.
     c.app.cmd(f"projectfield post/{pid} fix the retry loop")
@@ -299,3 +318,50 @@ def a_tickets_changes_are_drawn_as_a_diff(c):
         c.app.press("Stop")
         c.app.press("Confirm Stop")
         wait_for(lambda: any(t["id"] == ticket["id"] and t["stage"].startswith("ended/") for t in tickets(c, pid)), 30, "the ticket to end")
+
+
+@scenario("PJ-11", "PJ-13")
+def projects_are_cards_that_open_a_page_with_work_beside_it(c):
+    """The gallery draws a card for each project, and its page has a composer with the work beside it."""
+    pid = project(c)
+    wait_for(lambda: any(each["id"] == pid for each in c.app.snap()["projects"]["cards"]), 30, "the project's card")
+    c.app.menu("Projects")
+    wait_for(lambda: c.app.snap()["projects"]["selection"] == "", 5, "the gallery to replace the last project's page")
+    shoot(c, "projects-gallery")
+
+    # The card is a button, so a screen reader opens the project as a click does.
+    label = next(n["name"] for n in c.app.tree() if n["name"].startswith("Open project project-ws"))
+    c.app.press(label)
+    wait_for(lambda: c.app.snap()["projects"]["selection"] == f"project/{pid}", 5, "the project's page")
+    check(not c.app.enabled("Post Request"), "an empty request cannot be posted")
+    shoot(c, "project-page")
+
+    # The key for the Inspector folds the project's pane and leaves a session's alone.
+    before = c.app.snap()["showsInspector"]
+    c.app.menu("Toggle Inspector")
+    wait_for(lambda: not c.app.snap()["projects"]["pane"], 5, "the project's pane to close")
+    check(c.app.snap()["showsInspector"] == before, "a session's inspector is a separate choice")
+    c.app.menu("Toggle Inspector")
+
+
+@scenario("PJ-12", "HM-01")
+def a_session_started_on_a_projects_page_is_listed_in_the_project(c):
+    """The composer's second mode starts a session in the project's folder, which the project then lists."""
+    pid = project(c)
+    wait_for(lambda: any(p["id"] == pid for p in c.app.snap()["projects"]["projects"]), 30, "the project in the list")
+    c.app.go("projects")
+    c.app.cmd(f"projectpick {pid}")
+    c.app.cmd("projectmode session")
+    c.app.see("Send to")
+    check(not c.app.enabled("Start Session"), "a session needs a message")
+    c.app.cmd(f"projectform {pid} Project page session demo")
+    wait_for(lambda: c.app.enabled("Start Session"), 5, "Start Session to arm")
+    c.app.press("Start Session")
+
+    # The session opens, and it is under its project in the sidebar and in the project's work.
+    sid = c.app.session_id("Project page session demo")
+    wait_for(lambda: c.app.snap()["destination"] == f"session:{sid}", 30, "the session to open")
+    heading = next(s for s in c.app.snap()["sidebar"]["Project"] if s["project"] == pid)
+    check(sid in [row["id"] for row in heading["rows"]], f"the sidebar lists it under its project: {heading}")
+    entry = next(p for p in c.app.snap()["projects"]["projects"] if p["id"] == pid)
+    check(any(row["id"] == f"session/{sid}" for s in entry["work"] for row in s["rows"]), f"the project's work lists it: {entry['work']}")

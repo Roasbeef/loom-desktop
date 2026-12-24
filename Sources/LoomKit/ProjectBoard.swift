@@ -304,6 +304,22 @@ public struct ProjectSummary: Sendable, Equatable, Identifiable {
     /// Tickets by the daemon's stage word.
     public let counts: [String: Int]
 
+    // What loom's protocol-change/138 adds to a row. A daemon from before it sends none
+    // of them, so each is nil when it was not said, and never a default that reads as fact.
+
+    /// The name the owner gave the project.
+    public let givenName: String?
+    /// What the project is for, in the owner's words.
+    public let about: String?
+    /// Whether the project's own process is up. A project can be listed while it is down.
+    public let isRunning: Bool?
+    public let createdMs: Int?
+    /// How many ordinary sessions are members, zero included. Its presence is how a client
+    /// knows that the daemon keeps members at all (`keepsMembers`).
+    public let sessionCount: Int?
+    /// Tickets waiting on a person by the engine's own rule.
+    public let needsPerson: Int?
+
     init?(_ value: JSONValue) {
         guard let id = value["id"]?.string, !id.isEmpty, id.count <= 64 else { return nil }
         self.id = id
@@ -314,10 +330,26 @@ public struct ProjectSummary: Sendable, Equatable, Identifiable {
             if let count = count.natural { counts[ProjectText.safe(word, limit: 64)] = count }
         }
         self.counts = counts
+        givenName = Self.filled(value["name"], limit: 256)
+        about = Self.filled(value["description"], limit: 2048)
+        isRunning = value["running"]?.bool
+        createdMs = value["created_ms"]?.natural
+        sessionCount = value["session_count"]?.natural
+        needsPerson = value["needs_person"]?.natural
     }
 
-    /// The project's name: the last component of its folder.
+    /// External text made safe, or nil when there is none to show.
+    private static func filled(_ value: JSONValue?, limit: Int) -> String? {
+        let text = value?.string.map { ProjectText.safe($0, limit: limit).trimmingCharacters(in: .whitespacesAndNewlines) }
+        return text?.isEmpty == false ? text : nil
+    }
+
+    /// Whether the daemon records which sessions are in the project.
+    public var keepsMembers: Bool { sessionCount != nil }
+
+    /// The project's name: the one it was given, or the last component of its folder.
     public var name: String {
+        if let givenName { return givenName }
         let last = (workspace as NSString).lastPathComponent
         return last.isEmpty ? id : last
     }

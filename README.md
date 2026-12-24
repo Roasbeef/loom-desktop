@@ -50,7 +50,7 @@ make run
 | --- | --- | --- | --- | --- |
 | ⌘K | Command palette | | ↩ | Send, or steer a busy run |
 | ⌘N | New agent | | ⇧↩ | New line |
-| ⌘1 ⌘2 ⌘3 | Inbox, Mission Control, Machines | | ⎋ or ⌘. | Stop the run |
+| ⌘1 to ⌘5 | Inbox, Mission Control, Machines, Agent feed, Projects | | ⎋ or ⌘. | Stop the run |
 | ⌘J | Next session needing you | | ⇧⌘A, ⇧⌘D | Allow, deny the first request |
 | ⌘] ⌘[ | Next, previous inbox thread | | ⌥⌘O | Open the thread in a window |
 | ⌥⌘I | Inspector | | ⌘F | Find in transcript |

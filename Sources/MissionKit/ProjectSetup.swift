@@ -256,12 +256,11 @@ public enum ProjectPost {
         return count > limit ? "That is \(count - limit) characters over the \(limit) a request may hold." : nil
     }
 
-    /// A request id of at most 64 letters, digits, `_`, `-` and `.`. The same id sent
-    /// again changes nothing, so one is made when a request is composed and kept
-    /// until it is accepted, and a retry after a lost reply is safe.
-    public static func requestID(_ nonce: UUID) -> String {
-        "desktop-" + nonce.uuidString.lowercased()
-    }
+    /// The words for a request that never left this Mac.
+    public static let notSentWords = "The daemon is not connected, so nothing was sent. Try again."
+
+    /// The words for a request no answer came for.
+    public static let lostWords = "No reply arrived, so it may have been posted. Press Post Request again to be sure; it cannot post twice."
 
     /// The words for a request the daemon took.
     public static func receiptWords(_ receipt: ProjectPostReceipt) -> String {

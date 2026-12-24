@@ -102,9 +102,11 @@ private struct DaemonMissingView: View {
 
 private struct SidebarView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("sidebarGrouping") private var grouping = SidebarGrouping.status
+    @AppStorage("sidebarGrouping") private var grouping = SidebarGrouping.project
     @AppStorage("sidebarMachine") private var machineFilter = ""
     @AppStorage("sidebarSavedOpen") private var showsSaved = false
+    /// The headings a person folded, one id to a line.
+    @AppStorage("sidebarFolded") private var foldedText = ""
 
     /// A filter for a machine that no longer holds sessions would hide everything.
     private var filter: String? {
@@ -120,10 +122,55 @@ private struct SidebarView: View {
     }
 
     private var groupings: [SidebarGrouping] {
-        model.isMultiMachine ? SidebarGrouping.allCases : [.status, .project]
+        model.isMultiMachine ? [.project, .status, .machine] : [.project, .status]
     }
 
-    /// A project heading carries a button that starts a session in that folder.
+    private var folded: Set<String> { Set(foldedText.split(separator: "\n").map(String.init)) }
+
+    private func toggleFold(_ id: String) {
+        foldedText = folded.symmetricDifference([id]).sorted().joined(separator: "\n")
+    }
+
+    /// What the list highlights. A project's heading is a row a person selects, and it
+    /// stands for the project's page and for every ticket opened on it.
+    private var selection: Binding<SidebarItem?> {
+        Binding(
+            get: {
+                if model.destination == .projects, grouping == .project, let project = model.projectSelection?.project {
+                    return .project(project)
+                }
+                return model.destination.map(SidebarItem.place)
+            },
+            set: { chosen in
+                switch chosen {
+                case .project(let id)?: model.openProject(id)
+                case .place(.projects)?: model.openProjects()
+                case .place(let destination)?: model.destination = destination
+                case nil: break
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func rows(_ section: SidebarSection) -> some View {
+        ForEach(section.rows) { row in
+            SessionRow(
+                row: row,
+                activity: model.activity[row.id],
+                placement: model.sessions.first { $0.id == row.id }.flatMap { model.placement(of: $0) },
+                ask: model.controller(for: row.id)?.escalations.first?.authorityLines.first,
+                changed: model.daemon(holding: row.id)?.lastChanged[row.id],
+                isUnseen: model.hasUnseenReply(row.id),
+                groupsByStatus: grouping == .status
+            )
+            .padding(.leading, section.project == nil ? 0 : 12)
+            .tag(SidebarItem.place(.session(row.id)))
+            .sessionContextMenu(id: row.id)
+        }
+    }
+
+    /// A folder's heading carries a button that starts a session in that folder.
     @ViewBuilder
     private func sectionHeader(_ section: SidebarSection) -> some View {
         let title = section.title
@@ -150,51 +197,49 @@ private struct SidebarView: View {
 
     var body: some View {
         @Bindable var model = model
-        List(selection: $model.destination) {
+        List(selection: selection) {
             Section {
                 Label("Inbox", systemImage: "tray")
                     .badge(model.board.needing)
-                    .tag(Destination.inbox)
+                    .tag(SidebarItem.place(.inbox))
                 Label("Mission Control", systemImage: "square.grid.2x2")
-                    .tag(Destination.mission)
-                Label("Agent feed", systemImage: "list.bullet.rectangle")
-                    .tag(Destination.insights)
+                    .tag(SidebarItem.place(.mission))
                 if model.offersProjects {
-                    Label("Projects", systemImage: "folder.badge.gearshape")
-                        .badge(model.projectStates.reduce(0) { $0 + ProjectRule.needing($1.summary) })
-                        .tag(Destination.projects)
+                    // Each project's own row says what waits in it, so this counts only
+                    // while those rows are not drawn.
+                    Label("Projects", systemImage: "square.stack")
+                        .badge(grouping == .project ? 0 : model.projectCards.reduce(0) { $0 + $1.needing })
+                        .tag(SidebarItem.place(.projects))
                 }
+                Label("Agent feed", systemImage: "list.bullet.rectangle")
+                    .tag(SidebarItem.place(.insights))
                 if model.isMultiMachine {
                     Label("Machines", systemImage: "server.rack")
-                        .tag(Destination.machines)
+                        .tag(SidebarItem.place(.machines))
                 }
             }
 
-            ForEach(sections, id: \.title) { section in
-                Section {
-                    ForEach(section.rows) { row in
-                        SessionRow(
-                            row: row,
-                            activity: model.activity[row.id],
-                            placement: model.sessions.first { $0.id == row.id }.flatMap { model.placement(of: $0) },
-                            ask: model.controller(for: row.id)?.escalations.first?.authorityLines.first,
-                            changed: model.daemon(holding: row.id)?.lastChanged[row.id],
-                            isUnseen: model.hasUnseenReply(row.id),
-                            groupsByStatus: grouping == .status
-                        )
-                            .tag(Destination.session(row.id))
-                            .sessionContextMenu(id: row.id)
+            // Projects lead, each a row that opens its page over the sessions in it.
+            let headed = sections.filter { $0.project != nil }
+            if !headed.isEmpty {
+                Section("Projects") {
+                    ForEach(headed) { section in
+                        ProjectHeading(section: section, isFolded: folded.contains(section.id)) { toggleFold(section.id) }
+                            .tag(SidebarItem.project(section.project ?? ""))
+                        if !folded.contains(section.id) { rows(section) }
                     }
-                } header: {
-                    sectionHeader(section)
                 }
+            }
+
+            ForEach(sections.filter { $0.project == nil }) { section in
+                Section { rows(section) } header: { sectionHeader(section) }
             }
 
             if !saved.isEmpty {
                 Section("\(saved.count) saved", isExpanded: $showsSaved) {
                     ForEach(saved) { row in
                         SessionRow(row: row, activity: nil, placement: model.sessions.first { $0.id == row.id }.flatMap { model.placement(of: $0) })
-                            .tag(Destination.session(row.id))
+                            .tag(SidebarItem.place(.session(row.id)))
                             .sessionContextMenu(id: row.id)
                     }
                 }
@@ -255,6 +300,68 @@ private struct SidebarView: View {
                     Label("New Agent", systemImage: "plus")
                 }
                 .help("Dispatch a new agent (⌘N)")
+            }
+        }
+    }
+}
+
+/// What a row of the sidebar selects.
+private enum SidebarItem: Hashable {
+    case place(Destination)
+    case project(String)
+}
+
+/// A project in the sidebar: a row that opens its page, with a chevron that folds the
+/// sessions under it and, while the pointer is over it, a button that starts one.
+private struct ProjectHeading: View {
+    @Environment(AppModel.self) private var model
+    let section: SidebarSection
+    let isFolded: Bool
+    let toggle: () -> Void
+    @State private var isHovering = false
+
+    private var project: ProjectSummary? {
+        model.projectStates.first { $0.id == section.project }?.summary
+    }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Button(action: toggle) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isFolded || section.rows.isEmpty ? 0 : 90))
+                    .frame(width: 12, height: 16)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .opacity(section.rows.isEmpty ? 0 : 1)
+            .disabled(section.rows.isEmpty)
+            .accessibilityLabel(isFolded ? "Show the sessions of \(section.title)" : "Hide the sessions of \(section.title)")
+            ProjectMark(name: section.title, size: 18)
+            Text(verbatim: section.title).fontWeight(.medium).lineLimit(1)
+            Spacer(minLength: 4)
+            if isHovering, let project {
+                Button { model.startSession(in: project) } label: {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("New session in \(section.title)")
+                .accessibilityLabel("New session in \(section.title)")
+            } else if section.needing > 0 {
+                NeedsBadge(count: section.needing)
+            } else if isFolded, !section.rows.isEmpty {
+                Text("\(section.count)").font(Theme.caption).monospacedDigit().foregroundStyle(.tertiary)
+            }
+        }
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button("Open Project") { if let id = section.project { model.openProject(id) } }
+            if let project {
+                Button("New Session…") { model.startSession(in: project) }
+                if model.daemon(holdingProject: project.id)?.isRemote == false {
+                    Button("Reveal in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: project.workspace) }
+                }
             }
         }
     }

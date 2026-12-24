@@ -162,24 +162,13 @@ public enum ProjectRule {
 
     /// The lane of a waiting ticket. A review or a check is read, and every other
     /// stage that needs a person is a question or a failure the person answers.
-    public static func lane(of ticket: ProjectTicket) -> TicketLane {
-        switch ticket.stage {
+    public static func lane(of ticket: ProjectTicket) -> TicketLane { lane(at: ticket.stage) }
+
+    private static func lane(at stage: ProjectStage) -> TicketLane {
+        switch stage {
         case .personReview, .personCheck: return .reviewing
         default: return .answering
         }
-    }
-
-    /// The tickets of a board grouped into runs of one stage word, in board order.
-    public static func groups(_ tickets: [ProjectTicket]) -> [(stage: ProjectStage, tickets: [ProjectTicket])] {
-        var groups: [(stage: ProjectStage, tickets: [ProjectTicket])] = []
-        for ticket in ordered(tickets) {
-            if let index = groups.firstIndex(where: { $0.stage.word == ticket.stage.word }) {
-                groups[index].tickets.append(ticket)
-            } else {
-                groups.append((ticket.stage, [ticket]))
-            }
-        }
-        return groups
     }
 
     // MARK: Words
@@ -273,17 +262,24 @@ public enum ProjectRule {
 
     /// How many of a project's tickets need a person, from the list's counts.
     public static func needing(_ summary: ProjectSummary) -> Int {
-        summary.stages.filter(\.stage.needsPerson).reduce(0) { $0 + $1.count }
+        // The engine's own count, from a daemon that sends it, before one derived from stage words.
+        if let told = summary.needsPerson { return told }
+        return summary.stages.filter(\.stage.needsPerson).reduce(0) { $0 + $1.count }
     }
 
-    /// The line a healthy board shows.
-    public static func health(_ summary: ProjectSummary) -> String {
-        let need = needing(summary)
-        switch need {
-        case 0: return "Nothing needs you"
-        case 1: return "1 ticket needs you"
-        default: return "\(need) tickets need you"
-        }
+    /// The waiting tickets a project's counts hold and its board does not carry, by lane, as
+    /// the inbox tells them apart. The engine's own count can exceed the stages it named, and
+    /// what it does not explain is taken to need the owner. Before a board has read, that is
+    /// every waiting ticket.
+    static func unlistedWaiting(_ project: ProjectState) -> (answering: Int, reviewing: Int) {
+        let reviewing = project.summary.stages
+            .filter { $0.stage.needsPerson && lane(at: $0.stage) == .reviewing }.reduce(0) { $0 + $1.count }
+        let listed = (project.page?.tickets ?? []).filter(\.stage.needsPerson)
+        let read = listed.filter { lane(of: $0) == .reviewing }.count
+        return (
+            max(0, needing(project.summary) - reviewing - (listed.count - read)),
+            max(0, reviewing - read)
+        )
     }
 
     /// How many tickets that need a person the list's counts hold and page zero of the
