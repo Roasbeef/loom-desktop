@@ -1,0 +1,11 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -93,7 +93,6 @@ public struct ProjectProfile: Sendable, Equatable {
+         out = nil
+         switch answer {
+         case .done(let fresh):
+-            hold(sent)
+             merge(fresh, after: sent)
+             notice = clashes.isEmpty ? Notice(kind: .saved, words: ProjectWording.savedWords) : clashNotice
+             return false

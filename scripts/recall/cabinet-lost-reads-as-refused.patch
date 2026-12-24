@@ -1,0 +1,12 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -108,7 +108,7 @@ public struct ProjectProfile: Sendable, Equatable {
+             notice = Notice(kind: .refused, words: ProjectWording.notSentWords)
+         case .lost:
+             unsure = sent
+-            notice = Notice(kind: .unknown, words: ProjectWording.lostWords)
++            notice = Notice(kind: .refused, words: ProjectWording.lostWords)
+             return true
+         }
+         return false

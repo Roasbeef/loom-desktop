@@ -1,0 +1,12 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -166,7 +166,7 @@ public struct ProjectProfile: Sendable, Equatable {
+                 clashes.remove(field)
+                 continue
+             }
+-            if isPutBack || changed[field] != nil, base?[field] != fresh.words[field] { clashes.insert(field) }
++            if isPutBack || changed[field] != nil, base?[field] != fresh.words[field] { clashes.remove(field) }
+         }
+         record = fresh
+     }

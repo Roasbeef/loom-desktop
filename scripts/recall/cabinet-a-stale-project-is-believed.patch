@@ -1,0 +1,11 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectCabinet.swift
++++ b/Sources/LoomCore/ProjectCabinet.swift
+@@ -193,7 +193,6 @@ public struct ProjectCabinet: Sendable, Equatable {
+ 
+     private mutating func took(_ project: String, _ answer: Read<ProjectRecord>) -> [Effect] {
+         guard let was = reading.removeValue(forKey: project) else { return [] }
+-        if was == .outdated { return read(project) }
+         switch answer {
+         case .held(let record):
+             readProblems[project] = nil
