@@ -40,6 +40,11 @@ this layout, and the matrix baselines need retaking, because the sidebar changed
 frame. `an_executor_loss_is_reported` still fails when run alone, here and on `main`; it
 passes once a session has run on that executor, so it depends on the run order.
 
+The first version kept the request's rules in the view, and a lost "Posted" was the cost.
+They are `ProjectDesk` now, simulated from a keystroke to the numbers on the card. The
+ticket pane, the settings and the new-project sheet are older and still decide in the
+shell (`docs/core.md`, "Known gaps"); they are the next to move.
+
 Next here is PJ-14, once a daemon serves loom's protocol-change/138: the details editor
 needs a core value, because an update echoes a revision and can meet a conflict.
 
