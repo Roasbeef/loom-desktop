@@ -383,8 +383,10 @@ private struct TranscriptView: View {
                         .frame(maxWidth: .infinity)
                 }
                 ForEach(items) { item in
-                    if item.id == firstNew { NewLine() }
-                    Group {
+                    // One view for each item, whatever it holds: a lazy stack that cannot count its
+                    // rows without building them builds every one of them on each pass.
+                    VStack(alignment: .leading, spacing: 18) {
+                        if item.id == firstNew { NewLine() }
                         switch item {
                         case .block(let block):
                             BlockView(block: block, controller: controller)
