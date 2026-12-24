@@ -1,0 +1,39 @@
+import XCTest
+@testable import LoomKit
+
+final class ProjectConversationTests: XCTestCase {
+    /// The example of loom's protocol-change/139.
+    private let page: JSONValue = [
+        "project": "p1", "revision": 91, "next": 41,
+        "entries": [
+            ["kind": "post", "seq": 41, "at_ms": 1_767_312_000_000, "trigger": "r-7", "outcome": "answered", "ticket": .null,
+             "text": "what is left?", "truncated": .bool(false)],
+            ["kind": "answer", "seq": 43, "at_ms": 1_767_312_009_000, "trigger": "r-7", "text": "One ticket.", "truncated": .bool(true)],
+            ["kind": "ticket", "seq": 88, "at_ms": 1_767_312_600_000, "ticket": "t-r-5", "title": "Fix the sweep",
+             "change": "needs_person", "stage": "person/review"],
+        ],
+    ]
+
+    func testAPageIsRead() throws {
+        let read = try XCTUnwrap(ProjectTalkPage(page))
+        XCTAssertEqual(read.revision, 91)
+        XCTAssertEqual(read.next, 41)
+        XCTAssertEqual(read.unreadable, 0)
+        XCTAssertEqual(read.entries.map(\.kind), [
+            .post(trigger: "r-7", text: "what is left?", isCut: false, outcome: .answered, ticket: nil),
+            .answer(trigger: "r-7", text: "One ticket.", isCut: true),
+            .ticket(id: "t-r-5", title: "Fix the sweep", hasEnded: false, stage: ProjectStage(word: "person/review")),
+        ])
+    }
+
+    func testWhatThisBuildDoesNotKnowIsLeftOutAndCounted() throws {
+        let read = try XCTUnwrap(ProjectTalkPage([
+            "project": "p1", "revision": 1, "next": .null,
+            "entries": [["kind": "poll", "seq": 1], ["kind": "post", "seq": 2, "trigger": "r", "text": "x", "outcome": "parked"]],
+        ]))
+        XCTAssertNil(read.next)
+        XCTAssertEqual(read.unreadable, 1)
+        XCTAssertEqual(read.entries.map(\.kind), [.post(trigger: "r", text: "x", isCut: false, outcome: .unknown("parked"), ticket: nil)])
+        XCTAssertNil(ProjectTalkPage(["project": "p1", "entries": []]), "a page with no revision cannot say when it is old")
+    }
+}

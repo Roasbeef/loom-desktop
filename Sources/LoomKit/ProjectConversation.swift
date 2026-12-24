@@ -1,0 +1,118 @@
+import Foundation
+
+// What the owner and a project's router said to each other, with what became of the tickets
+// between (loom's protocol-change/139, `projects.conversation`). It is the owner's alone and a
+// read. A daemon from before it answers the command as unknown.
+//
+// The router has read what strangers wrote, so an answer and a ticket's title are untrusted
+// text: a view fetches no image in them and opens no link without a click.
+
+/// What became of a request.
+public enum ProjectPostOutcome: Sendable, Equatable {
+    /// The router has not decided.
+    case waiting
+    case answered
+    /// It opened, joined or reopened a ticket.
+    case ticket
+    /// It stopped a ticket.
+    case stopped
+    case ignored
+    /// The router was offered it several times and decided nothing.
+    case unrouted
+    case unknown(String)
+
+    init(word: String) {
+        switch word {
+        case "waiting": self = .waiting
+        case "answered": self = .answered
+        case "ticket": self = .ticket
+        case "stopped": self = .stopped
+        case "ignored": self = .ignored
+        case "unrouted": self = .unrouted
+        default: self = .unknown(ProjectText.safe(word, limit: 64))
+        }
+    }
+}
+
+/// One entry, at the line of the project's ledger that made it. A line can make several.
+public struct ProjectTalkEntry: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        /// The owner's request. Its outcome is as it was when it was read.
+        case post(trigger: String, text: String, isCut: Bool, outcome: ProjectPostOutcome, ticket: String?)
+        /// The router's reply to a request. A request can have more than one.
+        case answer(trigger: String, text: String, isCut: Bool)
+        /// A ticket came to need a person, or ended.
+        case ticket(id: String, title: String, hasEnded: Bool, stage: ProjectStage)
+    }
+
+    /// The most characters kept of a text. The daemon cuts one before this.
+    static let textLimit = 40_000
+
+    public let seq: Int
+    public let atMs: Int?
+    public let kind: Kind
+
+    init?(_ value: JSONValue) {
+        guard let seq = value["seq"]?.natural else { return nil }
+        self.seq = seq
+        atMs = value["at_ms"]?.natural
+        let text = ProjectText.safe(value["text"]?.string ?? "", limit: Self.textLimit)
+        let isCut = value["truncated"]?.bool ?? false
+        switch value["kind"]?.string {
+        case "post":
+            guard let trigger = value["trigger"]?.string else { return nil }
+            kind = .post(
+                trigger: trigger, text: text, isCut: isCut,
+                outcome: ProjectPostOutcome(word: value["outcome"]?.string ?? ""), ticket: value["ticket"]?.string
+            )
+        case "answer":
+            guard let trigger = value["trigger"]?.string else { return nil }
+            kind = .answer(trigger: trigger, text: text, isCut: isCut)
+        case "ticket":
+            guard let ticket = value["ticket"]?.string, let change = value["change"]?.string,
+                  ["needs_person", "ended"].contains(change) else { return nil }
+            kind = .ticket(
+                id: ticket, title: ProjectText.safe(value["title"]?.string ?? "", limit: 400),
+                hasEnded: change == "ended", stage: ProjectStage(word: value["stage"]?.string ?? "")
+            )
+        default:
+            return nil
+        }
+    }
+}
+
+/// One page of a project's conversation, oldest entry first.
+public struct ProjectTalkPage: Sendable, Equatable {
+    public let project: String
+    /// The newest line of the project's ledger when the page was read, as the board has it.
+    public let revision: Int
+    /// What to send as `before` for the page above, or nil when this one holds the start. The
+    /// page holds every entry from this line up to the `before` it was asked with.
+    public let next: Int?
+    public let entries: [ProjectTalkEntry]
+    /// Entries this build cannot read and left out.
+    public let unreadable: Int
+
+    public init?(_ value: JSONValue) {
+        guard let project = value["project"]?.string, let revision = value["revision"]?.natural,
+              let rows = value["entries"]?.array else { return nil }
+        self.project = project
+        self.revision = revision
+        next = value["next"]?.natural
+        entries = rows.compactMap(ProjectTalkEntry.init)
+        unreadable = rows.count - entries.count
+    }
+}
+
+extension ControlClient {
+    /// The newest page of a project's conversation, or the one above the line `before`.
+    public func projectConversation(_ project: String, before: Int? = nil) async throws -> ProjectTalkPage {
+        var body: [String: JSONValue] = ["project": .string(project)]
+        if let before { body["before"] = .int(Int64(before)) }
+        let reply = try await request("projects.conversation", body: .object(body), priority: .background)
+        guard let page = ProjectTalkPage(reply) else {
+            throw LoomError.protocolViolation("projects.conversation returned no page")
+        }
+        return page
+    }
+}
