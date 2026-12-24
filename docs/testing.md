@@ -56,10 +56,14 @@ failed on a deliberately reintroduced bug (`scripts/recall.sh`). No scenario has
 | `app.snap()["sidebar"]` | The sidebar's rows in every grouping, the saved rows, the machine filter and its counts. The rows are not in the accessibility tree, and the sidebar draws these same values from `SidebarRows`. `app.cmd("select <id>")` selects a row as a click does. |
 | `app.cmd("attach <name> <address>")`, `app.cmd("unattach <name>")` | Connect a second daemon without saving it, with the credential in the driver directory's `token` file, and remove it. A scenario that connects through the Connect a Daemon sheet removes the saved daemon with `unattach`. |
 | `app.cmd("attachfile <path>")`, `app.cmd("asrole <role>")`, `app.cmd("shutdown")`, `app.cmd("peerlink <from> <to>")`, `app.cmd("staleapprove")` | Debug hooks for what the cluster cannot produce on its own: a file attached through the drop path, a session drawn as another role, a draining daemon (`cluster.restart_orch()` starts it again), two linked sessions, and an answer built from a record that moved. |
-| `app.snap()["inbox"]`, `app.cmd("inboxpick <row id>")` | The inbox's bands and rows with their chips, heads and ages, the folders with counts, the headline, what the view drew (the folder and each band), the open thread (`open`), the row the list highlights (`highlighted`, empty when the open thread is resolved or outside the folder), whether the open thread is `resolved`, the folder, and the reading pane's width. The list is not in the accessibility tree. `inboxpick` opens a thread as a click on its row does, and `inboxfolder <title>` chooses a folder as the toolbar picker does, since a menu-style picker opens a tracking menu that a press cannot reach. The pane itself is in the tree. |
+| `app.snap()["now"]`, `app.cmd("inboxpick <row id>")` | Now as it is drawn: the headline, the bands with their rows, what a filter hides, the filter and search, what is offered next, when a daemon last answered, when the last visit ended, and the composer's parts and receipts. The list is not in the accessibility tree. `inboxpick` opens a row as a click does. The pane is in the tree. |
+| `app.snap()["inbox"]` | The open thread (`open`), the row the list highlights (`highlighted`), whether it is `resolved`, the pane's width, and the board Now is built from. |
+| `app.cmd("nowfilter <title>")`, `nowsearch <words>`, `nowfold <n> open\|closed`, `nownext` | Choose a filter, search, fold a band, and take the item offered next, since a menu-style picker opens a tracking menu that a press cannot reach. |
+| `app.cmd("nowtype <text>")`, `nowto <part> <project>`, `nowone on\|off`, `nowsend`, `nowreceipt <n> retry\|edit\|dismiss\|stop` | Now's composer: type, send a part to another project, keep a list as one message, send, and act on a receipt. |
+| `app.cmd("front on\|off")` | Tells the app the person is here or gone. The app counts itself in front under the driver, because its window is parked off the screen. |
 | `app.take_focus()` | Makes the app active with a key window, as `open -b` does. A focused value, which the Session menu's Allow and Deny follow, reaches the menu only then, so a scenario that needs it is marked `foreground` and runs under `make uitest-foreground`. |
 | `app.menu_state(title)` | Whether a menu item is `enabled`, `disabled` or `not-found`. The Session menu's Allow and Deny follow the armed approval card in the focused window. |
-| `app.snap()["inbox"]["surfaces"]` | The number each surface draws for what needs the owner: sidebar badge, window subtitle, Dock tile, menu bar, the sessions the board lists and the sidebar's Needs You rows. All come from `InboxRule.board`. |
+| `app.snap()["inbox"]["surfaces"]` | The number each surface draws for what needs the owner: Now's badge in the sidebar, window subtitle, Dock tile, menu bar, the sessions the board lists and the sidebar's Needs You rows. All come from `InboxRule.board`. |
 | `app.cmd("run <command> <json>")` | Sends one session command from the open session, for set-up a scenario does not itself test. |
 | `app.cmd("lanedelay <ms>")`, `app.cmd("pasteimage <path>")`, `app.cmd("strand <id>")`, `app.cmd("stopall")` | Hold each send for a time so the pending line is visible, paste an image through the composer's paste path, focus a strand, and free every daemon slot. `run.py` sends `stopall` before each scenario. |
 
@@ -87,11 +91,11 @@ Then change the row in `docs/parity.md` to `yes`. Every scenario starts with all
 
 ## Running several at once
 
-`LOOM_UITEST_SLOT=n` offsets every port, path and node name, and names the app copy and its preferences domain, so independent runs share nothing. `LOOM_CLUSTER_INSIGHTS=on` adds `[insights] development = "on"` to the orchestrator's config, which the Agent feed scenarios need to read heads and rows; unset, the config is unchanged. `tests/ui/run.py --only text` filters by scenario name or parity id, and `--seed n` reproduces a random walk.
+`LOOM_UITEST_SLOT=n` offsets every port, path and node name, and names the app copy and its preferences domain, so independent runs share nothing. `LOOM_CLUSTER_INSIGHTS=on` adds `[insights] development = "on"` to the orchestrator's config, which the Insights scenarios need to read heads and rows; unset, the config is unchanged. `tests/ui/run.py --only text` filters by scenario name or parity id, and `--seed n` reproduces a random walk.
 
 ## Visual baselines
 
-`appearance_and_size_matrix` runs first, on a fresh daemon with fixed content, and compares three screens in both appearances at two sizes against `tests/ui/baselines/`. Differences appear as images in `build/uitest/diffs/`. After a deliberate change, run `make uitest-update` and review the changed baselines in the diff.
+`appearance_and_size_matrix` runs first, on a fresh daemon with fixed content, and compares Now and Machines in both appearances at two sizes against `tests/ui/baselines/`. Differences appear as images in `build/uitest/diffs/`. After a deliberate change, run `make uitest-update` and review the changed baselines in the diff.
 
 ## What the tools cannot do
 
