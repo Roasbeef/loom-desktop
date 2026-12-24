@@ -65,6 +65,10 @@ sessions are in it, over loom's protocol-change/138. The app shows none of it fo
 daemon that does not send `session_count`. The new-project sheet offers to restore a folder's archived
 project only when the daemon's reply says so.
 
+The conversation with a project's router (loom's protocol-change/139) is read by `ProjectTalk` and
+its host, and no view draws it yet. The project page still shows the router's transcript, which stays
+as the fallback for a daemon that does not know `projects.conversation`.
+
 ### The attention inbox port
 
 The web view's attention inbox (Loom #1316) is ported in two PRs:

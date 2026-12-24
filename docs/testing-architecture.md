@@ -14,7 +14,7 @@ flowchart LR
         direction LR
         V["SwiftUI views<br/>(App/Sources)"]
         S["Shell: DaemonHost, ReadHost,<br/>InsightsHost, SessionController, AppModel"]
-        C["Core: Lane, Session, Daemon,<br/>Dispatch, AppCore, Readers,<br/>InsightsFeed, DispatchForm,<br/>ProjectDesk, ProjectCabinet,<br/>ControlLane"]
+        C["Core: Lane, Session, Daemon,<br/>Dispatch, AppCore, Readers,<br/>InsightsFeed, DispatchForm,<br/>ProjectDesk, ProjectCabinet,<br/>ProjectTalk, ControlLane"]
         W["WebSocket, ContinuousClock,<br/>UserDefaults"]
         V -->|"intents"| S
         S -->|"event(frame), now"| C
@@ -114,7 +114,7 @@ flowchart LR
 | `LoomKit/Conversation.swift` `Conversation` | `session_view/transcript.gleam`, `event_fold.gleam` | Folds cuts and pushes into rows. It is checked against `transcript.project` through the conformance vectors. |
 | `Tests/LoomCoreTests/Sim.swift` | `packages/statem` | "A Swift port of the parts of Loom's `statem` that matter here": seeded generation, check after every step, shrink by deletion, replay. |
 | `LaneModelTests.swift` | `tui/test/session_channel_property_test.gleam` | A port, with the same oracle (it rebuilds what a daemon would know from the frames the lane wrote, and never reads the lane's state) and the same tags. |
-| `Daemon`, `Dispatch`, `AppCore`, `Readers`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet` | none directly | Written in the style of `project/engine.gleam` (`apply` an event, get the next state and effects, no clock, no process), which is the model [core.md](core.md) names. Their rules are the app's own. |
+| `Daemon`, `Dispatch`, `AppCore`, `Readers`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk` | none directly | Written in the style of `project/engine.gleam` (`apply` an event, get the next state and effects, no clock, no process), which is the model [core.md](core.md) names. Their rules are the app's own. |
 | `MissionKit/InboxRule.swift` and the other `*Rule.swift` files | `web_view/inbox_rule.gleam`, `attention_rule.gleam`, `thread_words.gleam` and others | Rules mirrored so the same ticket lands in the same group on both clients. Their tests port the Gleam suites' named cases. |
 
 ### The portable-subset rule
@@ -174,7 +174,7 @@ What does not:
 
 ## How a run works
 
-A **model** is one simulated subsystem: a `SimSpec` that builds a world around a production core value, executes one scripted step per seed byte, and checks rules after each step. There are eleven: `LaneModel`, `SessionModel`, `DaemonModel`, `DispatchModel`, `AppCoreModel`, `ReadersModel`, `InsightsFeedModel`, `SessionInsightsModel`, `DispatchFormModel`, `ProjectDeskModel` and `ProjectCabinetModel`. `Sim.run` (`Sim.swift:117`) drives any of them.
+A **model** is one simulated subsystem: a `SimSpec` that builds a world around a production core value, executes one scripted step per seed byte, and checks rules after each step. There are twelve: `LaneModel`, `SessionModel`, `DaemonModel`, `DispatchModel`, `AppCoreModel`, `ReadersModel`, `InsightsFeedModel`, `SessionInsightsModel`, `DispatchFormModel`, `ProjectDeskModel`, `ProjectCabinetModel` and `ProjectTalkModel`. `Sim.run` (`Sim.swift:117`) drives any of them.
 
 ### The seed
 
@@ -292,6 +292,11 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | K5 | The archive and the forms end up as the daemon is, with no reload, when nobody else wrote, and after one reload whoever wrote. | `ProjectCabinetModelTests` |
 | K6 | A restored project takes the window once, and only from a person who is still where they restored it. | `ProjectCabinetModelTests` |
 | K7 | An act that did not succeed is said, one that did is not, and a session that was moved is where the person put it. | `ProjectCabinetModelTests` |
+| Q1 | A conversation's entries are in the ledger's order and none is shown twice. | `ProjectTalkModelTests` |
+| Q2 | One read of a conversation is out at a time, and none begins while its page is hidden. | `ProjectTalkModelTests` |
+| Q3 | A read that fails takes nothing away, and is said until a read succeeds. | `ProjectTalkModelTests` |
+| Q4 | After the heal the page holds what the daemon holds, outcomes included, with no gap. | `ProjectTalkModelTests` |
+| Q5 | Going up reaches the start. | `ProjectTalkModelTests` |
 | B1 | The Dock label the shell was last told equals the board's. | `AppCoreModelTests` |
 | B2 | The board equals `InboxRule.board` recomputed from the facts. | `AppCoreModelTests` |
 | B3 | The open thread is a row on the board, or marked resolved, or none, and a refresh never moves it. Settling twice from the same facts changes nothing. | `AppCoreModelTests` |
@@ -403,6 +408,8 @@ One bit per class, in the order of each model's `Fault` enum. An op whose class 
 | | 4 | otherWriter | Someone else changes a project's words, archives or restores it, or moves a session. |
 | | 5 | unavailable | The daemon says `unavailable` of an archive or a save that it then finishes. |
 | | 6 | readFails | A read of a project, or of the archive, fails. |
+| `ProjectTalkModel` | 0 | readFails | A read of a page fails. |
+| | 1 | replaced | The daemon is replaced by one that does not know the command, or by one that does again. |
 
 ## Commands
 
@@ -415,7 +422,7 @@ Times for `make test` are the figures PR #23 measured (debug build). The simulat
 | `make sim-replay MODEL=<class> SEED=<hex>` | One seed, step by step. | not timed |
 | `SIM_BENCH=1 swift test --filter SimBenchTests` | Schedules per second per model. | about 15 s of runs, by the throughput figures |
 | `make coverage` | Line coverage of the core under the simulations alone (PR #23: 93.1% of lines over `Sources/LoomCore` and `ControlLane.swift`). | a few minutes, not timed |
-| `make recall WT=<scratch worktree>` | Blind recall over the 54 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
+| `make recall WT=<scratch worktree>` | Blind recall over the 60 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
 | `make record LOOMD_BIN=<loomd>` | Record traces from a real `loomd` it starts itself (port 17741, never 7440 or `~/.loom`). | not timed |
 | `make conformance LOOM_CHECKOUT=<loom>` | Regenerate `Traces/conformance.json` from Loom's `session_view`. | needs a Gleam build, not timed |
 | `make contract LOOMD_BIN=<loomd>` | The shell's real sockets against a real `loomd` (port 17743, scratch state directory). Skipped without `LOOMD_BIN`. | not timed |
