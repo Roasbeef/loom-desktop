@@ -116,7 +116,7 @@ def appearance_and_size_matrix(c):
     # waited moves everything under it.
     from scenarios_inbox import open_thread, wait_row
     open_thread(c, wait_row(c, "Approval", "Baseline two escalate"))
-    c.app.see(r"^waiting (now|\d)", 20)
+    c.app.see(r"^waiting since \d\d:\d\d", 20)
     screens = ["now", "machines"]
     worst = []
     for appearance in ("dark", "light"):

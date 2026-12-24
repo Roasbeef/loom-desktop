@@ -50,7 +50,8 @@ private struct DaemonSection: View {
         if !nodes.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(Theme.label).foregroundStyle(.secondary)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320, maximum: 460), spacing: 14, alignment: .top)], spacing: 14) {
+                // The columns share the width, so one machine is as wide as the pools under it.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], spacing: 14) {
                     ForEach(nodes) { node in
                         NodeCard(node: node, daemon: daemon)
                     }

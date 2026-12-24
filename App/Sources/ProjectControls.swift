@@ -168,7 +168,7 @@ private struct SessionLauncher<Mode: View>: View {
             HStack(spacing: 8) {
                 Text(verbatim: error).font(Theme.caption).foregroundStyle(Theme.failure)
                 if form.createdID != nil {
-                    Button("Open Session") { model.tell(project, .openedUnsent) }.controlSize(.small)
+                    Button("Open Session") { model.tell(project, .openedUnsent) }.buttonStyle(.quiet).controlSize(.small)
                 }
             }
         } else if !form.fields.prompt.isEmpty, !form.canDispatch, !form.isSending {

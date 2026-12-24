@@ -157,15 +157,26 @@ private struct NowList: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .surface(radius: Theme.radiusInner)
-                Picker("Show", selection: Binding(get: { model.work.filter }, set: { model.act(.filter($0)) })) {
-                    ForEach(WorkFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Menu {
+                    Picker("Show", selection: Binding(get: { model.work.filter }, set: { model.act(.filter($0)) })) {
+                        ForEach(WorkFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(model.work.filter.rawValue)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    }
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
+                .menuIndicator(.hidden)
+                .menuStyle(.button)
+                .buttonStyle(.quiet)
                 .fixedSize()
                 .controlSize(.small)
                 .help("Show one kind of work")
                 .accessibilityLabel("Show")
+                .accessibilityValue(model.work.filter.rawValue)
             }
         }
         .padding(.horizontal, 16)
@@ -310,7 +321,7 @@ private struct NowList: View {
                 .font(Theme.body).foregroundStyle(.secondary)
             HStack {
                 Button("New Agent") { model.isDispatching = true }.buttonStyle(.filled).keyboardShortcut(.defaultAction)
-                if model.offersProjects { Button("New Project") { model.isCreatingProject = true } }
+                if model.offersProjects { Button("New Project") { model.isCreatingProject = true }.buttonStyle(.quiet) }
             }
         }
         .padding(10)
@@ -337,6 +348,8 @@ private struct Heading: View {
     let title: String
     let count: Int
     var isAttention = false
+    /// What the count leaves out, said next to it.
+    var beside: String?
     /// Which way the chevron points, or nil for a heading that does not fold.
     var isOpen: Bool?
     var detail: String?
@@ -346,6 +359,7 @@ private struct Heading: View {
             Text(title).fontWeight(.semibold)
                 .foregroundStyle(isAttention ? AnyShapeStyle(Theme.attention) : AnyShapeStyle(.secondary))
             Text("\(count)").monospacedDigit().foregroundStyle(.tertiary)
+            if let beside { Text("\u{00B7} \(beside)").foregroundStyle(.tertiary).lineLimit(1) }
             Spacer(minLength: 4)
             if let detail { Text(detail).foregroundStyle(.tertiary).lineLimit(1) }
             if let isOpen {
@@ -372,7 +386,7 @@ private struct BandHeading: View {
         if section.band == .waiting {
             Heading(
                 title: section.band.title, count: section.rows.count - section.reviews, isAttention: true,
-                detail: section.reviews > 0 ? "\(section.reviews) to review" : nil
+                beside: section.reviews > 0 ? "\(section.reviews) to review" : nil
             )
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
@@ -613,11 +627,12 @@ struct ResolvedPane: View {
                     model.projectSelection = key
                     model.destination = .projects
                 }
+                .buttonStyle(.quiet)
             } else {
                 Text(note)
                     .font(Theme.body)
                     .foregroundStyle(.secondary)
-                Button("Open Session") { model.destination = .session(row.sessionID) }
+                Button("Open Session") { model.destination = .session(row.sessionID) }.buttonStyle(.quiet)
             }
             Spacer()
         }

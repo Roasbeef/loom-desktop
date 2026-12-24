@@ -1084,6 +1084,8 @@ struct ApprovalButtons: View {
                 Image(systemName: "chevron.down")
             }
             .menuIndicator(.hidden)
+            .menuStyle(.button)
+            .buttonStyle(.quiet)
             .fixedSize()
             .help("More ways to allow")
             .accessibilityLabel("More ways to allow")

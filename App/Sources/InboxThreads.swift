@@ -355,8 +355,11 @@ struct InboxPane: View {
                     .background(Theme.tintStrong, in: .rect(cornerRadius: 4))
                 Text(verbatim: eyebrow).font(Theme.meta).foregroundStyle(.secondary)
             }
-            title.font(.system(size: 20, weight: .semibold)).textSelection(.enabled).lineLimit(3)
-            if let age = row.age, !row.isFind {
+            // What an approval would allow is read whole before it is allowed, so it is never cut.
+            title.font(.system(size: 20, weight: .semibold)).textSelection(.enabled).lineLimit(row.kind == .approval ? nil : 3)
+
+            // An approval's card says how long it has waited, under the words it dates.
+            if let age = row.age, !row.isFind, row.kind != .approval {
                 Text("waiting \(age.words)").font(Theme.meta).foregroundStyle(.secondary)
             }
         }
@@ -735,7 +738,8 @@ private struct MessageBar: View {
                 .accessibilityLabel(Text(verbatim: "Message to \(name)"))
                 .holdsThePane(while: draft)
             HStack(spacing: 8) {
-                Text(verbatim: statusWords).font(Theme.caption).foregroundStyle(.secondary).lineLimit(3)
+                Text(verbatim: statusWords).font(Theme.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 ForEach(ThreadSend.choices(for: kind), id: \.label) { choice in
                     Button(choice.label) { send(choice) }
@@ -860,17 +864,25 @@ private struct FactsCard: View {
 }
 
 /// Puts a fact's label in a column of fixed width and its value beside it, left
-/// aligned, so a value that wraps stays under its own first line. The default style
-/// pushes the value to the trailing edge.
+/// aligned, so a value that wraps stays under its own first line. Where that would leave the
+/// value too narrow to read, it goes under the label. The default style pushes the value to
+/// the trailing edge.
 private struct FactStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            configuration.label
-                .font(Theme.caption).foregroundStyle(.secondary)
-                .frame(width: 140, alignment: .leading)
-            configuration.content
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                label(configuration).frame(width: 140, alignment: .leading)
+                configuration.content.frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                label(configuration)
+                configuration.content.frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+    }
+
+    private func label(_ configuration: Configuration) -> some View {
+        configuration.label.font(Theme.caption).foregroundStyle(.secondary)
     }
 }
 

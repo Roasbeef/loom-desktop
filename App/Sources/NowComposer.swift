@@ -110,7 +110,8 @@ private struct PartLine: View {
                 Button { model.compose(.choose(part: index, recipient)) } label: { Text(verbatim: words(recipient)) }
             }
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.textLink)
         .fixedSize()
         .font(Theme.caption)
         .accessibilityLabel(title == "Change" ? "Change who this goes to" : "More projects")
@@ -212,7 +213,8 @@ private struct ReceiptLine: View {
                     Button { model.compose(.alsoAsk(id: receipt.id, project: project.id)) } label: { Text(verbatim: project.name) }
                 }
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+        .buttonStyle(.textLink)
             .fixedSize()
         }
     }

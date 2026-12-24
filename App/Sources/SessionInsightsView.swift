@@ -379,7 +379,7 @@ struct TurnOnOfferView: View {
         VStack(alignment: .leading, spacing: 8) {
             switch phase {
             case .idle:
-                Button("Turn on Insights for this session…", action: ask)
+                Button("Turn on Insights for this session…", action: ask).buttonStyle(.quiet)
             case .done:
                 // On, and the next read has not yet moved the status. No second press is offered.
                 Text("Insights are on. Reading…").font(Theme.body).foregroundStyle(InsightsText.quiet)
@@ -389,12 +389,12 @@ struct TurnOnOfferView: View {
                 Text("Turn on Insights?").font(Theme.label)
                 Text(verbatim: recipient.words).font(Theme.body).foregroundStyle(InsightsText.quiet)
                 HStack {
-                    Button("Approve and turn on", action: approve).disabled(isBusy)
-                    Button("Not now", action: dismiss).disabled(isBusy)
+                    Button("Approve and turn on", action: approve).buttonStyle(.filled).disabled(isBusy)
+                    Button("Not now", action: dismiss).buttonStyle(.quiet).disabled(isBusy)
                 }
             case .declined(let words), .failed(let words):
                 Text(verbatim: words).font(Theme.body).foregroundStyle(InsightsText.quiet)
-                Button("Try again", action: ask)
+                Button("Try again", action: ask).buttonStyle(.quiet)
             }
         }
         .padding(10)
