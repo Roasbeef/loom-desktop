@@ -91,33 +91,33 @@ def position(texts, wanted, after=0):
 
 
 @scenario("AI-01", needs_display=True)
-def the_inbox_keeps_a_readable_pane_at_the_smallest_window(c):
-    """At every width the folder is a toolbar picker, the list and the pane are a split view, and the pane keeps its floor."""
+def now_keeps_a_readable_pane_at_the_smallest_window(c):
+    """At every width the list and the pane are a split view, the pane keeps its floor, and the search and the filter stay on screen."""
     repo = fresh_repo("inbox-width")
     c.app.dispatch("Width approval escalate", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     wait_row(c, "Approval", "Width approval escalate")
     try:
         for width, floor in ((880, 340), (1400, 420)):
             c.app.resize(width, 560 if width == 880 else 900)
             wait_for(lambda: c.app.snap()["inbox"]["paneWidth"] >= floor, 5, f"the pane to keep {floor} pt at {width} pt")
-            check(c.app.fully_on_screen("Folder"), f"the folder picker should be on screen at {width} pt")
-            check(not c.app.fully_on_screen("Folder Everything, by need"), "there is no folder rail any more")
+            for name in ("Search all work", "Show"):
+                check(c.app.fully_on_screen(name), f"{name} should be on screen at {width} pt")
     finally:
         c.app.resize(1400, 900)
 
 
 @scenario("AI-01", "AI-03")
 def the_open_pane_and_the_highlighted_row_agree_and_a_refresh_keeps_them(c):
-    """The row highlighted is the thread in the pane, a new row never moves it, a resolved thread stays open, and a folder click moves it only when the folder does not draw it."""
+    """The row highlighted is the thread in the pane, a new row never moves it, a resolved thread stays open with what waits next offered, and a filter never moves it."""
     repo = fresh_repo("inbox-select")
     c.app.dispatch("Select approval escalate", repo)
     c.app.dispatch("Select ask askowner", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     approval = wait_row(c, "Approval", "Select approval escalate")
     ask = wait_row(c, "Ask", "Select ask askowner")
 
-    # The fallback opens the first thread only while the Inbox is on screen, so it cannot
+    # The fallback opens the first thread only while Now is on screen, so it cannot
     # have frozen a row listed before the owner looked, and what opens is a listed thread,
     # lit in the list and not marked resolved.
     wait_for(lambda: c.app.snap()["inbox"]["open"] != "", 5, "a thread to be open")
@@ -132,25 +132,30 @@ def the_open_pane_and_the_highlighted_row_agree_and_a_refresh_keeps_them(c):
 
     # A row that arrives, and sorts ahead of it, leaves the choice where it was.
     c.app.dispatch("Select second approval escalate", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     wait_row(c, "Approval", "Select second approval escalate")
     time.sleep(2)
     inbox = c.app.snap()["inbox"]
     check(inbox["open"] == approval["id"] and inbox["highlighted"] == approval["id"], f"a new row moved the open thread: {inbox['open']}")
 
-    # A folder that draws the open thread keeps it, and one that does not draws the folder's first.
+    # A filter that draws the open thread lights its row, one that does not leaves it open, and
+    # what waits is never hidden without a word.
     open_thread(c, ask)
-    c.app.cmd("inboxfolder Needs you")
-    wait_for(lambda: c.app.snap()["inbox"]["drawn"][0] == "Needs you", 5, "the Needs you folder")
+    c.app.cmd("nowfilter Decisions")
+    wait_for(lambda: c.app.snap()["now"]["filter"] == "Decisions", 5, "the filter")
     inbox = c.app.snap()["inbox"]
-    check(inbox["open"] == ask["id"] and inbox["highlighted"] == ask["id"], "a folder that draws the thread keeps it open")
-    c.app.cmd("inboxfolder Everything, by need")
-    wait_for(lambda: c.app.snap()["inbox"]["drawn"][0] == "Everything, by need", 5, "Everything again")
-    check(c.app.snap()["inbox"]["open"] == ask["id"], "choosing Everything moved the open thread")
+    check(inbox["open"] == ask["id"] and inbox["highlighted"] == ask["id"], "a filter that draws the thread keeps it open")
+    c.app.cmd("nowfilter Finds")
+    wait_for(lambda: c.app.snap()["inbox"]["highlighted"] == "", 5, "no row to be lit")
+    check(c.app.snap()["inbox"]["open"] == ask["id"], "a filter moved the open thread")
+    check(c.app.snap()["now"]["hiddenWaiting"] >= 3, c.app.snap()["now"]["hiddenWaiting"])
+    c.app.see("waiting on you are hidden here")
+    c.app.press("Show All")
+    wait_for(lambda: c.app.snap()["now"]["filter"] == "Everything", 5, "Everything again")
 
     # A thread that resolves stays open, marked resolved, with no row highlighted, until another is picked.
     c.app.dispatch("Select note noticefind", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     find = wait_row(c, "Risk", "Select note noticefind")
     open_thread(c, find)
     c.app.press("Dismiss")
@@ -159,21 +164,26 @@ def the_open_pane_and_the_highlighted_row_agree_and_a_refresh_keeps_them(c):
     time.sleep(2)
     inbox = c.app.snap()["inbox"]
     check(inbox["open"] == find["id"] and inbox["highlighted"] == "", f"the resolved thread moved or stayed highlighted: {inbox['open']}")
+
+    # An approval waits next. It is offered, and only a press opens it.
+    check(c.app.snap()["now"]["next"] == approval["id"], f"what waits next is {c.app.snap()['now']['next']}")
     c.app.see(r"Resolved\. This thread no longer needs you")
+    c.app.press("Open It")
+    wait_for(lambda: c.app.snap()["inbox"]["open"] == approval["id"], 5, "the next one to open")
     open_thread(c, ask)
     wait_for(lambda: not c.app.snap()["inbox"]["resolved"], 5, "a picked row to be open and unresolved")
 
 
 @scenario("AI-01", "AI-03", "AI-04", "AI-05")
-def the_inbox_groups_threads_by_need_and_the_rail_narrows_them(c):
-    """Asks, finds and stuck strands reach the inbox, grouped in the design's order, and each folder counts its band."""
+def now_orders_work_by_need_and_narrows_it(c):
+    """Asks, finds, stuck strands and reviews are in one list, what stops an agent first, and a filter or a search narrows it."""
     repo = fresh_repo("inbox-groups")
     c.app.dispatch("Groups approval escalate", repo)
     c.app.dispatch("Groups ask askowner", repo)
     c.app.dispatch("Groups note noticefind", repo)
     c.app.dispatch("Groups review demo", repo)
     stuck_session(c, "Groups stuck host", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     ask = wait_row(c, "Ask", "Groups ask askowner")
     wait_row(c, "Stuck", "Groups stuck host")
     find = wait_row(c, "Risk", "Groups note noticefind")
@@ -210,30 +220,33 @@ def the_inbox_groups_threads_by_need_and_the_rail_narrows_them(c):
     else:
         check(inbox["needing"] == inbox["liveNeeding"], inbox)
 
-    # Each folder's count is the number of rows its band draws.
-    snapshot = c.app.snap()["inbox"]
-    counts = {g["title"]: g["count"] for g in snapshot["groups"]}
-    check(snapshot["folders"][0] == {"title": "Everything, by need", "count": -1}, snapshot["folders"])
-    for folder in snapshot["folders"][1:]:
-        check(counts[folder["title"]] == folder["count"], f"{folder} against {counts}")
-    check([f["title"] for f in snapshot["folders"][1:]] == ["Needs you", "To review", "Finds"], snapshot["folders"])
+    # In the list a row leads with what is asked. What stops an agent comes first, an approval
+    # before a question before a failure, then what only waits to be read, and finds ask nothing.
+    now = c.app.snap()["now"]
+    check(now["sections"][0]["title"] == "Waiting on you" and now["sections"][0]["open"], now["sections"])
+    waiting = now["sections"][0]["rows"]
+    kinds = [r["kind"] for r in waiting]
+    order = ["Approval", "Question", "Failed", "Check failed", "Ready to review"]
+    check(kinds == sorted(kinds, key=order.index) and set(kinds) >= {"Approval", "Question", "Failed", "Ready to review"}, kinds)
+    check(next(r for r in waiting if r["id"] == ask["id"])["title"] == "Which cache layout should the fetcher use?", waiting)
+    check(find["id"] not in [r["id"] for r in waiting], "a find asks nothing of a person")
+    check(now["headline"] == f"{inbox['needing']} waiting on you", now["headline"])
 
-    # A folder narrows the list to its band, and Everything draws every band again.
-    c.app.cmd("inboxfolder Needs you")
-    wait_for(lambda: c.app.snap()["inbox"]["drawn"] == ["Needs you", f"Needs you \u00b7 {counts['Needs you']}"], 5, "the list narrowed to Needs you")
-    c.app.cmd("inboxfolder Finds")
-    wait_for(lambda: c.app.snap()["inbox"]["drawn"] == ["Finds", "Finds \u00b7 1"], 5, "the list narrowed to Finds")
-    c.app.cmd("inboxfolder Everything, by need")
-    wait_for(lambda: c.app.snap()["inbox"]["drawn"][0] == "Everything, by need" and len(c.app.snap()["inbox"]["drawn"]) > 3, 5, "every band to draw again")
+    # Every piece of work is in the list once.
+    ids = [r["id"] for section in now["sections"] for r in section["rows"]]
+    check(len(ids) == len(set(ids)), f"a row is listed twice: {ids}")
 
-    # A folder whose band empties is no longer offered, and the list falls back to Everything.
-    c.app.cmd("inboxfolder Finds")
-    wait_for(lambda: c.app.snap()["inbox"]["drawn"][0] == "Finds", 5, "the Finds folder")
-    wait_for(lambda: c.app.snap()["inbox"]["open"] == find["id"], 5, "the find to open as the folder's first thread")
-    c.app.press("Dismiss")
-    wait_for(lambda: not find_row(c, "Risk"), 30, "the dismissed find to leave the list")
-    wait_for(lambda: c.app.snap()["inbox"]["drawn"][0] == "Everything, by need", 10, "the list to fall back to Everything")
-    check("Finds" not in [f["title"] for f in c.app.snap()["inbox"]["folders"]], "an empty band should not be offered as a folder")
+    def shown():
+        return [r["id"] for section in c.app.snap()["now"]["sections"] for r in section["rows"]]
+
+    # A filter draws its own kinds, a search looks through all of them, and clearing both draws the rest again.
+    c.app.cmd("nowfilter Finds")
+    wait_for(lambda: shown() == [find["id"]], 5, "the finds alone")
+    c.app.cmd("nowfilter Everything")
+    c.app.cmd("nowsearch CACHE layout")
+    wait_for(lambda: shown() == [ask["id"]], 5, "the ask the words are in")
+    c.app.cmd("nowsearch")
+    wait_for(lambda: len(shown()) >= len(ids), 5, "everything again")
 
 
 # One thread of each kind.
@@ -244,7 +257,7 @@ def an_approval_thread_lays_out_its_evidence(c):
     """The pane for an approval names the tool, the command, what held it, the network and the policy, over the live card."""
     repo = fresh_repo("inbox-approval")
     c.app.dispatch("Evidence escalate", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     row = wait_row(c, "Approval", "Evidence escalate", 60)
     open_thread(c, row)
     c.app.see(r"^May fs_write have write access to /Users/Shared/loom-desktop-escalation-test\?$", 20)
@@ -283,7 +296,7 @@ def a_stuck_strand_is_read_and_retried_from_its_pane(c):
     """A strand stopped on a failed run reads in its own pane, and Retry runs it again so it leaves the list."""
     repo = fresh_repo("inbox-stuck")
     stuck_session(c, "Stuck host", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     row = wait_row(c, "Stuck", "Stuck host")
     check(row["head"] == "Stopped on a failed run", row)
     open_thread(c, row)
@@ -300,7 +313,7 @@ def a_find_is_read_and_closed_from_its_pane(c):
     """A find reads with its full text and its place, and Filed closes it so it leaves the list."""
     repo = fresh_repo("inbox-find")
     c.app.dispatch("Noted noticefind", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     row = wait_row(c, "Risk", "Noted noticefind")
     open_thread(c, row)
     c.app.see(r"^The agent noticed \(risk\), untrusted text$", 10)
@@ -317,7 +330,7 @@ def an_ask_is_read_and_answered_in_its_pane(c):
     """An ask reads with its questions and options, and Send answers names the first question left open and sends nothing, then the owner's answers end the ask."""
     repo = fresh_repo("inbox-ask")
     c.app.dispatch("Asking askowner", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     row = wait_row(c, "Ask", "Asking askowner")
     open_thread(c, row)
     c.app.see(r"^The agent asks, untrusted text$", 10)
@@ -350,7 +363,7 @@ def a_review_thread_opens_on_the_first_file_and_sends_through_the_outbox(c):
     settle(c)
     c.app.prompt(sid, "now noticefind")
     wait_for(lambda: not c.app.session()["isBusy"] and any("noted the risk" in t for t in c.app.session()["transcript"]), 40, "the second turn to end")
-    c.app.go("inbox")
+    c.app.go("now")
     review = wait_row(c, "Review", "Reviewing demo", 90)
     risk = wait_row(c, "Risk", "Reviewing demo")
     check(review["group"] == "To review", review)
@@ -553,7 +566,7 @@ def saved_sessions_are_counted_from_the_catalogue(c):
     c.app.dispatch("Saved first", repo)
     c.app.cmd("stopall")
     c.app.dispatch("Saved second hang", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     wait_for(lambda: "catalogue" in c.app.snap()["inbox"]["note"], 90, "the note to name the catalogue")
     check("not checked" not in c.app.snap()["inbox"]["note"], c.app.snap()["inbox"]["note"])
 
@@ -563,7 +576,7 @@ def a_working_session_reads_as_an_update_and_offers_queue_and_steer(c):
     """A session that is working reads in its pane as an update, and the message bar offers Queue and Steer in place of Send."""
     repo = fresh_repo("inbox-update")
     c.app.dispatch("Working hang", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     row = wait_row(c, "Update", "Working hang", 60)
     check(row["group"] == "Updates", row)
     open_thread(c, row)
@@ -586,7 +599,7 @@ def an_ask_only_session_is_counted_by_every_surface(c):
     before = c.app.snap()["inbox"]["liveNeeding"]
     repo = fresh_repo("inbox-count")
     sid = c.app.dispatch("Count ask askowner", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     wait_row(c, "Ask", "Count ask askowner")
     wait_for(lambda: c.app.snap()["inbox"]["liveNeeding"] == before + 1, 10, "the board to count the ask")
 
@@ -613,22 +626,22 @@ def the_session_menu_decides_only_the_armed_card_in_view(c):
     """Allow in the Session menu names the tool, works from the inbox's approval pane once armed, and does nothing away from the card."""
     repo = fresh_repo("inbox-menu")
     c.app.dispatch("Menu pane escalate", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     row = wait_row(c, "Approval", "Menu pane escalate", 60)
 
     # A focused value reaches the menu only in an active app's key window.
     c.app.take_focus()
 
     # Away from any card the three items are disabled and the command acts on nothing.
-    c.app.go("mission")
-    wait_for(lambda: c.app.menu_state("Allow Request") == "disabled", 5, "Allow to be disabled on Mission Control")
+    c.app.go("machines")
+    wait_for(lambda: c.app.menu_state("Allow Request") == "disabled", 5, "Allow to be disabled on Machines")
     check(c.app.menu_state("Deny Request") == "disabled", "Deny should be disabled with no card in view")
     c.app.cmd("menu Allow Request")
     time.sleep(1)
     check(find_row(c, "Approval", "Menu pane escalate"), "the request must stay pending")
 
     # In the inbox's pane the card publishes itself once armed, and the titles name the tool.
-    c.app.go("inbox")
+    c.app.go("now")
     open_thread(c, row)
     try:
         wait_for(lambda: c.app.menu_state("Allow fs_write") == "enabled", 10, "Allow fs_write to follow the armed card")
@@ -646,8 +659,8 @@ def the_session_menu_decides_only_the_armed_card_in_view(c):
 
 
 def drawn_ids(c):
-    """The ids of the selectable rows, in the order the list draws them."""
-    return [r["id"] for r in rows(c) if r["group"] != "Folded"]
+    """The ids of the rows of the open bands, in the order the list draws them."""
+    return [r["id"] for section in c.app.snap()["now"]["sections"] if section["open"] for r in section["rows"]]
 
 
 @scenario()
@@ -657,7 +670,7 @@ def next_and_previous_step_through_the_list_as_drawn_and_stop_at_the_ends(c):
     c.app.dispatch("Cmd approval escalate", repo)
     c.app.dispatch("Cmd ask askowner", repo)
     c.app.dispatch("Cmd note noticefind", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     approval = wait_row(c, "Approval", "Cmd approval escalate")
     ask = wait_row(c, "Ask", "Cmd ask askowner")
     find = wait_row(c, "Risk", "Cmd note noticefind")
@@ -692,12 +705,12 @@ def next_and_previous_step_through_the_list_as_drawn_and_stop_at_the_ends(c):
 
 
 @scenario("AI-10", needs_display=True, foreground=True)
-def the_inbox_menu_follows_the_open_thread_and_a_thread_opens_in_its_own_window(c):
-    """The Inbox menu's Next and Previous are disabled at the ends, Close Find is offered for a find only, and Open in New Window gives the thread a window of its own."""
+def the_thread_menu_follows_the_open_thread_and_a_thread_opens_in_its_own_window(c):
+    """The Thread menu's Next and Previous are disabled at the ends, Close Find is offered for a find only, and Open in New Window gives the thread a window of its own."""
     repo = fresh_repo("inbox-menu-commands")
     c.app.dispatch("Menu ask askowner", repo)
     c.app.dispatch("Menu note noticefind", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     ask = wait_row(c, "Ask", "Menu ask askowner")
     find = wait_row(c, "Risk", "Menu note noticefind")
     c.app.take_focus()
@@ -746,7 +759,7 @@ def a_notification_plans_for_an_ask_and_a_click_opens_its_thread(c):
     wait_for(lambda: notice in c.app.snap()["notices"]["posted"], 30, "the ask to be planned as a notice")
 
     # A click on the notification opens the thread, from any other page.
-    c.app.go("mission")
+    c.app.go("machines")
     c.app.cmd("noticeclick " + row["id"])
     wait_for(lambda: c.app.snap()["inbox"]["open"] == row["id"], 10, "the click to open the ask's thread")
     c.app.see(r"^The agent asks, untrusted text$", 10)
@@ -770,17 +783,20 @@ def card_of(c, name):
 
 
 @scenario("AI-46", "AI-47")
-def a_working_session_is_a_live_card_that_expands_and_joins_the_board(c):
-    """Each working session is a card in Updates with its state, latest message and current step, which expands in place, and Watch all shows the cards as a board in a stable order."""
+def watch_all_shows_a_live_card_for_each_working_session(c):
+    """Watch all shows each working session as a card with its state, latest message and current step, in an order that does not change while it is watched."""
     repo = fresh_repo("inbox-cards")
     wait_for(lambda: c.app.snap()["daemons"][0]["state"] == "connected", 30, "the daemon connection")
     wait_for(lambda: c.app.snap()["daemons"][0]["deployment"], 30, "the deployment")
     names = ["Card alpha watchrun", "Card beta watchrun", "Card gamma watchrun"]
     for name in names:
         c.app.dispatch(name, repo)
-    c.app.go("inbox")
+    c.app.go("now")
     for name in names:
         wait_row(c, "Update", name, 60)
+
+    # The board reads each session's brief while it is open, and nothing does while it is not.
+    c.app.cmd("inboxwatch on")
 
     # The card holds the state and the agent's words, from the activity at once and from the brief once read.
     for name in names:
@@ -802,21 +818,14 @@ def a_working_session_is_a_live_card_that_expands_and_joins_the_board(c):
     check(card_of(c, names[0])["step"].startswith("bash"), card_of(c, names[0]))
     check(len(card_of(c, names[0])["steps"]) <= 4, "a card holds at most four steps")
 
-    # A card expands in place and collapses again, in the list.
     first = card_of(c, names[0])
-    check(first["id"] not in c.app.snap()["inbox"]["expandedCards"], "cards start compact")
-    c.app.cmd("inboxtoggle " + first["id"])
-    wait_for(lambda: first["id"] in c.app.snap()["inbox"]["expandedCards"], 5, "the card to expand")
-    check(not c.app.snap()["inbox"]["watching"], "expanding is not the board")
-    c.app.cmd("inboxtoggle " + first["id"])
-    wait_for(lambda: first["id"] not in c.app.snap()["inbox"]["expandedCards"], 5, "the card to collapse")
 
     # Before the toggle the pane shows a thread and no board.
     c.app.cmd("inboxpick " + first["id"])
     wait_for(lambda: c.app.snap()["inbox"]["open"] == first["id"], 5, "the thread to open")
     check(not c.app.snap()["inbox"]["watching"] and c.app.snap()["inbox"]["board"] == [], c.app.snap()["inbox"]["board"])
 
-    # The board draws one card per working session, and keeps their places.
+    # The board draws one card for each working session, and keeps their places.
     c.app.cmd("inboxwatch on")
     wait_for(lambda: len(c.app.snap()["inbox"]["board"]) >= 3, 10, "the board to hold three cards")
     board = c.app.snap()["inbox"]["board"]

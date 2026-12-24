@@ -1,5 +1,4 @@
-"""Scenarios for project mode: the Projects destination, the tickets that wait on a person
-in the inbox, and a ticket's pane with its controls.
+"""Scenarios for project mode: a project's page, the tickets that wait on a person in Now, and a ticket's pane with its controls.
 
 The cluster's orchestrator holds a repository, `project-ws`, with one commit, and a
 `[project]` check that always fails (scripts/dev-cluster.sh). The scripted model plays the
@@ -61,14 +60,14 @@ def open_ticket_thread(c, project_id, ticket):
     """Opens a ticket's thread in the inbox as a click on its row does."""
     row = f"ticket/{project_id}/{ticket['id']}"
     wait_for(lambda: any(r["id"] == row for g in c.app.snap()["inbox"]["groups"] for r in g["rows"]), 30, f"the row {row}")
-    c.app.go("inbox")
+    c.app.go("now")
     c.app.cmd("inboxpick " + row)
     c.app.see(r"The worker asks|The check|Why it waits", 15)
 
 
 @scenario("PJ-01")
 def the_projects_entry_is_in_the_sidebar_before_any_project_exists(c):
-    """A person with no project finds Projects in the sidebar, and its empty state offers New Project."""
+    """A person with no project finds Projects in the sidebar, and New Project beside it."""
     from loomui import Unproven
 
     if c.app.snap()["projects"]["projects"]:
@@ -76,14 +75,11 @@ def the_projects_entry_is_in_the_sidebar_before_any_project_exists(c):
 
     # The sidebar rows carry no accessibility names, so the capture is the evidence for
     # the entry itself. The poll asks `projects.list` every few ticks, so it waits.
-    c.app.go("mission")
-    c.app.see("Mission Control")
+    c.app.go("now")
     time.sleep(10)
-    shoot(c, "sidebar-no-project")
-    c.app.go("projects")
     c.app.see("A project is one router for one repository")
-    shoot(c, "projects-empty")
-    check(c.app.enabled("New Project"), "the empty state offers New Project")
+    shoot(c, "sidebar-no-project")
+    check(c.app.enabled("New Project"), "the sidebar offers New Project")
 
 
 @scenario("PJ-01", "PJ-02", "PJ-03", "PJ-04", "PJ-05")
@@ -99,7 +95,6 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
 
     # The project's page lists the ticket by whose move it is and keeps the daemon's own
     # stage word on the row. The router and what it declined are under Context.
-    c.app.go("projects")
     c.app.cmd(f"projectpick {pid}")
     c.app.see("^Needs you, [1-9]", 15)
     c.app.see("Fix the retry loop, person/answer")
@@ -116,7 +111,7 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
     work = {section["title"]: [row["id"] for row in section["rows"]] for section in entry["work"]}
     check(f"ticket/{asked['id']}" in work.get("Needs you", []), f"a ticket that asks is under Needs you: {work}")
 
-    # The gallery's card and the sidebar's heading count the same thing.
+    # The project's count and the sidebar's heading count the same thing.
     card = next(each for each in shown["cards"] if each["id"] == pid)
     check(card["needing"] >= 1, f"the card says that something waits: {card}")
     heading = next(s for s in c.app.snap()["sidebar"]["Project"] if s["project"] == pid)
@@ -170,7 +165,7 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
     # The failed check is a ticket to read: under To review, with the output and its cause.
     row = f"ticket/{pid}/{failed['id']}"
     wait_for(lambda: any(r["id"] == row for g in c.app.snap()["inbox"]["groups"] if g["title"] == "To review" for r in g["rows"]), 30, "a To review row")
-    c.app.go("inbox")
+    c.app.go("now")
     c.app.cmd("inboxpick " + row)
     c.app.see("The check")
     c.app.see(r"Failed, cause: test")
@@ -179,9 +174,8 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
     check(not c.app.enabled("Publish"), "no Publish control is drawn for a ticket whose actions do not list it")
     shoot(c, "inbox-ticket-failed-check")
 
-    # The same pane is on the Projects destination, where it stays while the ticket's stage
+    # The same pane is on the project's page, where it stays while the ticket's stage
     # changes under it. Check Again is sent at once. Close asks once on a button that names it.
-    c.app.go("projects")
     c.app.cmd(f"projectpick {pid} {failed['id']}")
     c.app.see("The check")
     shoot(c, "projects-ticket-check")
@@ -230,12 +224,11 @@ def a_project_is_created_set_up_and_given_work(c):
 
     # The palette offers the destination and the new-project sheet.
     c.app.cmd("palette open")
-    c.app.see("Routers, tickets and workers")
     c.app.see("Make a project for a folder")
     c.app.cmd("palette close")
 
     # Step one chooses the folder. A folder that does not exist is refused in words.
-    c.app.go("projects")
+    c.app.go("now")
     c.app.press("New Project")
     c.app.cmd("projectfield new/folder /no/such/folder")
     c.app.see("That folder doesn't exist")
@@ -300,7 +293,6 @@ def a_tickets_changes_are_drawn_as_a_diff(c):
     raw(c, "projects.post", {"project": pid, "request_id": "post-edit", "text": "edit then wait: raise the retry count"})
     edited = fresh("person/answer")
     known.add(edited["id"])
-    c.app.go("projects")
     c.app.cmd(f"projectpick {pid} {edited['id']}")
     c.app.see("Changes")
     c.app.see("review-file/a.gleam|a.gleam", 30)
@@ -321,18 +313,18 @@ def a_tickets_changes_are_drawn_as_a_diff(c):
 
 
 @scenario("PJ-11", "PJ-13")
-def projects_are_cards_that_open_a_page_with_work_beside_it(c):
-    """The gallery draws a card for each project, and its page has a composer with the work beside it."""
+def a_project_opens_from_the_palette_on_a_page_with_work_beside_it(c):
+    """A project opens by name, on a page that has a composer with the work beside it."""
     pid = project(c)
     wait_for(lambda: any(each["id"] == pid for each in c.app.snap()["projects"]["cards"]), 30, "the project's card")
-    c.app.menu("Projects")
-    wait_for(lambda: c.app.snap()["projects"]["selection"] == "", 5, "the gallery to replace the last project's page")
-    shoot(c, "projects-gallery")
-
-    # The card is a button, so a screen reader opens the project as a click does.
-    label = next(n["name"] for n in c.app.tree() if n["name"].startswith("Open project project-ws"))
-    c.app.press(label)
-    wait_for(lambda: c.app.snap()["projects"]["selection"] == f"project/{pid}", 5, "the project's page")
+    c.app.go("now")
+    c.app.cmd("palette open")
+    wait_for(lambda: c.app.snap()["isPaletteOpen"], 3, "the palette")
+    c.app.type("project-ws")
+    time.sleep(0.3)
+    c.app.key("return")
+    wait_for(lambda: c.app.snap()["destination"] == "projects", 5, "the project's page")
+    check(c.app.snap()["projects"]["selection"] == f"project/{pid}", c.app.snap()["projects"]["selection"])
     check(not c.app.enabled("Post Request"), "an empty request cannot be posted")
     shoot(c, "project-page")
 
@@ -349,7 +341,6 @@ def a_session_started_on_a_projects_page_is_listed_in_the_project(c):
     """The composer's second mode starts a session in the project's folder, which the project then lists."""
     pid = project(c)
     wait_for(lambda: any(p["id"] == pid for p in c.app.snap()["projects"]["projects"]), 30, "the project in the list")
-    c.app.go("projects")
     c.app.cmd(f"projectpick {pid}")
     c.app.cmd("projectmode session")
     c.app.see("Send to")
