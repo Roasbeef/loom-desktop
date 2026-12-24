@@ -53,6 +53,12 @@ extension AppModel {
         ProjectPlaces.ordered(projectStates.map { ProjectPlaces.card($0, work: projectWork($0)) })
     }
 
+    /// Shows the gallery, whichever project was open last.
+    func openProjects() {
+        projectSelection = nil
+        destination = .projects
+    }
+
     /// Shows a project's page.
     func openProject(_ id: String) {
         projectSelection = .project(id)

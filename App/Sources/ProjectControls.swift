@@ -7,26 +7,17 @@ import SwiftUI
 // session, and the settings, which are read from the daemon and saved back at the revision
 // that was read.
 
-/// What the project's composer does with what is typed.
-enum ProjectComposerMode: String, CaseIterable {
-    /// The request goes to the router, which decides what becomes work.
-    case ask = "Ask the project"
-    /// A session starts in the project's folder with the message.
-    case session = "New session"
-}
-
 /// The composer at the foot of a project's page. It asks the project for work, or starts a
 /// session in it. Each keeps its own text, so a change of mode never sends to one what was
 /// written for the other.
 struct ProjectComposer: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("projectComposerMode") private var mode = ProjectComposerMode.ask
     let project: ProjectSummary
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            switch mode {
-            case .ask: RequestField(project: project.id) { modePicker }
+            switch model.projectDesks.desk(project.id).mode {
+            case .ask: RequestField(project: project) { modePicker }
             case .session: SessionLauncher(project: project) { modePicker }
             }
         }
@@ -37,8 +28,11 @@ struct ProjectComposer: View {
     }
 
     private var modePicker: some View {
-        Picker("Send to", selection: $mode) {
-            ForEach(ProjectComposerMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        Picker("Send to", selection: Binding(
+            get: { model.projectDesks.desk(project.id).mode }, set: { model.tell(project, .mode($0)) }
+        )) {
+            Text("Ask the project").tag(ProjectDesk.Mode.ask)
+            Text("New session").tag(ProjectDesk.Mode.session)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
@@ -104,88 +98,47 @@ private struct ComposerField: View {
     }
 }
 
-/// A request to the router. It is posted with an id made when it was composed and kept
-/// until the daemon accepts it, so a retry after a lost reply cannot post it twice.
+/// A request to the router. When it is sent, under which id and what is said of it are the
+/// project's desk (`LoomCore.ProjectDesk`).
 private struct RequestField<Mode: View>: View {
     @Environment(AppModel.self) private var model
-    let project: String
+    let project: ProjectSummary
     @ViewBuilder let modePicker: Mode
-    @State private var isSending = false
-    @State private var result: TicketResult?
 
-    private var key: String { "post/\(project)" }
-    private var idKey: String { "postid/\(project)" }
+    private var desk: ProjectDesk { model.projectDesks.desk(project.id) }
 
-    /// The text of the request. Changing it makes it a new request, so it drops the id
-    /// that an earlier attempt of the old text may still hold.
     private var text: Binding<String> {
-        Binding(get: { model.projectFields[key] ?? "" }, set: { model.projectFields[key] = $0; model.projectFields[idKey] = nil })
+        Binding(get: { desk.text }, set: { model.tell(project, .typed($0)) })
     }
 
-    /// The id of the request being composed. It is kept beside the text, on the model, so
-    /// a sheet or pane that is closed and opened again after a reply was lost still sends
-    /// the same id, and the daemon posts the request once.
-    private func requestID() -> String {
-        if let held = model.projectFields[idKey] { return held }
-        let made = ProjectPost.requestID(UUID())
-        model.projectFields[idKey] = made
-        return made
-    }
+    private func post() { model.tell(project, .submit) }
 
     var body: some View {
-        ComposerField(prompt: "What should the project do?", label: "Request text", text: text, isDisabled: isSending, send: post)
-        if let problem = ProjectPost.problem(text.wrappedValue) {
+        ComposerField(prompt: "What should the project do?", label: "Request text", text: text, isDisabled: desk.isPosting, send: post)
+        if let problem = desk.problem {
             Text(verbatim: problem).font(Theme.caption).foregroundStyle(Theme.failure)
         }
         HStack(spacing: 10) {
             modePicker
-            if let result {
-                Text(verbatim: result.words).font(Theme.caption).foregroundStyle(result.isRefusal ? Theme.failure : .secondary)
+            if let notice = desk.notice {
+                Text(verbatim: notice.words).font(Theme.caption).foregroundStyle(notice.kind == .posted ? .secondary : Theme.failure)
                     .accessibilityIdentifier("post-result")
             }
             Spacer(minLength: 0)
-            SendButton(label: "Post Request", isSending: isSending, isEnabled: ProjectPost.text(text.wrappedValue) != nil, action: post)
-        }
-    }
-
-    private func post() {
-        guard !isSending, let words = ProjectPost.text(text.wrappedValue), let daemon = model.daemon(holdingProject: project),
-              let control = daemon.control else { return }
-        let id = requestID()
-        isSending = true
-        result = nil
-        Task {
-            defer { isSending = false }
-            do {
-                let receipt = try await control.postToProject(project, requestID: id, text: words)
-                result = TicketResult(words: ProjectPost.receiptWords(receipt), isRefusal: false)
-                model.projectFields[key] = nil
-                model.projectFields[idKey] = nil
-                await daemon.readProjectsNow()
-            } catch LoomError.server(let code, let message, _) {
-                result = TicketResult(words: ProjectPost.refusal(code: code, message: message), isRefusal: true)
-
-                // A refusal means nothing was posted, so the next attempt is a new request.
-                model.projectFields[idKey] = nil
-            } catch {
-                // The id is kept: the request may have been taken, and sending it
-                // again with the same id changes nothing if it was.
-                result = TicketResult(words: "No reply arrived, so it may have been posted. Press Post Request again to be sure; it cannot post twice.", isRefusal: true)
-            }
+            SendButton(label: "Post Request", isSending: desk.isPosting, isEnabled: desk.canPost, action: post)
         }
     }
 }
 
 /// Starts a session in the project. The form's rules, and the key that makes a retry safe,
-/// are `DispatchForm`, as they are for the New Agent sheet. The form is held by the model,
-/// so a message half written, and a dispatch that is out, outlive this view.
+/// are `DispatchForm`, as they are for the New Agent sheet, and the project's desk holds it.
 private struct SessionLauncher<Mode: View>: View {
     @Environment(AppModel.self) private var model
     let project: ProjectSummary
     @ViewBuilder let modePicker: Mode
 
     private var daemon: DaemonConnection? { model.daemon(holdingProject: project.id) }
-    private var form: DispatchForm { model.projectForms[project.id] ?? DispatchForm(seed: "") }
+    private var form: DispatchForm { model.projectDesks.desk(project.id).form }
 
     private var prompt: Binding<String> {
         Binding(get: { form.fields.prompt }, set: { model.editProjectForm(project, [.prompt($0)]) })
@@ -199,7 +152,10 @@ private struct SessionLauncher<Mode: View>: View {
         Binding(get: { form.fields.worktree == .ownTree }, set: { model.editProjectForm(project, [.worktree($0 ? .ownTree : .folder)]) })
     }
 
-    private func send() { model.launch(in: project) }
+    private func send() {
+        model.editProjectForm(project, [])
+        model.tell(project, .launch)
+    }
 
     var body: some View {
         ComposerField(prompt: "What should this session do?", label: "Session prompt", text: prompt, isDisabled: form.isSending, send: send)
@@ -211,12 +167,8 @@ private struct SessionLauncher<Mode: View>: View {
         if let error = form.error {
             HStack(spacing: 8) {
                 Text(verbatim: error).font(Theme.caption).foregroundStyle(Theme.failure)
-                if let id = form.createdID {
-                    Button("Open Session") {
-                        model.projectForms[project.id] = nil
-                        model.destination = .session(id)
-                    }
-                    .controlSize(.small)
+                if form.createdID != nil {
+                    Button("Open Session") { model.tell(project, .openedUnsent) }.controlSize(.small)
                 }
             }
         } else if !form.fields.prompt.isEmpty, !form.canDispatch, !form.isSending {
@@ -242,12 +194,25 @@ private struct SessionLauncher<Mode: View>: View {
 }
 
 extension AppModel {
+    /// Gives a project's desk an event, with what its effects need from the project's daemon
+    /// and from this window.
+    func tell(_ project: ProjectSummary, _ event: ProjectDesk.Event) {
+        let id = project.id
+        let daemon = daemon(holdingProject: id)
+        projectDesks.send(event, to: id, through: ProjectDeskHost.Door(
+            control: daemon?.control,
+            dispatch: { await daemon?.perform($0) ?? .failed(words: "The daemon is not connected.") },
+            readBoard: { await daemon?.readProjectsNow() },
+            isShowing: { [weak self] in self?.destination == .projects && self?.projectSelection == .project(id) },
+            open: { [weak self] in self?.destination = .session($0) }
+        ))
+    }
+
     /// Applies edits to a project's new-session form, after the facts of the project it is
     /// for: its daemon, its folder as the disk judges it now, the configuration a local
     /// daemon loads, and the membership on a daemon that keeps members.
     func editProjectForm(_ project: ProjectSummary, _ edits: [DispatchForm.Edit]) {
         guard let daemon = daemon(holdingProject: project.id) else { return }
-        var form = projectForms[project.id] ?? DispatchForm(seed: UUID().uuidString)
         let isHere = !daemon.isRemote
         let folder = project.workspace
         var facts: [DispatchForm.Edit] = [
@@ -259,30 +224,7 @@ extension AppModel {
             .project(project.keepsMembers ? project.id : nil),
         ]
         if let root = daemon.localRoot { facts.append(.configuration(root.appendingPathComponent("loom.toml").path)) }
-        for edit in facts + edits { _ = form.apply(.edit(edit)) }
-        if projectForms[project.id] != form { projectForms[project.id] = form }
-    }
-
-    /// Submits a project's new-session form and carries out what it decided.
-    func launch(in project: ProjectSummary) {
-        editProjectForm(project, [])
-        guard var form = projectForms[project.id], let daemon = daemon(holdingProject: project.id) else { return }
-        let effects = form.apply(.submit)
-        projectForms[project.id] = form
-        for case .dispatch(let request) in effects {
-            Task {
-                let result = await daemon.perform(request)
-                guard var form = projectForms[project.id] else { return }
-                let effects = form.apply(.finished(result))
-                projectForms[project.id] = form
-                for case .close(let session) in effects {
-                    projectForms[project.id] = nil
-
-                    // A person who has gone elsewhere since is not pulled back.
-                    if destination == .projects, projectSelection == .project(project.id) { destination = .session(session) }
-                }
-            }
-        }
+        tell(project, .form(facts + edits))
     }
 }
 

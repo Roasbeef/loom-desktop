@@ -143,10 +143,7 @@ private struct LoomCommands: Commands {
                 .keyboardShortcut("3")
             Button("Agent Feed") { model.destination = .insights }
                 .keyboardShortcut("4")
-            Button("Projects") {
-                model.projectSelection = nil
-                model.destination = .projects
-            }
+            Button("Projects") { model.openProjects() }
             .keyboardShortcut("5")
             Divider()
             Button("Next Session Needing You") { model.goToNextNeedingYou() }

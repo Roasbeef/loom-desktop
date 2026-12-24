@@ -1017,14 +1017,14 @@ final class AppModel {
     /// inbox, and the pane that stays says what was done.
     var ticketResults: [ProjectSelection: TicketResult] = [:]
 
-    /// Text a project form holds, by field name (`post/<project>`, `check/<project>`,
+    /// Text a project form holds, by field name (`check/<project>`,
     /// `new/folder`, and so on), so a half-written request survives a move through the
     /// list and a test can write a field without a key window.
     var projectFields: [String: String] = [:]
 
-    /// A new-session form for each project whose page has one started, so a message half
-    /// written, or a dispatch that is out, survives a move to another page.
-    var projectForms: [String: DispatchForm] = [:]
+    /// The composer of each project's page. It outlives the page, so a message half written,
+    /// or a request that is out, survives a move to another one.
+    let projectDesks = ProjectDeskHost()
 
     /// Whether the new-project sheet is open.
     var isCreatingProject = false

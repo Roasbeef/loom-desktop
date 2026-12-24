@@ -131,13 +131,6 @@ final class ProjectSetupTests: XCTestCase {
         XCTAssertNil(ProjectPost.problem("short"))
     }
 
-    func testARequestIdFitsTheDaemonsAlphabetAndBound() {
-        let id = ProjectPost.requestID(UUID())
-        XCTAssertLessThanOrEqual(id.count, 64)
-        XCTAssertTrue(id.allSatisfy { $0.isLetter || $0.isNumber || "_-.".contains($0) })
-        XCTAssertEqual(ProjectPost.requestID(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!), ProjectPost.requestID(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!))
-    }
-
     func testTheReceiptSaysWhetherTheRequestWasAlreadyPosted() {
         XCTAssertEqual(ProjectPost.receiptWords(ProjectPostReceipt(["trigger": "t", "repeated": .bool(true)])!), "That request was already posted.")
         XCTAssertEqual(ProjectPost.receiptWords(ProjectPostReceipt(["trigger": "t"])!), "Posted. The router reads it next.")

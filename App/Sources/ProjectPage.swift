@@ -16,22 +16,34 @@ struct ProjectPage: View {
     @Environment(AppModel.self) private var model
     let project: ProjectState
 
-    private var ticket: String? {
-        if case .ticket(_, let ticket)? = model.projectSelection { return ticket }
-        return nil
+    private var router: SessionRecord? {
+        project.summary.routerSession.flatMap { id in model.sessions.first { $0.id == id } }
     }
+
+    private var controller: SessionController? {
+        router.flatMap { model.controller(for: $0.id) }.flatMap { $0.isAdopted && !$0.blocks.isEmpty ? $0 : nil }
+    }
+
+    private var middle: ProjectMiddle {
+        ProjectPlaces.middle(selection: model.projectSelection, router: router, hasWords: controller != nil)
+    }
+
+    private var isTicket: Bool { if case .ticket = middle { true } else { false } }
 
     var body: some View {
         @Bindable var model = model
 
         // A stack and not a group: a group hands its modifiers to whichever branch is drawn, so
-        // the pane and the composer would be made again, and lose their state, at each change.
+        // the pane would be made again, and lose its state, at each change.
         ZStack {
-            if let ticket {
+            if case .ticket(let ticket) = middle {
                 TicketPane(project: project.id, ticket: ticket, alignment: .center).id(ticket)
             } else {
-                ProjectConversation(project: project)
+                ProjectConversation(project: project, controller: controller, middle: middle)
             }
+        }
+        .task(id: ProjectPlaces.lane(router: router)) {
+            if let router = ProjectPlaces.lane(router: router) { model.daemon(holding: router)?.attach(router) }
         }
         .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(project.summary.name)
@@ -41,7 +53,7 @@ struct ProjectPage: View {
                 .inspectorColumnWidth(min: 280, ideal: 350, max: 560)
         }
         .toolbar {
-            if ticket != nil {
+            if isTicket {
                 ToolbarItem(placement: .navigation) {
                     Button { model.projectSelection = .project(project.id) } label: {
                         Label("Back to Project", systemImage: "chevron.left")
@@ -67,17 +79,13 @@ struct ProjectPage: View {
 private struct ProjectConversation: View {
     @Environment(AppModel.self) private var model
     let project: ProjectState
-
-    private var router: SessionRecord? {
-        project.summary.routerSession.flatMap { id in model.sessions.first { $0.id == id } }
-    }
+    let controller: SessionController?
+    let middle: ProjectMiddle
 
     var body: some View {
-        let controller = router.flatMap { model.controller(for: $0.id) }
-
         // A stack, for the same reason: the router's first words must not remake the composer.
         ZStack {
-            if let controller, controller.isAdopted, !controller.blocks.isEmpty {
+            if let controller {
                 SessionTranscript(controller: controller)
             } else {
                 welcome
@@ -90,12 +98,6 @@ private struct ProjectConversation: View {
                 .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
         }
-
-        // A lane is opened only to a router that is running. Opening a saved one would take a
-        // slot, which is the owner's choice.
-        .task(id: "\(router?.id ?? "")/\(router?.state.isResident == true)") {
-            if let router, router.state.isResident { model.daemon(holding: router.id)?.attach(router.id) }
-        }
     }
 
     private var welcome: some View {
@@ -107,12 +109,11 @@ private struct ProjectConversation: View {
             Text("Ask for work and the project turns it into tickets, each with a worker of its own. Or start a session and work in it yourself.")
                 .font(Theme.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
 
-            // A saved router holds the project's past conversation, which this page cannot
-            // read without opening it, so it says where the history is.
-            if let router, !router.state.isResident {
+            // A saved router holds the project's past conversation, so the page says where it is.
+            if case .welcome(let saved?) = middle {
                 HStack(spacing: 8) {
                     Text("The router is saved, with the earlier conversation in it.").foregroundStyle(.secondary)
-                    Button("Open Router Session") { model.destination = .session(router.id) }.buttonStyle(.link)
+                    Button("Open Router Session") { model.destination = .session(saved) }.buttonStyle(.link)
                 }
                 .font(Theme.caption)
             }
@@ -278,10 +279,8 @@ private struct ProjectWorkRow: View {
 private struct ProjectContext: View {
     @Environment(AppModel.self) private var model
     let project: ProjectState
-    @State private var offered: [String: TicketResult] = [:]
 
-    /// The messages whose Offer Again is out, so a second press queues nothing.
-    @State private var offering: Set<String> = []
+    private var desk: ProjectDesk { model.projectDesks.desk(project.id) }
 
     var body: some View {
         ScrollView {
@@ -343,36 +342,14 @@ private struct ProjectContext: View {
                         + (ProjectRule.declinedAge(item, now: Int(Date().timeIntervalSince1970 * 1000)).map { " \u{00B7} \($0) ago" } ?? ""))
                         .font(Theme.caption).foregroundStyle(.secondary)
                     HStack {
-                        Button("Offer Again") { offerAgain(item, project: state.id) }.buttonStyle(.bordered)
-                            .disabled(offering.contains(item.trigger))
+                        Button("Offer Again") { model.tell(project.summary, .offerAgain(trigger: item.trigger)) }.buttonStyle(.bordered)
+                            .disabled(desk.offering.contains(item.trigger))
                             .accessibilityLabel("Offer message again: \(item.trigger)")
-                        if let result = offered[item.trigger] {
-                            Text(verbatim: result.words).font(Theme.caption).foregroundStyle(result.isRefusal ? Theme.failure : .secondary)
+                        if let words = desk.offerProblems[item.trigger] {
+                            Text(verbatim: words).font(Theme.caption).foregroundStyle(Theme.failure)
                         }
                     }
                 }
-            }
-        }
-    }
-
-    /// Queues a declined message for the router again. The engine refuses one that is
-    /// not waiting, and its sentence is shown as it came.
-    private func offerAgain(_ item: ProjectUnrouted, project: String) {
-        guard let daemon = model.daemon(holdingProject: project), let control = daemon.control,
-              offering.insert(item.trigger).inserted else { return }
-        Task {
-            defer { offering.remove(item.trigger) }
-            do {
-                try await control.requeueTrigger(project, trigger: item.trigger)
-
-                // The message leaves the declined list once it is queued, so there is nothing
-                // to say beside it; the router's next read of it is its own news.
-                offered[item.trigger] = nil
-                await daemon.readProjectsNow()
-            } catch LoomError.server(let code, let message, _) {
-                offered[item.trigger] = TicketResult(words: ProjectRule.requeueRefusal(code: code, message: message), isRefusal: true)
-            } catch {
-                offered[item.trigger] = TicketResult(words: error.localizedDescription, isRefusal: true)
             }
         }
     }

@@ -144,10 +144,7 @@ private struct SidebarView: View {
             set: { chosen in
                 switch chosen {
                 case .project(let id)?: model.openProject(id)
-                case .place(.projects)?:
-                    // The entry is the gallery, whichever project was open last.
-                    model.projectSelection = nil
-                    model.destination = .projects
+                case .place(.projects)?: model.openProjects()
                 case .place(let destination)?: model.destination = destination
                 case nil: break
                 }

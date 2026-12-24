@@ -14,7 +14,7 @@ flowchart LR
         direction LR
         V["SwiftUI views<br/>(App/Sources)"]
         S["Shell: DaemonHost, ReadHost,<br/>InsightsHost, SessionController, AppModel"]
-        C["Core: Lane, Session, Daemon,<br/>Dispatch, AppCore, Readers,<br/>InsightsFeed, DispatchForm, ControlLane"]
+        C["Core: Lane, Session, Daemon,<br/>Dispatch, AppCore, Readers,<br/>InsightsFeed, DispatchForm,<br/>ProjectDesk, ControlLane"]
         W["WebSocket, ContinuousClock,<br/>UserDefaults"]
         V -->|"intents"| S
         S -->|"event(frame), now"| C
@@ -44,7 +44,7 @@ The upper box is what ships. The lower box runs the same core values with the sh
 | Conformance vectors | `make test` reads them; `make conformance` regenerates | For each trace, the core draws the same user and assistant text, in the same order, as Loom's own `session_view`. | The two clients disagreeing on what was said. | Tool calls and reasoning, which the two clients draw differently by design and the comparison skips. |
 | Contract test (`ContractTests`, `InsightsContractTests`) | `make contract LOOMD_BIN=<loomd>` | The shell's real WebSocket code completes the handshake against a real `loomd` it starts itself, runs one session, and completes a transfer. Skipped unless `LOOMD_BIN` is set. | A broken handshake, a broken socket class, a changed endpoint record. | Anything past the first transfer and one `notes` read. |
 | UI scenarios (`Tests/ui`) | `make uitest`, `make uitest-foreground` | The built app, driven through its debug driver against a real orchestrator and executor with a scripted model, does what [parity.md](parity.md) claims, row by row. | Wrong wiring between shell and views; a state the core never saw because the host did not report it; accessibility names; frame and CPU budgets; visual regressions against baselines. | A real model's behavior over a long session. Real VoiceOver. A trackpad. |
-| Blind recall (`scripts/recall.sh`) | `make recall WT=<scratch worktree>` | The simulation is judged by reintroducing 39 bugs, one per patch in `scripts/recall`, into the production core and running the generic swarm. A miss is a harness gap. | A weakened invariant, a fault the harness cannot inject, a model that no longer reaches a state. | A bug no one has fixed yet. |
+| Blind recall (`scripts/recall.sh`) | `make recall WT=<scratch worktree>` | The simulation is judged by reintroducing 43 bugs, one per patch in `scripts/recall`, into the production core and running the generic swarm. A miss is a harness gap. | A weakened invariant, a fault the harness cannot inject, a model that no longer reaches a state. | A bug no one has fixed yet. |
 | Cross-process run (`scripts/cross-process.sh`) | `make sim-nightly` runs it; the script runs alone too | The same seeds, run in two processes with different hash seeds, give the same final-state digests. | Iteration over a dictionary or set in hash order, which two runs inside one process cannot show. | Anything that depends on neither. |
 | Nightly (`make sim-nightly`) | by hand or by a scheduler | A long campaign, then the cross-process run, then recall when a scratch worktree is given. | The same bugs as above, over more schedules. | The repository has no CI, so nothing schedules this. |
 | Planned VM | not working | A macOS guest with its own never-locked screen would run the pixel and foreground scenarios while the owner's desktop stays untouched. [testing.md](testing.md) lists what it needs installed. | n/a | n/a |
@@ -114,7 +114,7 @@ flowchart LR
 | `LoomKit/Conversation.swift` `Conversation` | `session_view/transcript.gleam`, `event_fold.gleam` | Folds cuts and pushes into rows. It is checked against `transcript.project` through the conformance vectors. |
 | `Tests/LoomCoreTests/Sim.swift` | `packages/statem` | "A Swift port of the parts of Loom's `statem` that matter here": seeded generation, check after every step, shrink by deletion, replay. |
 | `LaneModelTests.swift` | `tui/test/session_channel_property_test.gleam` | A port, with the same oracle (it rebuilds what a daemon would know from the frames the lane wrote, and never reads the lane's state) and the same tags. |
-| `Daemon`, `Dispatch`, `AppCore`, `Readers`, `DispatchForm` | none directly | Written in the style of `project/engine.gleam` (`apply` an event, get the next state and effects, no clock, no process), which is the model [core.md](core.md) names. Their rules are the app's own. |
+| `Daemon`, `Dispatch`, `AppCore`, `Readers`, `DispatchForm`, `ProjectDesk` | none directly | Written in the style of `project/engine.gleam` (`apply` an event, get the next state and effects, no clock, no process), which is the model [core.md](core.md) names. Their rules are the app's own. |
 | `MissionKit/InboxRule.swift` and the other `*Rule.swift` files | `web_view/inbox_rule.gleam`, `attention_rule.gleam`, `thread_words.gleam` and others | Rules mirrored so the same ticket lands in the same group on both clients. Their tests port the Gleam suites' named cases. |
 
 ### The portable-subset rule
@@ -174,7 +174,7 @@ What does not:
 
 ## How a run works
 
-A **model** is one simulated subsystem: a `SimSpec` that builds a world around a production core value, executes one scripted step per seed byte, and checks rules after each step. There are eight: `LaneModel`, `SessionModel`, `DaemonModel`, `DispatchModel`, `AppCoreModel`, `ReadersModel`, `InsightsFeedModel` and `DispatchFormModel`. `Sim.run` (`Sim.swift:117`) drives any of them.
+A **model** is one simulated subsystem: a `SimSpec` that builds a world around a production core value, executes one scripted step per seed byte, and checks rules after each step. There are ten: `LaneModel`, `SessionModel`, `DaemonModel`, `DispatchModel`, `AppCoreModel`, `ReadersModel`, `InsightsFeedModel`, `SessionInsightsModel`, `DispatchFormModel` and `ProjectDeskModel`. `Sim.run` (`Sim.swift:117`) drives any of them.
 
 ### The seed
 
@@ -278,6 +278,13 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | O3 | An answer to an approval carries the sequence of a record the session held when the person answered. | `SessionModelTests` |
 | O4 | One request key names one set of create parameters, one session per key, and the key moves exactly when a create parameter changes. | `DispatchFormModelTests`, `DispatchModelTests` |
 | O5 | An observer's session sends no mutation. | `SessionModelTests` |
+| J1 | A request id posted to a project names one text. | `ProjectDeskModelTests` |
+| J2 | A request is posted once for each time the person meant it, however often it was retried. | `ProjectDeskModelTests` |
+| J3 | What is typed on a project's page is the person's until the daemon holds it. | `ProjectDeskModelTests` |
+| J4 | One request, one dispatch and one requeue of a message are out at a time, and all are settled after the heal. | `ProjectDeskModelTests` |
+| J5 | What the page says of a request is true of the daemon, and a stale answer changes nothing. | `ProjectDeskModelTests` |
+| J6 | A session started on a project's page takes the window only while that page is shown. | `ProjectDeskModelTests` |
+| J7 | A project's page lists every ticket it read once, and its card counts them, past the board's one page too. | `ProjectDeskModelTests` |
 | B1 | The Dock label the shell was last told equals the board's. | `AppCoreModelTests` |
 | B2 | The board equals `InboxRule.board` recomputed from the facts. | `AppCoreModelTests` |
 | B3 | The open thread is a row on the board, or marked resolved, or none, and a refresh never moves it. Settling twice from the same facts changes nothing. | `AppCoreModelTests` |
@@ -377,6 +384,11 @@ One bit per class, in the order of each model's `Fault` enum. An op whose class 
 | | 2 | promptLost | The first prompt is not acknowledged. |
 | | 3 | refused | The create is refused. |
 | `TraceReplayTests` (not a mask) | n/a | `duplicatePushes`, `swapPushes`, `dropStreams` | Applied to recorded `stream_delta` pushes. A reply is never touched. |
+| `ProjectDeskModel` | 0 | replyLost | The reply to a post is lost after the daemon applied it. |
+| | 1 | requestLost | A post is lost before it arrives. |
+| | 2 | refused | The daemon refuses a post, or a requeue. |
+| | 3 | notSent | No daemon is connected. |
+| | 4 | promptLost | A session is made and its first message is not acknowledged. |
 
 ## Commands
 
@@ -389,7 +401,7 @@ Times for `make test` are the figures PR #23 measured (debug build). The simulat
 | `make sim-replay MODEL=<class> SEED=<hex>` | One seed, step by step. | not timed |
 | `SIM_BENCH=1 swift test --filter SimBenchTests` | Schedules per second per model. | about 15 s of runs, by the throughput figures |
 | `make coverage` | Line coverage of the core under the simulations alone (PR #23: 93.1% of lines over `Sources/LoomCore` and `ControlLane.swift`). | a few minutes, not timed |
-| `make recall WT=<scratch worktree>` | Blind recall over the 39 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
+| `make recall WT=<scratch worktree>` | Blind recall over the 43 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
 | `make record LOOMD_BIN=<loomd>` | Record traces from a real `loomd` it starts itself (port 17741, never 7440 or `~/.loom`). | not timed |
 | `make conformance LOOM_CHECKOUT=<loom>` | Regenerate `Traces/conformance.json` from Loom's `session_view`. | needs a Gleam build, not timed |
 | `make contract LOOMD_BIN=<loomd>` | The shell's real sockets against a real `loomd` (port 17743, scratch state directory). Skipped without `LOOMD_BIN`. | not timed |

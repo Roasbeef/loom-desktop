@@ -1,0 +1,12 @@
+# test: ProjectDeskModelTests
+--- a/Sources/LoomCore/ProjectDesk.swift
++++ b/Sources/LoomCore/ProjectDesk.swift
+@@ -202,7 +202,7 @@
+             notice = Notice(kind: .refused, words: ProjectPost.notSentWords)
+         case .lost:
+             unsure = sent
+-            notice = Notice(kind: .unknown, words: ProjectPost.lostWords)
++            notice = Notice(kind: .refused, words: ProjectPost.lostWords)
+ 
+             // The board is the one place that can say whether it arrived.
+             return [.readBoard]

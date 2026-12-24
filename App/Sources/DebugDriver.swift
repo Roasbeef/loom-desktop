@@ -187,7 +187,7 @@ enum DebugDriver {
             model.showsInspector = false
             model.showsProjectPane = true
             UserDefaults.standard.removeObject(forKey: "projectPaneTab")
-            UserDefaults.standard.removeObject(forKey: "projectComposerMode")
+            for project in model.projectStates { model.tell(project.summary, .mode(.ask)) }
 
             // A scenario that failed with a sheet open must not swallow the next one's
             // typing. The flags go first, because a sheet ended underneath SwiftUI
@@ -351,15 +351,20 @@ enum DebugDriver {
         case "projectfield" where parts.count > 1:
             // Writes a project form's field as typing would, without a key window:
             // `projectfield post/<project> text`, `new/folder`, `new/check` and so on.
-            model.projectFields[parts[1]] = line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
+            let typed = line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
+            if let project = model.projectStates.first(where: { parts[1] == "post/\($0.id)" }) {
+                model.tell(project.summary, .typed(typed))
+            } else {
+                model.projectFields[parts[1]] = typed
+            }
         case "projectpane" where parts.count > 1:
             // Shows the pane's Work or Context tab, which a person picks from a segmented control.
             guard let tab = ProjectPaneTab(rawValue: parts[1]) else { reply = "not-found"; break }
             UserDefaults.standard.set(tab.rawValue, forKey: "projectPaneTab")
         case "projectmode" where parts.count > 1:
-            // Sets what the project's composer does: `projectmode ask` or `projectmode session`.
-            let mode = parts[1] == "session" ? ProjectComposerMode.session : .ask
-            UserDefaults.standard.set(mode.rawValue, forKey: "projectComposerMode")
+            // Sets what the open project's composer does: `projectmode ask` or `projectmode session`.
+            guard let project = model.projectStates.first(where: { $0.id == model.projectSelection?.project }) else { reply = "not-found"; break }
+            model.tell(project.summary, .mode(parts[1] == "session" ? .session : .ask))
         case "projectform" where parts.count > 1:
             // Writes the message of a project's new session as typing would.
             guard let project = model.projectStates.first(where: { $0.id == parts[1] })?.summary else { reply = "not-found"; break }

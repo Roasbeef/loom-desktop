@@ -115,7 +115,34 @@ public struct ProjectCard: Sendable, Equatable, Identifiable {
     }
 }
 
+/// What the middle of a project's page draws.
+public enum ProjectMiddle: Sendable, Equatable {
+    case ticket(String)
+    /// The router's transcript.
+    case conversation
+    /// What the project is for, before its router has said anything. `savedRouter` is the
+    /// router's session when it is saved, since the earlier conversation is then in it and
+    /// cannot be read here without opening it.
+    case welcome(savedRouter: String?)
+}
+
 public enum ProjectPlaces {
+    // MARK: The page
+
+    /// What the page draws in the middle. `hasWords` is whether a lane to the router has
+    /// brought any of its transcript.
+    public static func middle(selection: ProjectSelection?, router: SessionRecord?, hasWords: Bool) -> ProjectMiddle {
+        if case .ticket(_, let ticket)? = selection { return .ticket(ticket) }
+        if hasWords { return .conversation }
+        return .welcome(savedRouter: router.flatMap { $0.state.isResident ? nil : $0.id })
+    }
+
+    /// The session the page opens a lane to: its router, while that runs. Opening a saved one
+    /// would take one of the daemon's slots, which is the owner's choice.
+    public static func lane(router: SessionRecord?) -> String? {
+        router.flatMap { $0.state.isResident ? $0.id : nil }
+    }
+
     // MARK: Membership
 
     /// The project a session is in, among the projects of the daemon that holds the

@@ -1,0 +1,12 @@
+# test: ProjectDeskModelTests
+--- a/Sources/LoomCore/ProjectDesk.swift
++++ b/Sources/LoomCore/ProjectDesk.swift
+@@ -215,7 +215,7 @@
+             renewForm()
+ 
+             // A person who has gone elsewhere since is not pulled back.
+-            return isShowing ? [.open(session: session)] : []
++            return [.open(session: session)]
+         }
+         return []
+     }

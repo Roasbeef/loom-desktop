@@ -25,6 +25,9 @@ struct FakeControl: Equatable {
     var isUp = true
     /// The daemon refuses the poll's commands, as a rate limit or a demoted credential would.
     var refusePolls = false
+    /// The project requests it holds, by request id. An id it holds changes nothing.
+    var posts: [String: String] = [:]
+    var refusePosts = false
     var socketOpen = false
     var owed = 0
     var violations: [Sim.Violation] = []
@@ -93,6 +96,12 @@ struct FakeControl: Equatable {
             // These are checked for their own rules (allowance, bounds, views), not for a reply owed.
             owed = 0
             return [insights.reply(command.cmd, body: command.body, id: id)]
+        case "projects.post":
+            if refusePosts { return [Frames.error(replyTo: id, code: "forbidden")] }
+            let request = command.body["request_id"]?.string ?? ""
+            let isRepeat = posts[request] != nil
+            if !isRepeat { posts[request] = command.body["text"]?.string ?? "" }
+            return [Frames.envelope(replyTo: id, event: "posted", body: ["trigger": .string("tr-\(request)"), "repeated": .bool(isRepeat)])]
         case "sessions.review":
             held = Frames.envelope(replyTo: id, event: "review", body: ["files": []])
             return []

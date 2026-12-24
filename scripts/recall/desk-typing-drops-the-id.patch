@@ -1,0 +1,11 @@
+# test: ProjectDeskModelTests
+--- a/Sources/LoomCore/ProjectDesk.swift
++++ b/Sources/LoomCore/ProjectDesk.swift
+@@ -131,6 +131,7 @@
+             self.mode = mode
+         case .typed(let text):
+             self.text = text
++            unsure = nil
+         case .submit:
+             return submit()
+         case .answered(let id, let answer):

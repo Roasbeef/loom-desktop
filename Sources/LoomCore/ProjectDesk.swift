@@ -1,0 +1,233 @@
+import LoomKit
+import MissionKit
+
+/// The composer of one project's page as a value.
+///
+/// The page asks its project for work, or starts a session in it. The first half lived in a
+/// view: its `@State` held whether a request was out and what had come of it, and an `async`
+/// function decided when the request's id was kept and when it was dropped. When the page
+/// redrew itself the view was made again and the answer was gone, and only a run of the whole
+/// app could see it. This value holds both halves, and the simulation runs it.
+///
+/// ## The request id
+///
+/// `projects.post` changes nothing when an id is sent again, which is what makes a retry safe
+/// after a reply was lost. So an id must name one text, and a text whose fate is unknown must
+/// go out again under the id it had. The view dropped the id at the first keystroke, so a word
+/// added and taken back again could post one request twice. Here an unanswered text is
+/// remembered with its id until something else is sent.
+///
+/// ## The text
+///
+/// What a person types is theirs until the daemon holds it. An accepted request empties the
+/// field only while the field still says what was sent.
+///
+/// ## Flow
+///
+/// `apply` → `submit` → `settle`, then `launched` for the other half and `offered` for a
+/// declined message that is queued again.
+public struct ProjectDesk: Sendable, Equatable {
+    /// What the composer does with what is typed. Each half keeps its own text, so a change of
+    /// mode never sends to one what was written for the other.
+    public enum Mode: Sendable, Equatable, CaseIterable {
+        /// The request goes to the project's router, which decides what becomes work.
+        case ask
+        /// A session starts in the project's folder with the message.
+        case session
+    }
+
+    /// What came of a request that was sent.
+    public enum Answer: Sendable, Equatable {
+        case posted(ProjectPostReceipt)
+        case refused(code: String, message: String)
+        /// It never left, because no daemon was connected.
+        case notSent
+        /// No answer came, so the daemon may hold it.
+        case lost
+    }
+
+    /// What the composer says about the last request.
+    public struct Notice: Sendable, Equatable {
+        public enum Kind: Sendable, Equatable { case posted, refused, unknown }
+        public let kind: Kind
+        public let words: String
+    }
+
+    public enum Event: Sendable, Equatable {
+        case mode(Mode)
+        case typed(String)
+        case submit
+        case answered(id: String, Answer)
+        /// Edits to the new-session form, whose rules are `DispatchForm`'s.
+        case form([DispatchForm.Edit])
+        case launch
+        /// A dispatch ended. `isShowing` is whether the person is still on this page.
+        case launched(DispatchForm.Result, isShowing: Bool)
+        /// The person opened the session a dispatch made without sending its message.
+        case openedUnsent
+        /// Queue a message the router declined again.
+        case offerAgain(trigger: String)
+        case offered(trigger: String, Offer)
+    }
+
+    /// What came of queueing a declined message again.
+    public enum Offer: Sendable, Equatable {
+        case queued
+        case refused(code: String, message: String)
+        case failed(words: String)
+    }
+
+    public enum Effect: Sendable, Equatable {
+        case post(id: String, text: String)
+        /// The project's board has something new on it.
+        case readBoard
+        case dispatch(DispatchForm.Request)
+        case open(session: String)
+        case requeue(trigger: String)
+    }
+
+    private struct Sent: Sendable, Equatable {
+        let id: String
+        let text: String
+    }
+
+    public private(set) var mode = Mode.ask
+    /// The request as it is typed.
+    public private(set) var text = ""
+    public private(set) var notice: Notice?
+    public private(set) var form: DispatchForm
+
+    /// The declined messages whose requeue is out, so a second press queues nothing.
+    public private(set) var offering: Set<String> = []
+    /// Why a declined message was not queued again, by its trigger.
+    public private(set) var offerProblems: [String: String] = [:]
+
+    /// The request that is out, with the text it was sent with.
+    private var out: Sent?
+    /// The last request no answer came for.
+    private var unsure: Sent?
+    private let seed: String
+    private var requests = 0
+    private var forms = 0
+
+    /// `seed` names this desk, once: the host passes a fresh identifier.
+    public init(seed: String) {
+        self.seed = seed
+        form = DispatchForm(seed: "\(seed)-f0")
+    }
+
+    public var isPosting: Bool { out != nil }
+
+    /// Why the typed request cannot be sent, when it is too long.
+    public var problem: String? { ProjectPost.problem(text) }
+
+    public var canPost: Bool { out == nil && ProjectPost.text(text) != nil }
+
+    // MARK: Events
+
+    public mutating func apply(_ event: Event) -> [Effect] {
+        switch event {
+        case .mode(let mode):
+            self.mode = mode
+        case .typed(let text):
+            self.text = text
+        case .submit:
+            return submit()
+        case .answered(let id, let answer):
+            return settle(id, answer)
+        case .form(let edits):
+            for edit in edits { _ = form.apply(.edit(edit)) }
+        case .launch:
+            return form.apply(.submit).compactMap(Self.dispatch)
+        case .launched(let result, let isShowing):
+            return launched(result, isShowing: isShowing)
+        case .openedUnsent:
+            guard let session = form.createdID else { return [] }
+            renewForm()
+            return [.open(session: session)]
+        case .offerAgain(let trigger):
+            guard offering.insert(trigger).inserted else { return [] }
+            offerProblems[trigger] = nil
+            return [.requeue(trigger: trigger)]
+        case .offered(let trigger, let offer):
+            return offered(trigger, offer)
+        }
+        return []
+    }
+
+    private mutating func offered(_ trigger: String, _ offer: Offer) -> [Effect] {
+        guard offering.remove(trigger) != nil else { return [] }
+        switch offer {
+        case .queued:
+            // The message leaves the declined list once it is queued, so there is nothing to
+            // say beside it.
+            return [.readBoard]
+        case .refused(let code, let message):
+            offerProblems[trigger] = ProjectRule.requeueRefusal(code: code, message: message)
+        case .failed(let words):
+            offerProblems[trigger] = words
+        }
+        return []
+    }
+
+    private mutating func submit() -> [Effect] {
+        guard canPost, let words = ProjectPost.text(text) else { return [] }
+        let sent: Sent
+        if let unsure, unsure.text == words {
+            sent = unsure
+        } else {
+            requests += 1
+            sent = Sent(id: "\(seed)-\(requests)", text: words)
+        }
+        out = sent
+        unsure = nil
+        notice = nil
+        return [.post(id: sent.id, text: sent.text)]
+    }
+
+    private mutating func settle(_ id: String, _ answer: Answer) -> [Effect] {
+        guard let sent = out, sent.id == id else { return [] }
+        out = nil
+        switch answer {
+        case .posted(let receipt):
+            notice = Notice(kind: .posted, words: ProjectPost.receiptWords(receipt))
+            if ProjectPost.text(text) == sent.text { text = "" }
+            return [.readBoard]
+        case .refused(let code, let message):
+            // Nothing was posted, so the next attempt is a new request.
+            notice = Notice(kind: .refused, words: ProjectPost.refusal(code: code, message: message))
+        case .notSent:
+            // An earlier attempt under this id may still have arrived, so the id is kept.
+            unsure = sent
+            notice = Notice(kind: .refused, words: ProjectPost.notSentWords)
+        case .lost:
+            unsure = sent
+            notice = Notice(kind: .unknown, words: ProjectPost.lostWords)
+
+            // The board is the one place that can say whether it arrived.
+            return [.readBoard]
+        }
+        return []
+    }
+
+    private mutating func launched(_ result: DispatchForm.Result, isShowing: Bool) -> [Effect] {
+        for case .close(let session) in form.apply(.finished(result)) {
+            renewForm()
+
+            // A person who has gone elsewhere since is not pulled back.
+            return isShowing ? [.open(session: session)] : []
+        }
+        return []
+    }
+
+    /// A form that is done is replaced whole, and its keys are never used again.
+    private mutating func renewForm() {
+        forms += 1
+        form = DispatchForm(seed: "\(seed)-f\(forms)")
+    }
+
+    private static func dispatch(_ effect: DispatchForm.Effect) -> Effect? {
+        guard case .dispatch(let request) = effect else { return nil }
+        return .dispatch(request)
+    }
+}

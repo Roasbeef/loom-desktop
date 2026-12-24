@@ -154,6 +154,20 @@ final class ProjectPlacesTests: XCTestCase {
         XCTAssertEqual(failed.flatMap(\.items).map(\.detail), ["failed to start: no space"])
     }
 
+    // MARK: The page
+
+    func testTheMiddleIsTheTicketThenTheConversationThenTheWelcome() {
+        let running = record("r", extra: ["standing": ["kind": "router", "project": "p1"]])
+        let saved = record("r", state: ["state": "saved"], extra: ["standing": ["kind": "router", "project": "p1"]])
+        let page = ProjectSelection.project("p1")
+        XCTAssertEqual(ProjectPlaces.middle(selection: .ticket(project: "p1", ticket: "t"), router: running, hasWords: true), .ticket("t"))
+        XCTAssertEqual(ProjectPlaces.middle(selection: page, router: running, hasWords: true), .conversation)
+        XCTAssertEqual(ProjectPlaces.middle(selection: page, router: running, hasWords: false), .welcome(savedRouter: nil))
+        XCTAssertEqual(ProjectPlaces.middle(selection: page, router: saved, hasWords: false), .welcome(savedRouter: "r"))
+        XCTAssertEqual(ProjectPlaces.lane(router: running), "r")
+        XCTAssertNil(ProjectPlaces.lane(router: saved), "opening a saved router takes a slot, which is the owner's choice")
+    }
+
     // MARK: Cards
 
     func testACardCountsWhatThePageLists() {
