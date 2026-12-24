@@ -80,12 +80,14 @@ final class WorkRuleTests: XCTestCase {
         let made = rows([project([ticket("a", "ended/closed", ["pull_request": "https://example.com/pull/1"])])], since: 5).rows
         XCTAssertEqual(made.map(\.band), [.fresh])
         XCTAssertEqual(made[0].pullRequest, "https://example.com/pull/1")
+        XCTAssertEqual(WorkRule.pullRequestWords("https://example.com/pull/1"), "PR 1")
+        XCTAssertEqual(WorkRule.pullRequestWords("https://example.com/pull/new"), "Pull request")
     }
 
     func testTheWordsCountWhatWaitsApartFromWhatIsRead() {
         let quiet = rows()
         XCTAssertEqual(WorkRule.headline(quiet.board, rows: quiet.rows), "Nothing needs you")
-        XCTAssertEqual(WorkRule.subline(quiet.board, rows: quiet.rows), "No agent is working.")
+        XCTAssertEqual(WorkRule.subline(quiet.board, rows: quiet.rows), "No agent is working. You can stop here.")
 
         let busy = rows([project([ticket("a", "person/answer"), ticket("b", "person/review"), ticket("c", "working")])])
         XCTAssertEqual(WorkRule.headline(busy.board, rows: busy.rows), "1 waiting on you")

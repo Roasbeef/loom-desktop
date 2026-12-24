@@ -41,6 +41,9 @@ final class CrossProcessTests: XCTestCase {
             digest("session_insights", SessionInsightsModel(), runs: min(runs, 100), generator: generator),
             digest("form", DispatchFormModel(), runs: runs, generator: generator),
             digest("desk", ProjectDeskModel(), runs: runs, generator: generator),
+            digest("work", WorkBoardModel(), runs: min(runs, 100), generator: generator),
+            digest("visits", VisitLineModel(), runs: runs, generator: generator),
+            digest("courier", CourierModel(), runs: runs, generator: generator),
         ]
         try parts.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
     }

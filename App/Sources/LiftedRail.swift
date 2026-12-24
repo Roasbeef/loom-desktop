@@ -250,7 +250,7 @@ private struct LiftedRowView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isPinned ? Theme.attention.opacity(0.09) : Theme.tint, in: .rect(cornerRadius: Theme.radiusInner))
+        .background(isPinned ? Theme.attentionFill : Theme.tint, in: .rect(cornerRadius: Theme.radiusInner))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .contentShape(.rect)
         .onTapGesture {

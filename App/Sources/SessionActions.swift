@@ -154,7 +154,7 @@ extension AppModel {
                 case .archive: try await daemon.archive(record.id)
                 case .delete:
                     try await daemon.delete(record.id)
-                    if case .session(record.id) = destination { destination = .mission }
+                    if case .session(record.id) = destination { destination = .now }
                 }
             } catch {
                 actions.error = error.localizedDescription
@@ -306,7 +306,7 @@ struct RenameSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Rename", action: save)
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.filled)
                     .disabled(trimmed.isEmpty || trimmed == record.title)
             }
         }

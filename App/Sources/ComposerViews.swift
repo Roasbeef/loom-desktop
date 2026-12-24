@@ -164,8 +164,7 @@ struct Composer: View {
                     } label: {
                         Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold))
                     }
-                    .buttonStyle(.glassProminent)
-                    .buttonBorderShape(.circle)
+                    .buttonStyle(.filledRound)
                     .help("Run this after the current turn (↩)")
                     .accessibilityLabel("Queue message")
                 } else {
@@ -174,8 +173,7 @@ struct Composer: View {
                     } label: {
                         Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold))
                     }
-                    .buttonStyle(.glassProminent)
-                    .buttonBorderShape(.circle)
+                    .buttonStyle(.filledRound)
                     .disabled(isEmpty)
                     .help("Send (↩)")
                     .accessibilityLabel("Send")
@@ -389,9 +387,9 @@ private struct HeldInput: View {
                 HStack {
                     Spacer()
                     Button("Cancel") { composer.editing = nil }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                     Button("Save") { composer.saveEdit(controller: controller) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.filled)
                         .disabled(edit.isLoading)
                 }
                 .controlSize(.small)

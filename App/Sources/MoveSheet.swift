@@ -36,7 +36,7 @@ struct MoveSheet: View {
                 if record.movingTo == nil, record.executor != nil {
                     Button("Move", action: move)
                         .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.filled)
                         .disabled(choice == nil || isWorking)
                 }
             }

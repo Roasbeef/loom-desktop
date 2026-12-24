@@ -1,14 +1,12 @@
 # test: AppCoreModelTests
-diff --git a/Sources/LoomCore/AppCore.swift b/Sources/LoomCore/AppCore.swift
-index c0d11ca..838cdc8 100644
 --- a/Sources/LoomCore/AppCore.swift
 +++ b/Sources/LoomCore/AppCore.swift
-@@ -173,7 +173,7 @@ public struct AppCore: Sendable, Equatable {
+@@ -214,7 +214,7 @@ public struct AppCore: Sendable, Equatable {
  
-         // The open thread is settled against the board it reads. Arriving on the inbox opens
-         // the first thread then, and leaving drops a resolved opening.
--        opening = InboxRule.settle(opening, rows: InboxRule.selectable(board.sections), machines: facts.machines, place: inboxPlace)
-+        _ = inboxPlace
- 
-         // A ticket that has gone from its board never leaves the pane naming it.
-         selection = ProjectSelection.settled(selection, projects: facts.projects)
+         // What is open is settled against the rows it reads. Arriving opens the first one then,
+         // and leaving drops one that is resolved.
+-        work.apply(place == .inbox ? .arrived : .left)
++        if work.rows.isEmpty { work.apply(place == .inbox ? .arrived : .left) }
+         work.settle(
+             WorkRule.rows(board: board, projects: facts.projects, sessions: facts.sessions, activity: facts.activity, since: visits.since),
+             machines: facts.machines, isRead: facts.catalogue != .unread

@@ -61,7 +61,7 @@ struct DiagramBlock: View {
                 HStack {
                     Spacer()
                     Button(showsSource ? "Hide Source" : "Show Source") { showsSource.toggle() }
-                        .buttonStyle(.link)
+                        .buttonStyle(.textLink)
                         .font(Theme.caption)
                 }
                 if showsSource {

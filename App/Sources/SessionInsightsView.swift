@@ -7,7 +7,7 @@ import SwiftUI
 // The Insights tab of a session's panel (docs/design-notes/session-insights.md in Loom,
 // section 9.2), and the same cards above an inbox timeline (section 9.3). Which words and
 // which cards the tab shows is `MissionKit.SessionInsightsPage`, worked out from the feed's
-// reads for this one session. This file draws, and it draws with the views the Agent feed
+// reads for this one session. This file draws, and it draws with the views the Insights page
 // already has: `CalloutView`, `GroupView` and `InsightCardView`. It adds nothing to a card.
 //
 // Every word a session wrote is drawn with `Text(verbatim:)` by those views, so a model's
@@ -198,7 +198,7 @@ struct SessionInsightsView: View {
         if let words = page.markWords, let request = page.mark {
             Spacer(minLength: 0)
             Button { catchUp(request) } label: { Text(verbatim: words) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .controlSize(.small)
                 .help("Moves your place to here. Opening the tab never does.")
         }
@@ -232,7 +232,7 @@ struct SessionInsightsView: View {
 
     private func note(_ words: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
+            Hairline()
             Text(verbatim: words)
                 .font(Theme.caption)
                 .foregroundStyle(InsightsText.quiet)
@@ -243,7 +243,7 @@ struct SessionInsightsView: View {
 
     private func folded(_ fold: InsightsFold, isOpen: Binding<Bool>, openCard: InsightCardRef?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
+            Hairline()
             DisclosureGroup(isExpanded: isOpen) {
                 ForEach(fold.groups) { group in
                     GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
@@ -289,8 +289,7 @@ struct DeleteInsightsConfirmView: View {
 
                 // Return does not delete: the destructive button is pressed on purpose.
                 Button(SessionInsightsWords.DeleteConfirmation.button, role: .destructive) { confirm() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .buttonStyle(.filled)
                     .accessibilityLabel("Delete this session's insights")
             }
         }

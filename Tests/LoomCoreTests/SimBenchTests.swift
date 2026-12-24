@@ -32,5 +32,8 @@ final class SimBenchTests: XCTestCase {
         if all || which == "session_insights" { bench("session_insights", SessionInsightsModel(), runs: min(runs, 500)) }
         if all || which == "form" { bench("form", DispatchFormModel(), runs: runs) }
         if all || which == "desk" { bench("desk", ProjectDeskModel(), runs: runs) }
+        if all || which == "work" { bench("work", WorkBoardModel(), runs: min(runs, 500)) }
+        if all || which == "visits" { bench("visits", VisitLineModel(), runs: runs) }
+        if all || which == "courier" { bench("courier", CourierModel(), runs: runs) }
     }
 }

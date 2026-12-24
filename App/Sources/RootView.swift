@@ -14,7 +14,7 @@ struct RootView: View {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 380)
         } detail: {
-            detail
+            detail.inked()
         }
         .overlay {
             if model.isPaletteOpen {
@@ -47,14 +47,17 @@ struct RootView: View {
             DaemonMissingView()
         } else {
             switch model.destination {
-            case .inbox: InboxView()
             case .machines: MachinesView()
-            case .insights: InsightsScreen()
-            case .projects: ProjectsView()
+            case .projects:
+                if let project = openProject { ProjectPage(project: project).id(project.id) } else { NowView() }
             case .session(let id): SessionScreen(sessionID: id).id(id)
-            case .mission, nil: MissionControlView()
+            case .now, nil: NowView()
             }
         }
+    }
+
+    private var openProject: ProjectState? {
+        model.projectSelection.flatMap { chosen in model.projectStates.first { $0.id == chosen.project } }
     }
 }
 
@@ -91,7 +94,7 @@ private struct DaemonMissingView: View {
                     }
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.filled)
             .keyboardShortcut(.defaultAction)
             .disabled(isStarting)
         }
@@ -105,8 +108,8 @@ private struct SidebarView: View {
     @AppStorage("sidebarGrouping") private var grouping = SidebarGrouping.project
     @AppStorage("sidebarMachine") private var machineFilter = ""
     @AppStorage("sidebarSavedOpen") private var showsSaved = false
-    /// The headings a person folded, one id to a line.
-    @AppStorage("sidebarFolded") private var foldedText = ""
+    /// The headings a person turned from how they start, one id to a line.
+    @AppStorage("sidebarTurned") private var turnedText = ""
 
     /// A filter for a machine that no longer holds sessions would hide everything.
     private var filter: String? {
@@ -125,10 +128,17 @@ private struct SidebarView: View {
         model.isMultiMachine ? [.project, .status, .machine] : [.project, .status]
     }
 
-    private var folded: Set<String> { Set(foldedText.split(separator: "\n").map(String.init)) }
+    private var turned: Set<String> { Set(turnedText.split(separator: "\n").map(String.init)) }
+
+    /// The sidebar is for getting to a place and Now is for what goes on in it, so a person's
+    /// projects are all in sight and the sessions under them start folded. With no project
+    /// the sessions are all there is, and they start open.
+    private func isFolded(_ section: SidebarSection, hasProjects: Bool) -> Bool {
+        hasProjects != turned.contains(section.id)
+    }
 
     private func toggleFold(_ id: String) {
-        foldedText = folded.symmetricDifference([id]).sorted().joined(separator: "\n")
+        turnedText = turned.symmetricDifference([id]).sorted().joined(separator: "\n")
     }
 
     /// What the list highlights. A project's heading is a row a person selects, and it
@@ -136,7 +146,7 @@ private struct SidebarView: View {
     private var selection: Binding<SidebarItem?> {
         Binding(
             get: {
-                if model.destination == .projects, grouping == .project, let project = model.projectSelection?.project {
+                if model.destination == .projects, let project = model.projectSelection?.project {
                     return .project(project)
                 }
                 return model.destination.map(SidebarItem.place)
@@ -144,7 +154,6 @@ private struct SidebarView: View {
             set: { chosen in
                 switch chosen {
                 case .project(let id)?: model.openProject(id)
-                case .place(.projects)?: model.openProjects()
                 case .place(let destination)?: model.destination = destination
                 case nil: break
                 }
@@ -195,24 +204,26 @@ private struct SidebarView: View {
         }
     }
 
+    /// The projects' rows. Only the grouping by project puts sessions under them; the others
+    /// list every session under a state or a machine.
+    private func headings(_ sections: [SidebarSection]) -> [SidebarSection] {
+        guard grouping != .project else { return sections.filter { $0.project != nil } }
+        return model.projectCards.map { SidebarSection(title: $0.name, rows: [], project: $0.id, needing: $0.needing) }
+    }
+
+    private var newProjectButton: some View {
+        Button { model.isCreatingProject = true } label: { Image(systemName: "plus") }
+            .buttonStyle(.plain)
+            .help("Make a project for a folder")
+            .accessibilityLabel("New Project")
+    }
+
     var body: some View {
-        @Bindable var model = model
         List(selection: selection) {
             Section {
-                Label("Inbox", systemImage: "tray")
+                Label("Now", systemImage: "tray")
                     .badge(model.board.needing)
-                    .tag(SidebarItem.place(.inbox))
-                Label("Mission Control", systemImage: "square.grid.2x2")
-                    .tag(SidebarItem.place(.mission))
-                if model.offersProjects {
-                    // Each project's own row says what waits in it, so this counts only
-                    // while those rows are not drawn.
-                    Label("Projects", systemImage: "square.stack")
-                        .badge(grouping == .project ? 0 : model.projectCards.reduce(0) { $0 + $1.needing })
-                        .tag(SidebarItem.place(.projects))
-                }
-                Label("Agent feed", systemImage: "list.bullet.rectangle")
-                    .tag(SidebarItem.place(.insights))
+                    .tag(SidebarItem.place(.now))
                 if model.isMultiMachine {
                     Label("Machines", systemImage: "server.rack")
                         .tag(SidebarItem.place(.machines))
@@ -220,19 +231,33 @@ private struct SidebarView: View {
             }
 
             // Projects lead, each a row that opens its page over the sessions in it.
-            let headed = sections.filter { $0.project != nil }
-            if !headed.isEmpty {
-                Section("Projects") {
+            let sections = sections
+            let headed = headings(sections)
+            if model.offersProjects {
+                Section {
                     ForEach(headed) { section in
-                        ProjectHeading(section: section, isFolded: folded.contains(section.id)) { toggleFold(section.id) }
+                        let isFolded = isFolded(section, hasProjects: true)
+                        ProjectHeading(section: section, isFolded: isFolded) { toggleFold(section.id) }
                             .tag(SidebarItem.project(section.project ?? ""))
-                        if !folded.contains(section.id) { rows(section) }
+                        if !isFolded { rows(section) }
+                    }
+                    if headed.isEmpty {
+                        Text("A project is one router for one repository.")
+                            .font(Theme.caption).foregroundStyle(.secondary).selectionDisabled()
+                    }
+                } header: {
+                    HStack {
+                        Text("Projects")
+                        Spacer()
+                        newProjectButton
                     }
                 }
             }
 
             ForEach(sections.filter { $0.project == nil }) { section in
-                Section { rows(section) } header: { sectionHeader(section) }
+                Section(isExpanded: Binding(
+                    get: { !isFolded(section, hasProjects: !headed.isEmpty) }, set: { _ in toggleFold(section.id) }
+                )) { rows(section) } header: { sectionHeader(section) }
             }
 
             if !saved.isEmpty {
@@ -320,6 +345,11 @@ private struct ProjectHeading: View {
     let toggle: () -> Void
     @State private var isHovering = false
 
+    /// What the project's most urgent work is doing, so the row says it before it is opened.
+    private var state: WorkKind? {
+        section.project.flatMap { WorkRule.state(of: $0, rows: model.work.rows) }
+    }
+
     private var project: ProjectSummary? {
         model.projectStates.first { $0.id == section.project }?.summary
     }
@@ -343,15 +373,15 @@ private struct ProjectHeading: View {
             Spacer(minLength: 4)
             if isHovering, let project {
                 Button { model.startSession(in: project) } label: {
-                    Image(systemName: "plus").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    Image(systemName: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
                 .help("New session in \(section.title)")
                 .accessibilityLabel("New session in \(section.title)")
             } else if section.needing > 0 {
                 NeedsBadge(count: section.needing)
-            } else if isFolded, !section.rows.isEmpty {
-                Text("\(section.count)").font(Theme.caption).monospacedDigit().foregroundStyle(.tertiary)
+            } else if let state {
+                WorkGlyph(kind: state)
             }
         }
         .onHover { isHovering = $0 }

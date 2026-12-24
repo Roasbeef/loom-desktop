@@ -70,6 +70,8 @@ public struct ProjectWorkItem: Sendable, Equatable, Identifiable {
     public let target: Target
     /// The last time anything was known to happen to it, in Unix milliseconds.
     public let atMs: Int?
+    /// The address of the pull request the work opened.
+    public var pullRequest: String?
 }
 
 /// A group of a project's work with its rows, newest first.
@@ -217,7 +219,7 @@ public enum ProjectPlaces {
         return ProjectWorkItem(
             id: "ticket/\(ticket.id)", title: ProjectRule.titleWords(ticket), detail: detail, group: group,
             target: waitingWorker.map { .session($0) } ?? .ticket(ticket.id),
-            atMs: latest([ticket.session.flatMap { activity[$0] }?.lastMessageAt, ticket.openedMs])
+            atMs: latest([ticket.session.flatMap { activity[$0] }?.lastMessageAt, ticket.openedMs]), pullRequest: ticket.pullRequest
         )
     }
 

@@ -290,7 +290,7 @@ public enum WorkRule {
         if case .ticket(let id, _) = row.subject { project = id } else { project = context.project(ofSession: row.sessionID) }
         return WorkRow(
             kind: kind, band: .waiting, title: title, detail: joined(context.name(project), under), project: project,
-            atMs: row.since, pullRequest: nil, thread: row
+            atMs: row.since, pullRequest: row.ticket?.pullRequest, thread: row
         )
     }
 
@@ -426,6 +426,12 @@ public enum WorkRule {
         }
     }
 
+    /// A pull request's number as a row names it, or its bare name when the address has none.
+    public static func pullRequestWords(_ address: String) -> String {
+        guard let last = address.split(separator: "/").last, !last.isEmpty, last.allSatisfy(\.isNumber) else { return "Pull request" }
+        return "PR \(last)"
+    }
+
     // MARK: Words
 
     /// The line over the list. It counts what `InboxBoard.needing` counts, so it says the
@@ -445,7 +451,8 @@ public enum WorkRule {
         case 1: "1 agent is working"
         default: "\(working) agents are working"
         }
-        return (reading > 0 ? "\(reading) to review. " : "") + running + "."
+        let rest = board.needing == 0 && self.reading(rows) == 0 ? " You can stop here." : ""
+        return (reading > 0 ? "\(reading) to review. " : "") + running + "." + rest
     }
 
     static func reading(_ rows: [WorkRow]) -> Int {

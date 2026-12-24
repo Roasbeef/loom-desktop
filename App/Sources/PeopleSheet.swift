@@ -42,7 +42,7 @@ struct PeopleSheet: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(16)
-            Divider()
+            Hairline()
             HSplitView {
                 list.frame(minWidth: 200, idealWidth: 220, maxWidth: 260)
                 detail.frame(minWidth: 300)
@@ -149,7 +149,7 @@ struct PeopleSheet: View {
                 Text("Choose a person.").foregroundStyle(.secondary)
             }
             Spacer()
-            Divider()
+            Hairline()
             HStack {
                 TextField("Your name", text: $ownName).accessibilityLabel("Your name")
                 Button("Rename Me", action: renameSelf)

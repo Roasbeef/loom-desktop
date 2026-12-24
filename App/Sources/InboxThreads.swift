@@ -278,11 +278,11 @@ struct InboxPane: View {
                     content
                     HStack {
                         Button("Open Session") { model.destination = .session(sessionID) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .keyboardShortcut(.return, modifiers: .command)
                         if case .stuck = row.subject, retry != .hidden {
                             Button("Retry") { retryStrand() }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.quiet)
                                 .disabled(retry == .disabled)
                         }
                     }
@@ -377,22 +377,22 @@ struct InboxPane: View {
             words += " \u{00B7} " + (row.since.map { "working, " + ThreadRule.turnWords(started: $0, now: Self.nowMs) } ?? "working")
         } else if let moment = ThreadRule.moment(for: row, raised: raised) {
             words += " \u{00B7} \(moment.label) \(ClockTime.local(moment.at))"
-        } else {
-            words += " \u{00B7} " + Self.stateWords(row.kind)
+        } else if let state = Self.stateWords(row.kind) {
+            words += " \u{00B7} " + state
         }
         return words
     }
 
     private static var nowMs: Int { Int(Date().timeIntervalSince1970 * 1000) }
 
-    private static func stateWords(_ kind: InboxKind) -> String {
+    private static func stateWords(_ kind: InboxKind) -> String? {
         switch kind {
         case .approval: return "waiting on an approval"
         case .failed: return "its last run failed"
         case .waiting, .review: return "idle, finished"
         case .working: return "working"
         case .quiet: return "quiet"
-        case .ask, .stuck, .find, .ticket: return ""
+        case .ask, .stuck, .find, .ticket: return nil
         }
     }
 
@@ -722,7 +722,7 @@ private struct MessageBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Divider()
+            Hairline()
             // A session's name is text a person or a model wrote, so the prompt and
             // the label are verbatim and a name is never read as markup.
             TextField(text: $draft, prompt: Text(verbatim: "Message \(name)\u{2026}"), axis: .vertical) { EmptyView() }
@@ -733,12 +733,13 @@ private struct MessageBar: View {
                 .focused($isWriting)
                 .onChange(of: focusRequests, initial: true) { _, count in if count > 0 { isWriting = true } }
                 .accessibilityLabel(Text(verbatim: "Message to \(name)"))
+                .holdsThePane(while: draft)
             HStack(spacing: 8) {
                 Text(verbatim: statusWords).font(Theme.caption).foregroundStyle(.secondary).lineLimit(3)
                 Spacer(minLength: 8)
                 ForEach(ThreadSend.choices(for: kind), id: \.label) { choice in
                     Button(choice.label) { send(choice) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .disabled(!ThreadSend.sendable(draft) || outcome.isSending)
                 }
             }
@@ -799,13 +800,14 @@ private struct FindActions: View {
                 do {
                     try await control.closeFind(sessionID: sessionID, find: record.id, revision: record.revision, outcome: outcome)
                     said = "Closed as \(outcome.rawValue)."
+                    model.settled(.find(session: sessionID, id: record.id))
                     await daemon.readAttentionNow()
                 } catch {
                     said = ComposerModel.words(error)
                 }
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.quiet)
         .disabled(working)
     }
 }

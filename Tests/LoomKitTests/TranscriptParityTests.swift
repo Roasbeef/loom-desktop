@@ -499,4 +499,18 @@ final class QuietTranscriptTests: XCTestCase {
         XCTAssertEqual(rows.compactMap { if case .notice(let text) = $0.kind { return text }; return nil }, ["Stopped before the turn finished."])
         XCTAssertEqual(rows.compactMap { if case .failure(let text) = $0.kind { return text }; return nil }, ["rate limited"])
     }
+
+    /// The "New" line goes above the first thing the person has not seen. What they wrote is
+    /// not news, and a line above everything would divide nothing.
+    func testTheNewLineGoesAboveWhatWasNotSeen() {
+        func user(_ id: String, _ at: Int) -> TranscriptBlock { .row(TranscriptRow(id: id, kind: .user(text: id, author: nil), at: at)) }
+        func said(_ id: String, _ at: Int) -> TranscriptBlock { .row(TranscriptRow(id: id, kind: .assistant(text: id), at: at)) }
+
+        let blocks = [user("a", 10), said("b", 20), user("c", 30), said("d", 40), said("e", 50)]
+        XCTAssertEqual(TranscriptBlock.firstNew(in: blocks, since: 25), "d")
+        XCTAssertEqual(TranscriptBlock.firstNew(in: blocks, since: 40), "e")
+        XCTAssertNil(TranscriptBlock.firstNew(in: blocks, since: 50))
+        XCTAssertNil(TranscriptBlock.firstNew(in: Array(blocks.dropFirst()), since: 5))
+        XCTAssertNil(TranscriptBlock.firstNew(in: [], since: 5))
+    }
 }

@@ -43,33 +43,10 @@ import SwiftUI
 // `InsightsConfirmView`. The number of columns follows the width the page measures
 // for itself: `InsightsFeedLayout.columnCount`, and the columns share that width.
 
-/// The colours of text on this page. The system's secondary text is about 3.9 to 1 on
-/// a light background, under the 4.5 to 1 that small text needs, so this page does not
-/// use it.
-///
-/// `quiet` is quieter than the main text, which is the label colour. The label colour
-/// is black (light) or white (dark) at an alpha of about 0.85 (a card, which is
-/// `Theme.tint` over the window, is 246 of 255 over a window of 255, and 0.04 of 0.85
-/// gives that). Quiet text is black at 0.612 in the light theme and white at 0.714 in
-/// the dark one, which are the label colour at 0.72 and at 0.84. At 0.9, as it was
-/// before, it was 10.9 to 1 on the light window, which is hardly quieter than the
-/// main text.
-///
-/// The contrast worked by hand over each background, from the colours measured in the
-/// pictures (red, green and blue in brackets where they differ), with `Theme`'s
-/// opacities taken at 0.85 of their value. Light theme: the window (255) 6.0 to 1; a
-/// card (246) 5.9; the Open now strip (240) 5.8; a quote or a record on a card (231)
-/// 5.6; the needs-you tint (234, 227, 221) 5.6; the stopped tint (234, 223, 223) 5.5;
-/// an option on the needs-you tint (220, 214, 208) 5.3, which is the lowest. Dark
-/// theme: the window (23) 9.8; a card (31) 9.0; the strip (37) 8.5; a quote or a
-/// record on a card (44) 7.9; the needs-you tint (52, 43, 33) 7.8; the stopped tint
-/// (53, 40, 39) 8.0; an option on the needs-you tint (64, 56, 46) 6.8, which is the
-/// lowest. All are over 5 to 1, and none was measured by a program.
+/// The page's text colours. Its cards sit on more tints than the rest of the app, and the
+/// app's soft ink holds 4.5 to 1 on all of them.
 enum InsightsText {
-    static let quiet = Color(nsColor: NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        return isDark ? NSColor(white: 1, alpha: 0.714) : NSColor(white: 0, alpha: 0.612)
-    })
+    static let quiet = Theme.inkSoft
 
     /// The newer records that are not covered. `Theme.attention` is 4.6 to 1 or more on
     /// a card in the light theme and 5.8 to 1 in the dark one, so it is used as it is.
@@ -358,16 +335,16 @@ struct InsightsView: View {
                     Text("Marking caught up\u{2026}")
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             .disabled(true)
             .accessibilityLabel("Marking all caught up, in progress")
         case .available:
             Button("Mark all caught up") { act(.askToConfirm) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.filled)
                 .help("Shows which sessions would be marked, to confirm.")
         case .unavailable(let reason):
             Button("Mark all caught up") { act(.askToConfirm) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .disabled(true)
                 .help(reason)
                 .accessibilityLabel("Mark all caught up, unavailable. " + reason)
@@ -449,7 +426,7 @@ struct InsightsOpenNowView: View {
             }
             if let list, lines.count > shown.count {
                 Button("Show all \(lines.count)") { act(.showAll(list)) }
-                    .buttonStyle(.link)
+                    .buttonStyle(.textLink)
                     .accessibilityLabel("Show all \(lines.count) lines of \(title)")
             }
 
@@ -597,7 +574,7 @@ struct SessionCardView: View {
 
     private func note(_ words: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
+            Hairline()
             Text(verbatim: words)
                 .font(Theme.caption)
                 .foregroundStyle(InsightsText.quiet)
@@ -608,7 +585,7 @@ struct SessionCardView: View {
 
     private func foldView(_ fold: InsightsFold) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
+            Hairline()
             DisclosureGroup(isExpanded: Binding(
                 get: { state.openFolds.contains(card.id) }, set: { _ in act(.toggleFold(card.id)) }
             )) {
@@ -878,14 +855,14 @@ struct CalloutView: View {
             HStack {
                 Spacer(minLength: 0)
                 Button(callout.controlTitle) { act(.open(callout.control)) }
-                    .buttonStyle(.link)
+                    .buttonStyle(.textLink)
                     .accessibilityLabel(callout.controlTitle)
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(tint.opacity(0.1))
-        .overlay(alignment: .top) { Divider() }
+        .overlay(alignment: .top) { Hairline() }
         .accessibilityElement(children: .contain)
     }
 }
@@ -905,7 +882,7 @@ struct GroupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if hasTopRule { Divider() }
+            if hasTopRule { Hairline() }
             Text(verbatim: group.title)
                 .font(Theme.label)
                 .foregroundStyle(InsightsText.quiet)
@@ -913,7 +890,7 @@ struct GroupView: View {
                 .padding(.top, 10)
                 .accessibilityAddTraits(.isHeader)
             ForEach(group.cards) { card in
-                if card.ref != group.cards.first?.ref { Divider().padding(.horizontal, 12) }
+                if card.ref != group.cards.first?.ref { Hairline().padding(.horizontal, 12) }
                 InsightCardView(card: card, clock: clock, reading: sources[card.ref], state: state, openCard: openCard, act: act)
             }
             if let words = group.leftWords {
@@ -1181,7 +1158,7 @@ struct InsightCardView: View {
         return Button { act(.mark(card.ref, kind)) } label: {
             Text(isSet ? "\u{2713} " + words : words)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.quiet)
         .controlSize(.small)
         .disabled(!works)
         .help(works ? "" : InsightsRule.savingWords)
@@ -1248,7 +1225,7 @@ struct StripRowView: View {
                                 .foregroundStyle(InsightsText.tone(need.tone))
                                 .lineLimit(2)
                             Button(need.controlTitle) { act(.open(need.control)) }
-                                .buttonStyle(.link)
+                                .buttonStyle(.textLink)
                                 .font(Theme.caption)
                         }
                     }
