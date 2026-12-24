@@ -29,7 +29,9 @@ private struct ProjectGallery: View {
     var body: some View {
         let cards = model.projectCards
         let shown = ProjectPlaces.matching(cards, query: query)
-        Group {
+
+        // A stack, so the search field stays the same field when nothing matches.
+        ZStack {
             if cards.isEmpty {
                 ContentUnavailableView {
                     Label("No projects", systemImage: "square.stack")

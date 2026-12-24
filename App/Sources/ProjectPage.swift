@@ -23,9 +23,12 @@ struct ProjectPage: View {
 
     var body: some View {
         @Bindable var model = model
-        Group {
+
+        // A stack and not a group: a group hands its modifiers to whichever branch is drawn, so
+        // the pane and the composer would be made again, and lose their state, at each change.
+        ZStack {
             if let ticket {
-                TicketPane(project: project.id, ticket: ticket).id(ticket)
+                TicketPane(project: project.id, ticket: ticket, alignment: .center).id(ticket)
             } else {
                 ProjectConversation(project: project)
             }
@@ -71,7 +74,9 @@ private struct ProjectConversation: View {
 
     var body: some View {
         let controller = router.flatMap { model.controller(for: $0.id) }
-        Group {
+
+        // A stack, for the same reason: the router's first words must not remake the composer.
+        ZStack {
             if let controller, controller.isAdopted, !controller.blocks.isEmpty {
                 SessionTranscript(controller: controller)
             } else {
@@ -101,6 +106,16 @@ private struct ProjectConversation: View {
                 .font(Theme.body).foregroundStyle(.secondary).multilineTextAlignment(.center).textSelection(.enabled)
             Text("Ask for work and the project turns it into tickets, each with a worker of its own. Or start a session and work in it yourself.")
                 .font(Theme.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
+
+            // A saved router holds the project's past conversation, which this page cannot
+            // read without opening it, so it says where the history is.
+            if let router, !router.state.isResident {
+                HStack(spacing: 8) {
+                    Text("The router is saved, with the earlier conversation in it.").foregroundStyle(.secondary)
+                    Button("Open Router Session") { model.destination = .session(router.id) }.buttonStyle(.link)
+                }
+                .font(Theme.caption)
+            }
         }
         .frame(maxWidth: 440)
         .padding(28)
