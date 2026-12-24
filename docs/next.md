@@ -31,10 +31,14 @@ Its in-flight items either landed in the parity work below or moved to
 
 Branch `wip/project-thread-qqm7lv`. The sidebar groups by project by default, Projects is a
 gallery, and a project's page is its router's conversation with a composer and a pane of
-work and context. It was written on Linux, where the libraries build and the views do not,
-so the app target, the UI scenarios and the matrix baselines (the sidebar changed on every
-frame) are unproven until they run on a Mac. Parity rows HM-01, PJ-01, PJ-05, PJ-09 and
-PJ-11 to PJ-13 are `code` until then.
+work and context. On a Mac at `76995e6` the 830 unit, simulation and host tests and all 18
+project, sidebar and worktree scenarios passed (two of them only on a newer daemon than the
+harness build, which does not serve `projects.settings`).
+
+Left before it is done: the scenarios that need the screen or the focus have not run on
+this layout, and the matrix baselines need retaking, because the sidebar changed in every
+frame. `an_executor_loss_is_reported` still fails when run alone, here and on `main`; it
+passes once a session has run on that executor, so it depends on the run order.
 
 Next here is PJ-14, once a daemon serves loom's protocol-change/138: the details editor
 needs a core value, because an update echoes a revision and can meet a conflict.
