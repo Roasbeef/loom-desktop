@@ -459,6 +459,9 @@ private struct SessionRow: View {
 
     private var liveness: AgentCard.Liveness {
         guard let record = model.sessions.first(where: { $0.id == row.id }) else { return .off }
+
+        // A question or a stuck strand leaves the session idle, and it still needs a person.
+        if model.board.needingSessions.contains(record.id) { return .needsYou }
         return Mission.liveness(session: record, activity: activity)
     }
 

@@ -75,9 +75,16 @@ private struct PartLine: View {
             }
             if let recipient = part.address.recipient {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: "To \(words(recipient))").font(Theme.label).lineLimit(1)
-                    if let matched = part.address.matched {
-                        Text(verbatim: "from \u{201C}\(matched)\u{201D}").font(Theme.caption).foregroundStyle(.secondary).lineLimit(1)
+                    // Where it goes is never cut to say why, so the reason gives way first.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            destination(recipient).fixedSize()
+                            if let matched = part.address.matched {
+                                Text(verbatim: "from \u{201C}\(matched)\u{201D}").font(Theme.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
+                        destination(recipient).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
                     choices("Change", courier.choices(for: part))
@@ -88,15 +95,21 @@ private struct PartLine: View {
                 }
             } else {
                 let all = courier.choices(for: part)
-                HStack(spacing: 6) {
-                    Text("To which project?").font(Theme.label)
-                    ForEach(all.prefix(2), id: \.self) { recipient in
-                        Button { model.compose(.choose(part: index, recipient)) } label: {
-                            Text(verbatim: words(recipient)).lineLimit(1)
-                        }
-                        .buttonStyle(.quiet).controlSize(.small)
+                let isMore = all.count > 2
+
+                // Two names cut to the same start could not be told apart, so the choices go
+                // under each other where they do not fit whole.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text("To which project?").font(Theme.label).fixedSize()
+                        picks(all).fixedSize()
+                        if isMore { choices("More", Array(all.dropFirst(2))) }
                     }
-                    if all.count > 2 { choices("More", Array(all.dropFirst(2))) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("To which project?").font(Theme.label)
+                        picks(all)
+                        if isMore { choices("More", Array(all.dropFirst(2))) }
+                    }
                 }
             }
         }
@@ -104,17 +117,35 @@ private struct PartLine: View {
         .accessibilityIdentifier("now-part/\(index)")
     }
 
-    private func choices(_ title: String, _ recipients: [Recipient]) -> some View {
-        Menu(title) {
-            ForEach(recipients, id: \.self) { recipient in
-                Button { model.compose(.choose(part: index, recipient)) } label: { Text(verbatim: words(recipient)) }
+    private func picks(_ all: [Recipient]) -> some View {
+        ForEach(all.prefix(2), id: \.self) { recipient in
+            Button { model.compose(.choose(part: index, recipient)) } label: {
+                Text(verbatim: words(recipient)).lineLimit(1).truncationMode(.middle)
             }
+            .buttonStyle(.quiet).controlSize(.small)
         }
-        .menuStyle(.button)
-        .buttonStyle(.textLink)
-        .fixedSize()
-        .font(Theme.caption)
-        .accessibilityLabel(title == "Change" ? "Change who this goes to" : "More projects")
+    }
+
+    private func destination(_ recipient: Recipient) -> Text {
+        Text(verbatim: "To \(words(recipient))").font(Theme.label)
+    }
+
+    private func choices(_ title: String, _ recipients: [Recipient]) -> some View {
+        Menu(title) { items(recipients) }
+            .menuStyle(.borderlessButton)
+            .tint(Theme.link)
+            .fixedSize()
+            .font(Theme.caption)
+            // `accessibilityLabel` on a menu leaves it with no name, so a menu with the longer name stands for it.
+            .accessibilityRepresentation {
+                Menu(title == "Change" ? "Change who this goes to" : "More projects") { items(recipients) }
+            }
+    }
+
+    private func items(_ recipients: [Recipient]) -> some View {
+        ForEach(recipients, id: \.self) { recipient in
+            Button { model.compose(.choose(part: index, recipient)) } label: { Text(verbatim: words(recipient)) }
+        }
     }
 
     private func words(_ recipient: Recipient) -> String { RecipientWords.of(recipient, name: courier.book.name(of: recipient)) }
@@ -213,8 +244,8 @@ private struct ReceiptLine: View {
                     Button { model.compose(.alsoAsk(id: receipt.id, project: project.id)) } label: { Text(verbatim: project.name) }
                 }
             }
-            .menuStyle(.button)
-        .buttonStyle(.textLink)
+            .menuStyle(.borderlessButton)
+            .tint(Theme.link)
             .fixedSize()
         }
     }

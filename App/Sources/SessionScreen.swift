@@ -1083,14 +1083,11 @@ struct ApprovalButtons: View {
                 }
                     .help(record.rememberedAuthority)
             } label: {
-                Image(systemName: "chevron.down").accessibilityLabel("More ways to allow")
+                Label("More ways to allow", systemImage: "chevron.down").labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden)
-            .menuStyle(.button)
-            .buttonStyle(.quiet)
-            .fixedSize()
+            .quietMenu()
             .help("More ways to allow")
-            .accessibilityLabel("More ways to allow")
         }
     }
 }

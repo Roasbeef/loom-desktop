@@ -194,6 +194,21 @@ extension View {
     }
 }
 
+extension View {
+    /// Draws a menu as the quiet button is drawn. The menu is named by its own label:
+    /// `accessibilityLabel` on a menu, wherever it goes, leaves the control with no name.
+    func quietMenu() -> some View {
+        menuStyle(.borderlessButton)
+            .tint(Theme.ink)
+            .font(Theme.label)
+            .fixedSize()
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(Theme.tintStrong, in: .capsule)
+            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+    }
+}
+
 extension ButtonStyle where Self == QuietButtonStyle {
     static var quiet: QuietButtonStyle { QuietButtonStyle() }
 }

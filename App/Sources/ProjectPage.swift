@@ -51,7 +51,7 @@ struct ProjectPage: View {
         .inspector(isPresented: $model.showsProjectPane) {
             ProjectSidePane(project: project)
                 // The smallest window has room for no more than this beside the sidebar.
-                .inspectorColumnWidth(min: 260, ideal: 300, max: 560)
+                .inspectorColumnWidth(min: 240, ideal: 300, max: 560)
         }
         .toolbar {
             if isTicket {
@@ -95,7 +95,7 @@ private struct ProjectConversation: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             ProjectComposer(project: project.summary)
                 .frame(maxWidth: Theme.contentWidth)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 20)
                 .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
         }

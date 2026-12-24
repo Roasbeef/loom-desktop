@@ -353,7 +353,13 @@ struct InboxPane: View {
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(Theme.tintStrong, in: .rect(cornerRadius: 4))
-                Text(verbatim: eyebrow).font(Theme.meta).foregroundStyle(.secondary)
+                // Where it runs gives way before the session's name or its time does.
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: eyebrow(withPlace: true)).fixedSize()
+                    Text(verbatim: eyebrow(withPlace: false)).lineLimit(2).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(Theme.meta).foregroundStyle(.secondary).help(eyebrow(withPlace: true))
             }
             // What an approval would allow is read whole before it is allowed, so it is never cut.
             title.font(.system(size: 20, weight: .semibold)).textSelection(.enabled).lineLimit(row.kind == .approval ? nil : 3)
@@ -367,9 +373,9 @@ struct InboxPane: View {
 
     /// The session's name, where it runs and the strand the record is about, then
     /// the time the thread dates, or what the session is doing.
-    private var eyebrow: String {
+    private func eyebrow(withPlace: Bool) -> String {
         var words = row.name
-        if let record = model.sessions.first(where: { $0.id == sessionID }), let placement = model.placement(of: record) {
+        if withPlace, let record = model.sessions.first(where: { $0.id == sessionID }), let placement = model.placement(of: record) {
             words += " \u{00B7} " + placement.label
         }
         switch row.subject {

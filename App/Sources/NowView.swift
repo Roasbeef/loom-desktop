@@ -157,26 +157,13 @@ private struct NowList: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .surface(radius: Theme.radiusInner)
-                Menu {
-                    Picker("Show", selection: Binding(get: { model.work.filter }, set: { model.act(.filter($0)) })) {
-                        ForEach(WorkFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(model.work.filter.rawValue)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                    }
-                    // A menu drawn as a button takes its name from its label and from nothing outside it.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Show \(model.work.filter.rawValue)")
+                Picker("Show", selection: Binding(get: { model.work.filter }, set: { model.act(.filter($0)) })) {
+                    ForEach(WorkFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
-                .menuIndicator(.hidden)
-                .menuStyle(.button)
-                .buttonStyle(.quiet)
-                .fixedSize()
-                .controlSize(.small)
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .buttonStyle(.borderless)
+                .quietMenu()
                 .help("Show one kind of work")
             }
         }
@@ -360,8 +347,7 @@ private struct Heading: View {
         HStack(spacing: 6) {
             Text(title).fontWeight(.semibold)
                 .foregroundStyle(isAttention ? AnyShapeStyle(Theme.attention) : AnyShapeStyle(.secondary))
-            Text("\(count)").monospacedDigit().foregroundStyle(.tertiary)
-            if let beside { Text("\u{00B7} \(beside)").foregroundStyle(.tertiary).lineLimit(1) }
+            Text(beside.map { "\(count) \u{00B7} \($0)" } ?? "\(count)").monospacedDigit().foregroundStyle(.tertiary).lineLimit(1)
             Spacer(minLength: 4)
             if let detail { Text(detail).foregroundStyle(.tertiary).lineLimit(1) }
             if let isOpen {

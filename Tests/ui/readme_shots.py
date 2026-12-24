@@ -19,6 +19,7 @@ IMAGES = ROOT / "docs/images"
 def readme_shots(c):
     """Fills the app with a few sessions and photographs each page."""
     c.app.cmd("resize 1400 900")
+    c.app.cmd("dark")
     c.app.dispatch("Report the failed fetches please demo", WORKSPACE)
     c.app.dispatch("Tighten the retry budget demo run", "proj", executor="box")
     pending_approval(c, "Publish the release notes")

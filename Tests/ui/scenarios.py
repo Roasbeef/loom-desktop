@@ -117,6 +117,10 @@ def appearance_and_size_matrix(c):
     from scenarios_inbox import open_thread, wait_row
     open_thread(c, wait_row(c, "Approval", "Baseline two escalate"))
     c.app.see(r"waiting since \d\d:\d\d", 20)
+
+    # A machine's card counts its sessions from a slower read than the sidebar does.
+    c.app.go("machines")
+    c.app.see(r"^2 of \d+ session slots$", 30)
     screens = ["now", "machines"]
     worst = []
     for appearance in ("dark", "light"):
