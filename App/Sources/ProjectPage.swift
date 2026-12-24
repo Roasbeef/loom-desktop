@@ -296,6 +296,7 @@ private struct ProjectContext: View {
                             .font(Theme.caption).foregroundStyle(Theme.failure)
                     }
                 }
+                if project.summary.keepsMembers { ProjectInstructionsPreview(project: project.summary) }
                 router(project)
                 declined(project)
                 ProjectSettingsView(project: project.id)

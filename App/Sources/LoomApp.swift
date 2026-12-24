@@ -115,6 +115,7 @@ private struct LoomCommands: Commands {
                 model.destination = .projects
                 model.isCreatingProject = true
             }
+            Button("Archived Projects…") { model.projectSheet = .archive }
         }
         CommandGroup(after: .toolbar) {
             ForEach(AppearanceChoice.allCases) { choice in
