@@ -110,6 +110,10 @@ def appearance_and_size_matrix(c):
     while re.search(r"read live, \d+ not checked", c.app.snap()["inbox"]["headline"]):
         check(time.time() < deadline, "the inbox feed read never covered the running sessions")
         time.sleep(0.25)
+
+    # The time an approval was raised comes with a later read than the row itself, and the
+    # line that says how long it has waited moves everything under it.
+    c.app.see(r"^waiting (now|\d)", 20)
     screens = ["mission", "inbox", "machines"]
     worst = []
     for appearance in ("dark", "light"):
@@ -120,8 +124,10 @@ def appearance_and_size_matrix(c):
                 c.app.go(where)
 
                 # An approval card arms its buttons 600 ms after it appears, and a
-                # capture inside that window draws "Arming…" instead of the answers.
+                # capture inside that window draws "Arming…" instead of the answers. Content
+                # that arrives late starts the 600 ms again, so the wait is for the card.
                 time.sleep(0.9)
+                wait_for(lambda: "Arming…" not in c.app.texts(), 5, "the approval card to arm")
                 name = f"{where}-{appearance}-{width}"
                 shot = c.app.shot(c.out / "matrix" / f"{name}.png")
                 changed = visual.compare(
