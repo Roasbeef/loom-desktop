@@ -52,6 +52,8 @@ public struct DispatchForm: Sendable, Equatable {
         public var isShareable = false
         public var worktree = Worktree.folder
         public var worktreeBase = ""
+        /// The project the session joins, or nil for none.
+        public var project: String?
 
         public init() {}
     }
@@ -69,6 +71,7 @@ public struct DispatchForm: Sendable, Equatable {
         case shareable(Bool)
         case worktree(Worktree)
         case worktreeBase(String, problem: String?)
+        case project(String?)
     }
 
     /// What the host sends as `sessions.create` and then the first prompt.
@@ -86,10 +89,11 @@ public struct DispatchForm: Sendable, Equatable {
         public let isShareable: Bool
         public let worktreeBase: String?
         public let wantsWorktree: Bool
+        public let project: String?
 
         /// Everything `sessions.create` carries, which the key must name.
         public var createParameters: [String] {
-            [daemon, workspace, name, "\(placement)", configuration, profile ?? "", model ?? "", vision ?? "", "\(isShareable)", "\(wantsWorktree)", worktreeBase ?? ""]
+            [daemon, workspace, name, "\(placement)", configuration, profile ?? "", model ?? "", vision ?? "", "\(isShareable)", "\(wantsWorktree)", worktreeBase ?? "", project ?? ""]
         }
     }
 
@@ -223,6 +227,7 @@ public struct DispatchForm: Sendable, Equatable {
             fields.profile = ""
             fields.model = ""
             fields.vision = ""
+            fields.project = nil
             folder = .empty
             worktreeProblemWords = nil
             generation += 1
@@ -282,6 +287,10 @@ public struct DispatchForm: Sendable, Equatable {
             fields.worktreeBase = text
             baseProblemWords = problem
             generation += 1
+        case .project(let project):
+            guard project != fields.project else { return }
+            fields.project = project
+            generation += 1
         }
     }
 
@@ -313,7 +322,8 @@ public struct DispatchForm: Sendable, Equatable {
             vision: fields.vision.isEmpty ? nil : fields.vision,
             isShareable: fields.isShareable,
             worktreeBase: wanted ? fields.worktreeBase : nil,
-            wantsWorktree: wanted
+            wantsWorktree: wanted,
+            project: fields.project
         )
     }
 }

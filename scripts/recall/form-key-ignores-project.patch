@@ -1,0 +1,13 @@
+# test: DispatchFormModelTests
+diff --git a/Sources/LoomCore/DispatchForm.swift b/Sources/LoomCore/DispatchForm.swift
+index ce041b0..d7920a9 100644
+--- a/Sources/LoomCore/DispatchForm.swift
++++ b/Sources/LoomCore/DispatchForm.swift
+@@ -290,7 +290,6 @@ public struct DispatchForm: Sendable, Equatable {
+         case .project(let project):
+             guard project != fields.project else { return }
+             fields.project = project
+-            generation += 1
+         }
+     }
+ 
