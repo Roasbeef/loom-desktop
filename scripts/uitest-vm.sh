@@ -56,8 +56,18 @@ $copy "$remote" "$installed/server/" "$to:installed/server/"
 args=
 for arg; do args="$args '$arg'"; done
 status=0
-guest "$vm" "security unlock-keychain -p admin && export PATH=\$HOME/installed/server/bin:/opt/homebrew/bin:\$PATH LOOM_BIN=\$HOME/installed/client/bin/loom LOOMD_BIN=\$HOME/loom/bin/loomd \
-    LOOM_CLUSTER_INSIGHTS=${LOOM_CLUSTER_INSIGHTS:-}; cd tree && python3 -u Tests/ui/run.py --foreground $args" || status=$?
+
+# The run starts from Terminal, in front. macOS lets an app come forward when the app that
+# started it is in front, so a run started over SSH would never catch one taking focus.
+guest "$vm" 'cat > run.command && chmod +x run.command' <<COMMAND
+#!/bin/sh
+export PATH=\$HOME/installed/server/bin:/opt/homebrew/bin:\$PATH LOOM_BIN=\$HOME/installed/client/bin/loom LOOMD_BIN=\$HOME/loom/bin/loomd \
+    LOOM_CLUSTER_INSIGHTS=${LOOM_CLUSTER_INSIGHTS:-}
+cd ~/tree
+{ security unlock-keychain -p admin && python3 -u Tests/ui/run.py --foreground $args; echo "\$?" > ~/run.status; } > ~/run.log 2>&1
+COMMAND
+guest "$vm" 'rm -f run.status; : > run.log; open -a Terminal run.command
+    tail -n +1 -f run.log & until [ -s run.status ]; do sleep 1; done; sleep 1; kill $!; exit "$(cat run.status)"' || status=$?
 
 rm -rf "$out"
 mkdir -p "$out"

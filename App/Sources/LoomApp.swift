@@ -31,6 +31,9 @@ struct LoomApp: App {
         // set, which can be before any window and its model exist, so the delegate is
         // set here and a click waits in `NoticeClicks` for the model.
         if !Announcer.isUnderTest { UNUserNotificationCenter.current().delegate = NoticeClicks.shared }
+        #if DEBUG
+        DebugDriver.countActivations()
+        #endif
     }
 
     var body: some Scene {
