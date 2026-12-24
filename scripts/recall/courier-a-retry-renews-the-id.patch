@@ -1,0 +1,14 @@
+# test: CourierModelTests
+--- a/Sources/LoomCore/Courier.swift
++++ b/Sources/LoomCore/Courier.swift
+@@ -310,10 +310,6 @@ public struct Courier: Sendable, Equatable {
+         case .refused, .unsure: break
+         }
+         let old = receipts[index]
+-        if case .project = old.recipient {
+-            receipts[index].state = .sending
+-            return [Self.effect(receipts[index])]
+-        }
+         receipts.remove(at: index)
+         return [dispatch(old.text, to: old.recipient, name: old.name)]
+     }

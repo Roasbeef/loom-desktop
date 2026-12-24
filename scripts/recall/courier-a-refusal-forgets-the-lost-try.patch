@@ -1,0 +1,11 @@
+# test: CourierModelTests
+--- a/Sources/LoomCore/Courier.swift
++++ b/Sources/LoomCore/Courier.swift
+@@ -293,7 +293,6 @@ public struct Courier: Sendable, Equatable {
+             return []
+         case .lost:
+             receipts[index].state = .unsure
+-            receipts[index].isInDoubt = true
+         }
+         trim()
+         if case .project(let project) = recipient { return [.readBoard(project: project)] }

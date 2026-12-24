@@ -1,0 +1,12 @@
+# test: CourierModelTests
+--- a/Sources/LoomCore/Courier.swift
++++ b/Sources/LoomCore/Courier.swift
+@@ -323,7 +323,7 @@ public struct Courier: Sendable, Equatable {
+     /// Old receipts go, but never one that still holds a person's words or a stop that is out.
+     private mutating func trim() {
+         while receipts.filter({ !$0.holdsText && $0.stop != .stopping }).count > Self.kept,
+-              let index = receipts.firstIndex(where: { !$0.holdsText && $0.stop != .stopping }) {
++              let index = receipts.indices.first {
+             receipts.remove(at: index)
+         }
+     }

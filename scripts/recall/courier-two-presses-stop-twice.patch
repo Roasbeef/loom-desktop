@@ -1,0 +1,14 @@
+# test: CourierModelTests
+--- a/Sources/LoomCore/Courier.swift
++++ b/Sources/LoomCore/Courier.swift
+@@ -193,8 +193,8 @@ public struct Courier: Sendable, Equatable {
+         case .stop(let id):
+             guard let index = index(id), case .worker(_, _, let session) = receipts[index].recipient else { return [] }
+             switch receipts[index].stop {
+-            case .offered?, .failed?: receipts[index].stop = .stopping
+-            case .stopping?, .stopped?, nil: return []
++            case .offered?, .failed?, .stopping?: receipts[index].stop = .stopping
++            case .stopped?, nil: return []
+             }
+             return [.interrupt(id: id, session: session)]
+         case .stopped(let id, let problem):
