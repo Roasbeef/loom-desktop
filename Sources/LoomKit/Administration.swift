@@ -25,13 +25,20 @@ public struct CreationOptions: Sendable, Equatable {
     /// Set when the session should work in a Git worktree of its folder
     /// (protocol-change/133). Its presence is the choice.
     public var worktree: WorktreeRequest?
+    /// The project the session joins before it first opens (protocol-change/138), so its
+    /// first prompt carries the project's instructions.
+    public var project: String?
 
-    public init(profile: String? = nil, model: String? = nil, isShareable: Bool = false, pins: [String: String] = [:], worktree: WorktreeRequest? = nil) {
+    public init(
+        profile: String? = nil, model: String? = nil, isShareable: Bool = false, pins: [String: String] = [:],
+        worktree: WorktreeRequest? = nil, project: String? = nil
+    ) {
         self.profile = profile
         self.model = model
         self.isShareable = isShareable
         self.pins = pins
         self.worktree = worktree
+        self.project = project
     }
 
     func add(to fields: inout [String: JSONValue]) {
@@ -49,6 +56,9 @@ public struct CreationOptions: Sendable, Equatable {
         // Sent only when chosen: a daemon from before protocol-change/133 ignores
         // the key, which `createSession` detects from the reply.
         if let worktree { fields["worktree"] = worktree.wire }
+
+        // The caller names a project only when the daemon said it keeps members.
+        if let project, !project.isEmpty { fields["project"] = .string(project) }
     }
 }
 
