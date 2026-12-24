@@ -73,11 +73,11 @@ def the_projects_entry_is_in_the_sidebar_before_any_project_exists(c):
     if c.app.snap()["projects"]["projects"]:
         raise Unproven("a project already exists, so the empty sidebar cannot be seen")
 
-    # The section's heading holds the button and is drawn only with the section. The rows
-    # under it carry no accessibility names, so the capture is the evidence for their words.
+    # The sidebar's rows and headings are not in the tree the driver reads, so this asks the app
+    # whether it draws the section, and the capture is the evidence for the button and the words.
     # The poll asks `projects.list` every few ticks, so it waits.
     c.app.go("now")
-    wait_for(lambda: c.app.enabled("New Project"), 20, "the sidebar to offer New Project")
+    wait_for(lambda: c.app.snap()["projects"]["offered"], 20, "the sidebar to offer New Project")
     shoot(c, "sidebar-no-project")
 
 

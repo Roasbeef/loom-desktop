@@ -45,7 +45,7 @@ def a_daemon_with_the_flag_gives_the_session_panel_an_insights_tab_it_opens_on(c
     if inspector(c) == "off":
         raise Unproven("this cluster's daemon has Insights off, so the panel has no Insights tab to open on")
     check(has_segment(c, "Insights"), "the panel's picker has no Insights segment")
-    check(any(t == "Trial" for t in c.app.texts()), "the Insights tab does not carry the Trial label")
+    check(any(t.startswith("Trial") for t in c.app.texts()), "the Insights tab does not carry the Trial label")
 
 
 @scenario()

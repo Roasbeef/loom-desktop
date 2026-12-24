@@ -225,7 +225,8 @@ def now_orders_work_by_need_and_narrows_it(c):
     now = c.app.snap()["now"]
     check(now["sections"][0]["title"] == "Waiting on you" and now["sections"][0]["open"], now["sections"])
     waiting = now["sections"][0]["rows"]
-    kinds = [r["kind"] for r in waiting]
+    # A saved session's row ranks by what it waits on, which its kind does not say, so it is left out.
+    kinds = [r["kind"] for r in waiting if r["kind"] != "Saved, waiting on you"]
     order = ["Approval", "Question", "Failed", "Check failed", "Ready to review"]
     check(kinds == sorted(kinds, key=order.index) and set(kinds) >= {"Approval", "Question", "Failed", "Ready to review"}, kinds)
     check(next(r for r in waiting if r["id"] == ask["id"])["title"] == "Which cache layout should the fetcher use?", waiting)

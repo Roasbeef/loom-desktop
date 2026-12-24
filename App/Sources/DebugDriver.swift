@@ -1172,7 +1172,7 @@ enum ProjectsSnapshot {
         case nil: ""
         }
         return [
-            "selection": selection, "creating": model.isCreatingProject,
+            "selection": selection, "creating": model.isCreatingProject, "offered": model.offersProjects,
             "pane": model.showsProjectPane,
             "cards": model.projectCards.map { card -> [String: Any] in
                 ["id": card.id, "name": card.name, "about": card.about, "words": card.words, "needing": card.needing]
