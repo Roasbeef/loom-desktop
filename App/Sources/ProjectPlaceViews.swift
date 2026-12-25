@@ -342,7 +342,12 @@ struct ArchivedProjectsSheet: View {
         }
         .padding(24)
         .frame(width: 520)
-        .onAppear { for daemon in model.archiveDaemons { model.tellCabinet(daemon, .openArchive) } }
+        // A daemon that connects while the sheet is open is asked too.
+        .onChange(of: model.archiveDaemons.map(\.id), initial: true) { before, now in
+            for daemon in model.archiveDaemons where !before.contains(daemon.id) || before == now {
+                model.tellCabinet(daemon, .openArchive)
+            }
+        }
         .onDisappear { for daemon in model.daemons { model.tellCabinet(daemon, .leave) } }
     }
 
