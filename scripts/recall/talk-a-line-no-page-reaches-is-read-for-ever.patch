@@ -1,0 +1,12 @@
+# test: ProjectTalkModelTests
+--- a/Sources/LoomCore/ProjectTalk.swift
++++ b/Sources/LoomCore/ProjectTalk.swift
+@@ -146,7 +146,7 @@ public struct ProjectTalk: Sendable, Equatable {
+         isReadingOlder = false
+         guard let boardAt else { return [] }
+         let isBehind = readAt.map { boardAt > $0 } ?? true
+-        return problem != nil || (isBehind && boardAt != servedBoard) ? begin() : []
++        return problem != nil || (isBehind) ? begin() : []
+     }
+ 
+     private mutating func took(_ before: Int?, _ answer: Answer) -> [Effect] {

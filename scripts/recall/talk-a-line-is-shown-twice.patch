@@ -1,10 +1,10 @@
 # test: ProjectTalkModelTests
 --- a/Sources/LoomCore/ProjectTalk.swift
 +++ b/Sources/LoomCore/ProjectTalk.swift
-@@ -165,7 +165,7 @@ public struct ProjectTalk: Sendable, Equatable {
+@@ -184,7 +184,7 @@ public struct ProjectTalk: Sendable, Equatable {
+     private mutating func took(_ page: ProjectTalkPage, before: Int?) -> [Effect] {
          // How far down the entries reached before this page, or nil when nothing was held.
-         let wasEmpty = readAt == nil && entries.isEmpty
-         let floor = wasEmpty ? nil : next ?? 0
+         let floor = readAt == nil ? nil : next ?? 0
 -        let above = page.next.map { line in entries.filter { $0.seq < line } } ?? []
 +        let above = page.next.map { line in entries.filter { $0.seq <= line } } ?? []
          let below = before.map { line in entries.filter { $0.seq >= line } } ?? []

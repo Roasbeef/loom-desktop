@@ -106,6 +106,7 @@ private struct ProjectConversation: View {
                 }
             case .transcript:
                 if let controller { SessionTranscript(controller: controller, since: model.visits.since(project: project.id)) }
+            // A ticket has a pane of its own in place of this view.
             case .welcome, .ticket:
                 welcome
             }

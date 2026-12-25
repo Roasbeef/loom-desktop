@@ -57,6 +57,8 @@ public struct ProjectTalk: Sendable, Equatable {
     private struct Walk: Sendable, Equatable {
         /// The ledger's line when the walk began, which is what the whole of it is good for.
         var revision: Int?
+        /// The line the board had named when the walk began.
+        let board: Int?
         /// The page that is out.
         var before: Int?
     }
@@ -76,6 +78,9 @@ public struct ProjectTalk: Sendable, Equatable {
     private var readAt: Int?
     /// The newest line the board has named.
     private var boardAt: Int?
+    /// The board's line that the last whole read was made for. One that the pages never reach,
+    /// from a ledger that is no longer the one being read, is read for once and not for ever.
+    private var servedBoard: Int?
     private var walk: Walk?
     /// Whether the page above is what is out, rather than a walk.
     private var olderOut = false
@@ -123,20 +128,25 @@ public struct ProjectTalk: Sendable, Equatable {
     /// Starts reading everything that is held again.
     private mutating func begin() -> [Effect] {
         guard !isReading else { return [] }
-        walk = Walk()
+        walk = Walk(board: boardAt)
         return [.read(before: nil)]
     }
 
     /// Asks for what is still owed once nothing is out.
     private mutating func settle() -> [Effect] {
-        guard isShown, !isReading, phase != .unsupported else { return [] }
-        if let boardAt, problem != nil || readAt.map({ boardAt > $0 }) ?? true { return begin() }
-        guard isReadingOlder, let next else {
-            isReadingOlder = false
-            return []
+        // A daemon that does not know the command is not asked again, unless the question that
+        // was to find a newer one in its place failed.
+        guard isShown, !isReading, phase != .unsupported || problem != nil else { return [] }
+
+        // The person waits for the page above, so it goes before reading again.
+        if isReadingOlder, let next {
+            olderOut = true
+            return [.read(before: next)]
         }
-        olderOut = true
-        return [.read(before: next)]
+        isReadingOlder = false
+        guard let boardAt else { return [] }
+        let isBehind = readAt.map { boardAt > $0 } ?? true
+        return problem != nil || (isBehind && boardAt != servedBoard) ? begin() : []
     }
 
     private mutating func took(_ before: Int?, _ answer: Answer) -> [Effect] {
@@ -173,8 +183,7 @@ public struct ProjectTalk: Sendable, Equatable {
 
     private mutating func took(_ page: ProjectTalkPage, before: Int?) -> [Effect] {
         // How far down the entries reached before this page, or nil when nothing was held.
-        let wasEmpty = readAt == nil && entries.isEmpty
-        let floor = wasEmpty ? nil : next ?? 0
+        let floor = readAt == nil ? nil : next ?? 0
         let above = page.next.map { line in entries.filter { $0.seq < line } } ?? []
         let below = before.map { line in entries.filter { $0.seq >= line } } ?? []
         entries = above + page.entries + below
@@ -192,6 +201,7 @@ public struct ProjectTalk: Sendable, Equatable {
         }
         next = page.next
         readAt = walk.revision
+        servedBoard = walk.board
         self.walk = nil
         return settle()
     }

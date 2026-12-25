@@ -116,7 +116,9 @@ final class ProjectContractTests: XCTestCase {
         for index in 0..<55 {
             triggers.append(try await control.postToProject(made.project, requestID: "r-\(index)", text: "request \(index)").trigger)
         }
+        let before = try await control.projectBoard(made.project)
         let newest = try await control.projectConversation(made.project)
+        XCTAssertGreaterThanOrEqual(newest.revision, before.revision, "a page reaches the line of a board read before it")
         XCTAssertEqual(newest.unreadable, 0)
         XCTAssertGreaterThan(newest.revision, empty.revision)
         let above = try await control.projectConversation(made.project, before: try XCTUnwrap(newest.next))

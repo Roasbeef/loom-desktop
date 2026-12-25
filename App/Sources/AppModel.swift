@@ -634,8 +634,9 @@ final class AppModel {
                     tellCabinet(daemon, .listed(rows))
 
                     // Each board is told on, moved or not, because a read that failed is tried
-                    // again with the next one.
-                    for project in daemon.projects {
+                    // again with the next one. When two daemons hold a project, only the board
+                    // of the one that is read counts.
+                    for project in daemon.projects where self.daemon(holdingProject: project.id) === daemon {
                         if let page = project.page { tellTalk(project.id, .board(revision: page.revision)) }
                     }
                 }

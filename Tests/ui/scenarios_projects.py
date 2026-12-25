@@ -453,8 +453,12 @@ def the_router_answers_on_the_projects_page_and_an_answered_request_becomes_work
     pid = project(c)
     wait_for(lambda: any(each["id"] == pid for each in c.app.snap()["projects"]["cards"]), 30, "the project's card")
     c.app.cmd(f"projectpick {pid}")
-    if wait_for(lambda: (r := talk(c, pid)["reading"]) and not r.startswith("unread") and r, 15, "the conversation") == "unserved":
-        return  # An older daemon keeps none, and the page draws the router's transcript.
+    reading = wait_for(lambda: (r := talk(c, pid)["reading"]) and not r.startswith("unread") and r, 15, "the conversation")
+    served = c.app.cmd(f"projectraw projects.conversation {json.dumps({'project': pid})}", timeout=30)
+    if "unsupported control command" in served:
+        check(reading == "unserved", f"an older daemon keeps no conversation, so the transcript stands in: {reading}")
+        return
+    check(reading != "unserved", "the daemon serves the conversation, so the page draws it")
 
     sent = raw(c, "projects.post", {"project": pid, "request_id": "post-answer", "text": "answer me: what is left?"})["trigger"]
 

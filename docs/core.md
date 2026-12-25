@@ -83,7 +83,7 @@ and clearing fault bits while the same rule keeps failing.
 | `ProjectDeskModel` | post reply lost, post lost before it arrives, post refused, no daemon connected, first prompt lost; what is posted becomes tickets that the page and its card are built from |
 | `CourierModel` | the reply lost after the message arrived, the message lost, refused, no daemon connected, a ticket gone between two keystrokes, a stop that fails |
 | `ProjectCabinetModel` | reply lost after apply, command lost, refused, no daemon connected, another writer, `unavailable` of an archive or a save that then finishes, a failed read; an answer may pass another's, and `FakeProjects` replies in the wire's JSON |
-| `ProjectTalkModel` | a failed read, a daemon replaced by one that does not know the command; the ledger grows, decides old requests and forgets entries while a page is on its way |
+| `ProjectTalkModel` | a failed read, a daemon replaced by one that does not know the command, a board line that no page reaches; the ledger grows, decides old requests and forgets entries while a page is on its way |
 
 ## Rules
 

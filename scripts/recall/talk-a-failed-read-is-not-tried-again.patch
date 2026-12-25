@@ -1,12 +1,12 @@
 # test: ProjectTalkModelTests
 --- a/Sources/LoomCore/ProjectTalk.swift
 +++ b/Sources/LoomCore/ProjectTalk.swift
-@@ -120,7 +120,7 @@ public struct ProjectTalk: Sendable, Equatable {
-     /// Asks for what is still owed once nothing is out.
-     private mutating func settle() -> [Effect] {
-         guard isShown, !isReading, phase != .unsupported else { return [] }
--        if let boardAt, problem != nil || readAt.map({ boardAt > $0 }) ?? true { return begin() }
-+        if let boardAt, readAt.map({ boardAt > $0 }) ?? true { return begin() }
-         guard isReadingOlder, let next else {
-             isReadingOlder = false
-             return []
+@@ -146,7 +146,7 @@ public struct ProjectTalk: Sendable, Equatable {
+         isReadingOlder = false
+         guard let boardAt else { return [] }
+         let isBehind = readAt.map { boardAt > $0 } ?? true
+-        return problem != nil || (isBehind && boardAt != servedBoard) ? begin() : []
++        return isBehind && boardAt != servedBoard ? begin() : []
+     }
+ 
+     private mutating func took(_ before: Int?, _ answer: Answer) -> [Effect] {

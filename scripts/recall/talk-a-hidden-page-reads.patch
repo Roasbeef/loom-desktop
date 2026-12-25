@@ -1,12 +1,12 @@
 # test: ProjectTalkModelTests
 --- a/Sources/LoomCore/ProjectTalk.swift
 +++ b/Sources/LoomCore/ProjectTalk.swift
-@@ -119,7 +119,7 @@ public struct ProjectTalk: Sendable, Equatable {
- 
-     /// Asks for what is still owed once nothing is out.
+@@ -136,7 +136,7 @@ public struct ProjectTalk: Sendable, Equatable {
      private mutating func settle() -> [Effect] {
--        guard isShown, !isReading, phase != .unsupported else { return [] }
-+        guard !isReading, phase != .unsupported else { return [] }
-         if let boardAt, problem != nil || readAt.map({ boardAt > $0 }) ?? true { return begin() }
-         guard isReadingOlder, let next else {
-             isReadingOlder = false
+         // A daemon that does not know the command is not asked again, unless the question that
+         // was to find a newer one in its place failed.
+-        guard isShown, !isReading, phase != .unsupported || problem != nil else { return [] }
++        guard !isReading, phase != .unsupported || problem != nil else { return [] }
+ 
+         // The person waits for the page above, so it goes before reading again.
+         if isReadingOlder, let next {
