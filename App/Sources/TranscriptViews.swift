@@ -73,7 +73,7 @@ struct FoldView: View {
                         Button("Show more (\(window.after.formatted()) steps left)") {
                             shownSteps += FoldWindow.page
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(.textLink)
                         .font(Theme.caption)
                     }
                 }
@@ -224,7 +224,7 @@ struct PeerCard: View {
                         .accessibilityLabel("Open \(name)")
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             .controlSize(.small)
         }
         .padding(12)
@@ -821,7 +821,7 @@ struct ReasoningRow: View {
                     Button("Show more (\(slice.hiddenCharacters.formatted()) characters left)") {
                         shownCharacters += ThoughtSlice.step
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(.textLink)
                     .font(Theme.caption)
                 }
             }

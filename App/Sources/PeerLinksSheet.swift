@@ -51,7 +51,7 @@ struct PeerLinksSheet: View {
                 }
             }
 
-            Divider()
+            Hairline()
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Link to another session").font(Theme.label)
@@ -78,7 +78,7 @@ struct PeerLinksSheet: View {
                     HStack {
                         Spacer()
                         Button("Link", action: link)
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.filled)
                             .disabled(targetID.isEmpty || targetStrand.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }

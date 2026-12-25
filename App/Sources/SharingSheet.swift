@@ -34,7 +34,7 @@ struct SharingSheet: View {
             } else if let members {
                 if members.isShareable {
                     memberList(members)
-                    Divider()
+                    Hairline()
                     inviteForm
                 } else {
                     privateNotice
@@ -113,7 +113,7 @@ struct SharingSheet: View {
             HStack {
                 Spacer()
                 Button("Invite", action: invite)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.filled)
                     .disabled(inviteeName.trimmingCharacters(in: .whitespaces).isEmpty || isWorking)
             }
         }
@@ -228,7 +228,7 @@ struct HandoverView: View {
                 .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("I've Sent It", action: done).buttonStyle(.borderedProminent)
+                Button("I've Sent It", action: done).buttonStyle(.filled)
             }
         }
     }

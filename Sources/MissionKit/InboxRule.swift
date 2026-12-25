@@ -16,18 +16,16 @@ import LoomKit
 // `InboxRule.board` is the one entry point the app reads: it turns threads and feed
 // rows into rows with `rows`, puts them in groups with `sections`, counts them with
 // `tally`, and keeps the three together as an `InboxBoard`. Every surface that
-// shows a number or a list of what needs the owner (the Inbox's badge, the window's
-// subtitle, the Dock badge, the menu bar, the notifier, "Next Session Needing You",
-// Mission Control's Needs You block, the sidebar's Needs You group and the inbox
-// itself) reads that one board, so two surfaces cannot disagree. `folderEntries`,
-// `visible` and `shownFolder` decide what the rail offers and what the list draws;
-// `selection` names the open thread; `headline` and `countNote` say what the counts
-// read.
+// shows a number or a list of what needs the owner (Now's badge in the sidebar and
+// its headline, the window's subtitle, the Dock badge, the menu bar, the notifier,
+// "Next Session Needing You" and the sidebar's Needs You group) reads that one
+// board, so two surfaces cannot disagree. `selection` names the open thread;
+// `headline` and `countNote` say what the counts read.
 //
 // "Needs you" counts approvals, asks, stuck strands and failed runs, which are the
 // rows the web's "Needs you" band draws. An unhealthy machine is not one of them:
-// the web classifier has no such kind, so this app does not count it. The inbox
-// still lists a sick machine in a "Machines" section of its own, which the board
+// the web classifier has no such kind, so this app does not count it. Now
+// still lists a sick machine as a row of its own, which the board
 // does not carry and no count includes.
 //
 // ## Where this departs from the web
@@ -40,11 +38,11 @@ import LoomKit
 //   ticket has no session of its own in the list, so it is never a target of "Next
 //   Session Needing You". The web's Projects rail folder is the sidebar's Projects
 //   destination here.
-// - Saved sessions are counted, not listed. The web counts each from the catalogue's
+// - Saved sessions are counted here and listed by `WorkRule`. The web counts each from the catalogue's
 //   summary (loom protocol-change/122) and draws a row for each one that holds
 //   something open, with a Resume button. Here `sessions.saved_attention` feeds the
-//   counts, the headline and the rail note (`InboxSaved`), and a saved session gets
-//   no row of its own. Against a daemon that does not know the command, or before
+//   counts and the headline (`InboxSaved`), and one that waits is a row of Now
+//   (`savedNeeds`), which opens the session. Against a daemon that does not know the command, or before
 //   the first read, the notes keep saying saved sessions are not checked.
 // - A "To review" group exists for the sessions the caller names in `reviewing`.
 //   The web decides that by reading each idle session's worktree, and `ReviewScan`
@@ -128,35 +126,6 @@ public enum InboxGroup: Int, Sendable, CaseIterable, Comparable {
     }
 }
 
-/// The folders of the rail. A folder narrows the list and tells the daemon
-/// nothing.
-public enum InboxFolder: Sendable, CaseIterable, Equatable, Hashable {
-    case everything, needing, reviewing, finding, updating
-
-    /// The words of a folder: "Everything, by need" for the one that shows every
-    /// group, and the group's own name for the others.
-    public var title: String {
-        switch self {
-        case .everything: return "Everything, by need"
-        case .needing: return "Needs you"
-        case .reviewing: return "To review"
-        case .finding: return "Finds"
-        case .updating: return "Updates"
-        }
-    }
-
-    /// The group a folder shows, or nil for the folder that shows all of them.
-    var group: InboxGroup? {
-        switch self {
-        case .everything: return nil
-        case .needing: return .needsYou
-        case .reviewing: return .toReview
-        case .finding: return .finds
-        case .updating: return .updates
-        }
-    }
-}
-
 /// What a row opens: a session's thread, or one record of the attention feed.
 public enum InboxSubject: Sendable, Equatable, Hashable, Codable {
     case session(String)
@@ -234,6 +203,8 @@ public struct InboxRow: Sendable, Equatable, Identifiable {
     /// When the wait began, in Unix milliseconds, from the daemon's own record.
     /// Ordering a feed item reads it, so the order needs no clock.
     public let since: Int?
+    /// The ticket as the board carried it, for a ticket's row.
+    let ticket: ProjectTicket?
     public var id: String { subject.key }
     public var sessionID: String { subject.sessionID }
 
@@ -245,8 +216,9 @@ public struct InboxRow: Sendable, Equatable, Identifiable {
 
     init(
         subject: InboxSubject, kind: InboxKind, group: InboxGroup, name: String, sortName: String? = nil, head: String,
-        since: Int?, now: Int
+        since: Int?, now: Int, ticket: ProjectTicket? = nil
     ) {
+        self.ticket = ticket
         self.subject = subject
         self.kind = kind
         self.group = group
@@ -305,7 +277,7 @@ public enum InboxSaved: Sendable, Equatable {
 /// Everything the app shows about what needs the owner, decided once. The rows, the
 /// groups they sit in and the counts come from one call to `InboxRule.board`, so
 /// the badges, the subtitle, the Dock tile, the menu bar, the notifier, the jump to
-/// the next session, Mission Control, the sidebar and the inbox read the same
+/// the next session, Now and the sidebar read the same
 /// values and cannot differ.
 public struct InboxBoard: Sendable, Equatable {
     /// The groups that hold any row, in the order the inbox draws them.
@@ -319,15 +291,19 @@ public struct InboxBoard: Sendable, Equatable {
     /// session outside this set has not had its asks and stuck strands read, which is
     /// not the same as having none, so the notifier does not take a first read as news.
     public let checked: Set<String>
+    /// The sessions that are not running and still wait on the owner, as the catalogue's
+    /// summary of each says. The inbox's groups do not list them and `needing` counts them.
+    public let savedNeeds: [SavedAttention]
 
     /// The board of nothing read yet.
     public static let empty = InboxBoard(sections: [], tally: InboxTally(), reported: 0, checked: [])
 
-    init(sections: [InboxSection], tally: InboxTally, reported: Int, checked: Set<String> = []) {
+    init(sections: [InboxSection], tally: InboxTally, reported: Int, checked: Set<String> = [], savedNeeds: [SavedAttention] = []) {
         self.sections = sections
         self.tally = tally
         self.reported = reported
         self.checked = checked
+        self.savedNeeds = savedNeeds
     }
 
     /// Every row, in the order the groups are drawn.
@@ -597,7 +573,7 @@ public enum InboxRule {
             return InboxRow(
                 subject: .ticket(project: ref.project, ticket: ref.ticket.id), kind: .ticket(lane),
                 group: group(of: .ticket(lane)), name: ProjectRule.titleWords(ref.ticket), head: ProjectRule.head(ref),
-                since: ref.ticket.openedMs, now: now
+                since: ref.ticket.openedMs, now: now, ticket: ref.ticket
             )
         }
     }
@@ -637,8 +613,14 @@ public enum InboxRule {
             sections: sections(rows(threads: threads, feed: feed, raised: raised, reviewing: reviewing, tickets: tickets, now: now, clock: clock)),
             tally: tally(threads: threads, feed: feed, saved: saved, tickets: tickets, ticketsLeftOut: ticketsLeftOut),
             reported: threads.filter { $0.activity != nil }.count,
-            checked: Set(feed.keys)
+            checked: Set(feed.keys),
+            savedNeeds: needs(of: saved)
         )
+    }
+
+    private static func needs(of saved: InboxSaved) -> [SavedAttention] {
+        guard case .read(let listed, let rows) = saved else { return [] }
+        return listed.compactMap { rows[$0] }.filter { $0.pendingApprovals + $0.openAsks > 0 }
     }
 
     // MARK: Groups
@@ -684,33 +666,6 @@ public enum InboxRule {
     private static func precedes(_ a: String, _ b: String, then c: String, _ d: String) -> Bool {
         if a != b { return a.utf8.lexicographicallyPrecedes(b.utf8) }
         return c.utf8.lexicographicallyPrecedes(d.utf8)
-    }
-
-    // MARK: Folders
-
-    /// The folders the rail offers and their counts. "Everything, by need" is
-    /// always first and carries no count; each other folder is offered only while
-    /// its group holds a row, and its count is the number of rows its band draws.
-    public static func folderEntries(_ sections: [InboxSection]) -> [(folder: InboxFolder, count: Int?)] {
-        [(InboxFolder.everything, nil)] + [InboxFolder.needing, .reviewing, .finding, .updating].compactMap { folder in
-            let count = sections.first { $0.group == folder.group }?.count ?? 0
-            return count > 0 ? (folder, count) : nil
-        }
-    }
-
-    /// The folder the list is narrowed to: the chosen one while its group holds a
-    /// row, and "Everything, by need" once it has emptied, so a list never draws as
-    /// blank under a folder the rail no longer offers.
-    public static func shownFolder(chosen: InboxFolder, sections: [InboxSection]) -> InboxFolder {
-        folderEntries(sections).contains { $0.folder == chosen } ? chosen : .everything
-    }
-
-    /// The sections a folder draws. "Everything, by need" draws every group; any
-    /// other folder draws its own. "Waiting" and the folded quiet line have no
-    /// folder of their own, so they show only under "Everything, by need".
-    public static func visible(_ sections: [InboxSection], in folder: InboxFolder) -> [InboxSection] {
-        guard let group = folder.group else { return sections }
-        return sections.filter { $0.group == group }
     }
 
     // MARK: Selection
@@ -820,7 +775,7 @@ public enum InboxRule {
 extension InboxRow {
     /// The same row with its age counted to `now`.
     fileprivate func aged(now: Int) -> InboxRow {
-        InboxRow(subject: subject, kind: kind, group: group, name: name, sortName: sortName, head: head, since: since, now: now)
+        InboxRow(subject: subject, kind: kind, group: group, name: name, sortName: sortName, head: head, since: since, now: now, ticket: ticket)
     }
 
     /// Whether the row is an item of the attention feed rather than a session's

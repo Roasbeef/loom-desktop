@@ -109,7 +109,7 @@ private struct BoardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             SessionFigures(controller: controller)
-            Divider()
+            Hairline()
             Text(board.headline).font(.system(size: 13, weight: .semibold))
             Quiet(board.basisWords)
             StackedBar(board: board)
@@ -118,7 +118,7 @@ private struct BoardView: View {
             Quiet("The rows are estimated one by one, so they need not add up to the figure above. Hooks and text not yet sent are not counted.")
             Inventory(board: board)
             if !remote.isEmpty {
-                Divider()
+                Hairline()
                 Text("Children on other orchestrators").font(Theme.label)
                 ForEach(remote) { entry in
                     Text(entry.words).font(Theme.caption).foregroundStyle(.secondary)

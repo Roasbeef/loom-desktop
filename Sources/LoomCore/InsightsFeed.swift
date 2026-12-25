@@ -1,7 +1,7 @@
 import LoomKit
 import MissionKit
 
-/// What the Agent feed reads from each daemon, when, and what the page shows of it.
+/// What a surface that shows Insights reads from each daemon, when, and what the page shows of it.
 ///
 /// The feed used to live in an observable class that held its decisions beside its awaits: which
 /// read runs now, how a refused read merges with what the page already shows, when a mark counts
@@ -22,7 +22,7 @@ import MissionKit
 /// - A daemon has at most one read in flight, and two reads to it are `readGapMs` apart, which
 ///   keeps this one feed under the daemon's allowance of 12 reads in 4,000 ms for a credential.
 ///   The allowance is counted per credential, across every socket it has, and each feed host
-///   (the Agent feed, the inbox, and each open session panel) is a separate feed with its own
+///   (Now, and each open session panel) is a separate feed with its own
 ///   spacing. The spacing is therefore per host, and the hosts together are not held under the
 ///   allowance by this rule.
 /// - Nothing is read while the page is closed.

@@ -51,7 +51,7 @@ struct ProjectPage: View {
         .inspector(isPresented: $model.showsProjectPane) {
             ProjectSidePane(project: project)
                 // The smallest window has room for no more than this beside the sidebar.
-                .inspectorColumnWidth(min: 260, ideal: 300, max: 560)
+                .inspectorColumnWidth(min: 240, ideal: 300, max: 560)
         }
         .toolbar {
             if isTicket {
@@ -87,7 +87,7 @@ private struct ProjectConversation: View {
         // A stack, for the same reason: the router's first words must not remake the composer.
         ZStack {
             if let controller {
-                SessionTranscript(controller: controller)
+                SessionTranscript(controller: controller, since: model.visits.since(project: project.id))
             } else {
                 welcome
             }
@@ -95,7 +95,7 @@ private struct ProjectConversation: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             ProjectComposer(project: project.summary)
                 .frame(maxWidth: Theme.contentWidth)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 20)
                 .padding(.bottom, 16)
                 .frame(maxWidth: .infinity)
         }
@@ -104,7 +104,7 @@ private struct ProjectConversation: View {
     private var welcome: some View {
         VStack(spacing: 12) {
             ProjectMark(name: project.summary.name, size: 52)
-            Text(verbatim: project.summary.name).font(.system(size: 22, weight: .semibold)).multilineTextAlignment(.center)
+            Text(verbatim: project.summary.name).font(Theme.title).multilineTextAlignment(.center)
             Text(verbatim: project.summary.about ?? FolderPicker.abbreviate(project.summary.workspace))
                 .font(Theme.body).foregroundStyle(.secondary).multilineTextAlignment(.center).textSelection(.enabled)
             Text("Ask for work and the project turns it into tickets, each with a worker of its own. Or start a session and work in it yourself.")
@@ -114,7 +114,7 @@ private struct ProjectConversation: View {
             if case .welcome(let saved?) = middle {
                 HStack(spacing: 8) {
                     Text("The router is saved, with the earlier conversation in it.").foregroundStyle(.secondary)
-                    Button("Open Router Session") { model.destination = .session(saved) }.buttonStyle(.link)
+                    Button("Open Router Session") { model.destination = .session(saved) }.buttonStyle(.textLink)
                 }
                 .font(Theme.caption)
             }
@@ -255,14 +255,18 @@ private struct ProjectWorkRow: View {
                             Text(Date(milliseconds: at).compactAge).font(Theme.caption).monospacedDigit().foregroundStyle(.tertiary)
                         }
                     }
-                    if !item.detail.isEmpty {
-                        Text(verbatim: item.detail).font(Theme.caption).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        if !item.detail.isEmpty {
+                            Text(verbatim: item.detail).font(Theme.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        if let address = item.pullRequest { PullRequestLabel(address: address) }
                     }
                 }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(isSelected ? Theme.tintStrong : isHovering ? Theme.tint : .clear, in: .rect(cornerRadius: Theme.radiusInner))
+            .background(isSelected ? Theme.selection : isHovering ? Theme.tint : .clear, in: .rect(cornerRadius: Theme.radiusInner))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -302,7 +306,7 @@ private struct ProjectContext: View {
                 ProjectSettingsView(project: project.id)
                 if project.summary.keepsMembers {
                     Divider()
-                    Button("Archive Project\u{2026}") { model.archivingProject = project.summary }.buttonStyle(.bordered)
+                    Button("Archive Project\u{2026}") { model.archivingProject = project.summary }.buttonStyle(.quiet)
                 }
             }
             .padding(16)
@@ -325,7 +329,7 @@ private struct ProjectContext: View {
                 Text("\(page.replies) replies queued").font(Theme.caption).foregroundStyle(.secondary)
             }
             if let session {
-                Button("Open Router Session") { model.destination = .session(session.id) }.buttonStyle(.bordered)
+                Button("Open Router Session") { model.destination = .session(session.id) }.buttonStyle(.quiet)
             }
             // The daemon serves what the router could not decide, and no log of what
             // it did decide, so the page says only what it can read.
@@ -348,7 +352,7 @@ private struct ProjectContext: View {
                         + (ProjectRule.declinedAge(item, now: Int(Date().timeIntervalSince1970 * 1000)).map { " \u{00B7} \($0) ago" } ?? ""))
                         .font(Theme.caption).foregroundStyle(.secondary)
                     HStack {
-                        Button("Offer Again") { model.tell(project.summary, .offerAgain(trigger: item.trigger)) }.buttonStyle(.bordered)
+                        Button("Offer Again") { model.tell(project.summary, .offerAgain(trigger: item.trigger)) }.buttonStyle(.quiet)
                             .disabled(desk.offering.contains(item.trigger))
                             .accessibilityLabel("Offer message again: \(item.trigger)")
                         if let words = desk.offerProblems[item.trigger] {

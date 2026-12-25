@@ -16,8 +16,11 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `ControlLane` | `LoomKit/ControlLane.swift` | the control socket: `hello`, one command at a time, owner commands before background reads | `ControlClient` |
 | `Daemon` | `LoomCore/Daemon.swift` | the poll saga, the catalogue, epochs, which sessions need a lane, the periodic reads, the reconnect | `LoomShell/DaemonHost`, beneath `DaemonConnection` and the app's `ControlClient` |
 | `Dispatch` | `LoomCore/Dispatch.swift` | create, open, attach, first prompt | `DaemonConnection.dispatch` |
-| `AppCore` | `LoomCore/AppCore.swift` | the board, the open thread, the folder, the project selection, notices, what is persisted | `AppModel` |
-| `InsightsFeed` | `LoomCore/InsightsFeed.swift` | what the Agent feed reads from each daemon (heads, then cards, 400 ms apart, one read out per daemon), when it reads again (open, refresh, a minute after the last, a catch-up), what the page keeps of a read that ends early, whether a mark is saved, that the flag being off is not an error, and when a card's records (`insights.source`) are read: once for each opening, behind the page's own reads, in the same one place and gap | `LoomShell/InsightsHost`; `InsightsScreen` draws `host.feed` |
+| `AppCore` | `LoomCore/AppCore.swift` | the board, the open thread, the project selection, notices, what is persisted, the moment a daemon last answered (`lastKnown`); it holds `WorkBoard` and `Visits` and hands them each event | `AppModel` |
+| `WorkBoard` | `LoomCore/WorkBoard.swift` | Now: which rows are drawn (from `MissionKit.WorkRule`), the filter and the search, which bands are folded, what is open, what opens after a decision and what is only offered as next | `AppCore`; `NowView` draws `core.work` |
+| `VisitLine`, `Visits` | `LoomCore/VisitLine.swift` | when a visit ended, so what is new since the person left: one line for the app and one for each project | `AppCore`; the shell reports only whether the app is in front and the screen awake |
+| `Courier` | `LoomCore/Courier.swift` | Now's composer: where each part of a draft goes (from `MissionKit.AddressRule` until the person picks), when it is sent and under which id, what its receipt says, and a stop | `LoomShell/CourierHost`; `NowComposer` draws |
+| `InsightsFeed` | `LoomCore/InsightsFeed.swift` | what a page of Insights reads from each daemon (heads, then cards, 400 ms apart, one read out per daemon), when it reads again (open, refresh, a minute after the last, a catch-up), what the page keeps of a read that ends early, whether a mark is saved, that the flag being off is not an error, and when a card's records (`insights.source`) are read: once for each opening, behind the page's own reads, in the same one place and gap | `LoomShell/InsightsHost`; Now, the inbox panes and the session panel draw `host.feed` |
 | `InspectorTab.Offer(phase)` | `LoomCore/SessionInsightsOffer.swift` | whether the session panel offers its Insights tab: absent only when the feed's phase is `off`, present once it has read, unknown before | `SessionInsightsPane` hosts one `InsightsHost` per panel; `InspectorTab.shown` makes the tab list |
 | `InsightsTurnOn`, `InsightsReaders`, `SessionInsightsContent`, `SessionInsightsControls` | `LoomCore/InsightsTurnOn.swift`, `SessionInsightsPaneRule.swift` | the owner's consent flow for turning a session's Insights on (a probe that reads the route's recipient, then an approval of exactly that recipient, asked again when the route changes), which of its states the panel is in, which controls only the owner gets, and when the shared inbox host opens (the first reader) and closes (the last) | `LoomShell/InsightsTurnOnHost` sends the two presses; `SessionInsightsPane` draws. It has unit, host and contract tests and no sim model: its state is seven phases with one press out at a time, and a unit test per transition covers them, where a swarm would add no schedules a person can make |
 | `Readers` | `LoomCore/Readers.swift` | which background reads are due, within the daemon's budgets | `LoomShell/ReadHost`; the thread pane, the update cards, the rail, an ask's record, the jobs tab and the side question hold surfaces there |
@@ -40,7 +43,7 @@ daemon has pushed a frame to the lane and 5 s after (section 8, "Timeouts").
 
 | Component | In a simulation |
 | --- | --- |
-| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectPlaces`, `InboxRule`, `Notices` | production, unchanged |
+| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
 | a socket | a FIFO of frames with faults at both ends |
 | the daemon | `FakeDaemon` (session half), `FakeControl` (control half), strict where the real one is |
 | the clock | virtual: moves only on a generated tick or a jump to `nextDue` |
@@ -70,11 +73,14 @@ and clearing fault bits while the same rule keeps failing.
 | `DaemonModel` | lost reply, socket closed mid-poll, daemon restart (new epoch), a lane ending, a refused poll, the daemon down, a replaced controller reporting its end late |
 | `DispatchModel` | create reply lost, create refused, open fails, first prompt refused or lost, worktree ignored |
 | `AppCoreModel` | session vanishes, feed row gone, app restart from persisted digests, reply changes |
+| `WorkBoardModel` | a decision the next read does not show yet, someone else decides, a session vanishes, its feed is not read, a decision raises another approval on the same session |
+| `VisitLineModel` | the clock is set back, the app is quit, the app ends with no word of it |
 | `ReadersModel` | read fails, slow read |
 | `InsightsFeedModel` | the next read refused, the next read fails, a mark stored and its reply lost, a caught-up press stored and its reply lost, the flag turned off, the daemon restarts (new epoch), a rebuilt copy carries `mark_reset: "rewind"`, a caught-up mark skipped as `unavailable`, a card's records refused as `not_resident` |
 | `SessionInsightsModel` | the flag turned off or on, a rebuilt copy that rewinds the reader's mark, a rebuilt copy with a card newer than the brief (`mark_to` does not reach it); the swarm presses "Mark caught up" through the page's own request |
 | `DispatchFormModel` | create reply lost, worktree ignored, first prompt lost, create refused |
 | `ProjectDeskModel` | post reply lost, post lost before it arrives, post refused, no daemon connected, first prompt lost; what is posted becomes tickets that the page and its card are built from |
+| `CourierModel` | the reply lost after the message arrived, the message lost, refused, no daemon connected, a ticket gone between two keystrokes, a stop that fails |
 | `ProjectCabinetModel` | reply lost after apply, command lost, refused, no daemon connected, another writer, `unavailable` of an archive or a save that then finishes, a failed read; an answer may pass another's, and `FakeProjects` replies in the wire's JSON |
 
 ## Rules
@@ -90,14 +96,29 @@ The rest are this app's:
 - O1 to O5: a sent message is in exactly one place, one write per message, an answer to an approval carries
   the sequence of a record the session held when it was given (O3), one key names one request, an observer
   sends no mutation (O5).
-- B1 to B7: the Dock label equals the board's (B1), the board equals the rule over the facts (B2), the open
+- B1 to B8: the Dock label equals the board's (B1), the board equals the rule over the facts (B2), the open
   thread (B3), the place shown is a listed session or the core moved it and said why (B4), the project
-  selection names a project the core holds (B5), lanes per epoch (B6), unseen marks (B7). F1: a resident session
+  selection names a project the core holds, and a project's page that lost its project goes back to Now (B5),
+  lanes per epoch (B6), unseen marks (B7), and while no daemon answers the list says since when (B8). F1: a resident session
   goes at most three polls with no attention read covering it.
 - N2 (a notice once), P1 and P2 (persisted values decode; nothing but reply digests is persisted), H2 and H6
   (first prompt, owner before background), R0 to R3, R5 and R6 (reads; a surface that becomes shown is read at
   once unless it settles first, and never before its settle time), and liveness after the heal.
 
+- W1 to W8 (`WorkBoardModelTests`): everything that waits on a person is a row that is drawn, or is counted
+  while a filter or a search hides it (W1); an approval opens only by a person's own act (W2); a refresh never
+  moves what is open while it is listed (W3); nothing opens by itself while a person types (W4); a piece of work
+  has one row, and a ticket and its worker's session are one piece (W5); what waits is first, in the order of what
+  it stops and then of the longest wait (W6); what is offered next is waiting, and is not what is open (W7);
+  what is open is drawn while it is listed, in a folded band too (W8).
+- V1 to V5 (`VisitLineModelTests`): what happened while a person was gone for ten minutes or longer is after the
+  line when they are back (V1); a shorter absence does not move it (V2); it is never in the future, whatever the
+  clock did (V3); it does not move while the person is here (V4); a line stored and read back is the same (V5).
+- D1 to D7 (`CourierModelTests`): a part is sent once for each time the person meant it, and only where the
+  composer said (D1); a recipient changes only when the person types or picks, and a read may only take one away
+  (D2); nothing is sent while a part has no recipient (D3); what was typed is in the field or on a receipt until
+  the daemon holds it (D4); a receipt says what is true, or that nobody knows (D5); an id names one text and one
+  recipient (D6); a turn is stopped only by the person, and once for each press (D7).
 - J1 to J7 (`ProjectDeskModelTests`): a request id names one text (J1), a request is posted once for each time
   the person meant it (J2), what is typed stays until the daemon holds it (J3), one request, dispatch and
   requeue of a message are out at a time (J4), what the page says of a request is true of the daemon (J5), a new
@@ -194,6 +215,11 @@ change that makes the harness miss a patch is a regression.
 - A poll of the project list that was out when a project was archived can land after it, so the project shows
   again until the next poll. The list is read by `DaemonConnection.refreshProjects`, which keeps no order between
   two reads.
+- A project's id is made from its folder's path, so the same path on two machines gives two projects one id. The app
+  takes the first daemon that holds the id, for the composer as for a project's page. A message meant for one could
+  go to the other when the first stops listing the project between the typing and the press.
+- "Stop It" on a message to a worker stops the turn that is running, which is an earlier one while the message waits
+  in the queue.
 
 - `AppCore`'s inputs are gathered from observed models, so a change is reported one main-actor turn later,
   as the old observation reported it. Feeding each input to the core where it changes would touch every

@@ -1,0 +1,12 @@
+# test: WorkBoardModelTests
+--- a/Sources/LoomCore/WorkBoard.swift
++++ b/Sources/LoomCore/WorkBoard.swift
+@@ -83,7 +83,7 @@ public struct WorkBoard: Sendable, Equatable {
+     public var sections: [WorkSection] { WorkRule.sections(shown) }
+ 
+     /// How many rows that wait on the person the filter or the search hides.
+-    public var hiddenWaiting: Int { rows.filter(\.isWaiting).count - shown.filter(\.isWaiting).count }
++    public var hiddenWaiting: Int { 0 }
+ 
+     /// Whether a band draws its rows. What waits is never folded, and neither is a search's
+     /// answer. The rest gives way when much is waiting, and what is over is folded until asked

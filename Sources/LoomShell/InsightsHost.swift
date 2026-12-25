@@ -3,7 +3,7 @@ import LoomKit
 import MissionKit
 import Observation
 
-/// The shell around `LoomCore.InsightsFeed`: the one place the Agent feed's commands are sent.
+/// The shell around `LoomCore.InsightsFeed`: the one place the Insights commands are sent.
 ///
 /// The core decides which read goes out, when, and what the page shows of the answers. This host
 /// does three things for it. It reports what happened as events: the page opened, a daemon came

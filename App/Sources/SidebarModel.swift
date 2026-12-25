@@ -48,15 +48,9 @@ extension AppModel {
         )
     }
 
-    /// Every project's card, in the gallery's order.
+    /// Every project's card, most recent activity first.
     var projectCards: [ProjectCard] {
         ProjectPlaces.ordered(projectStates.map { ProjectPlaces.card($0, work: projectWork($0)) })
-    }
-
-    /// Shows the gallery, whichever project was open last.
-    func openProjects() {
-        projectSelection = nil
-        destination = .projects
     }
 
     /// Shows a project's page.

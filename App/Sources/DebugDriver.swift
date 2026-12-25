@@ -145,13 +145,8 @@ enum DebugDriver {
         switch parts.first {
         case "go" where parts.count > 1:
             switch parts[1] {
-            case "inbox": model.destination = .inbox
-            case "mission": model.destination = .mission
+            case "now": model.destination = .now
             case "machines": model.destination = .machines
-            case "projects":
-                // The sidebar's entry is the gallery, whichever project was open last.
-                model.openProjects()
-            case "insights": model.destination = .insights
             case "session" where parts.count > 2: model.destination = .session(parts[2])
             default: break
             }
@@ -341,16 +336,14 @@ enum DebugDriver {
             model.destination = .session(parts[1])
         case "strand" where parts.count > 1:
             model.currentSession?.focusedStrand = parts[1]
-        case "insights" where parts.count > 1 && parts[1] == "refresh":
-            // Presses the Agent feed's Refresh, which asks the core for a read.
-            model.insights.refresh()
         case "inboxpick" where parts.count > 1:
-            // Opens the inbox thread whose row identity is given, as a click on the row would.
-            if let row = model.board.rows.first(where: { $0.id == parts[1] }) { model.chooseInbox(.thread(row.subject)) }
+            // Opens the piece of work whose row identity is given, as a click on the row would.
+            if let row = model.work.rows.first(where: { $0.id == parts[1] }) { model.chooseInbox(.thread(row.subject)) }
         case "projectpick" where parts.count > 1:
             // Selects a project's page, or one of its tickets, as a click on its row does.
             // The sidebar's rows are not in the accessibility tree.
             model.projectSelection = parts.count > 2 ? .ticket(project: parts[1], ticket: parts[2]) : .project(parts[1])
+            model.destination = .projects
         case "ticketdraft" where parts.count > 2:
             // Writes the answer to a ticket's question as typing would, without a key window.
             model.ticketDrafts[.ticket(project: parts[1], ticket: parts[2])] = line.split(separator: " ", maxSplits: 3).dropFirst(3).first.map(String.init) ?? ""
@@ -407,16 +400,44 @@ enum DebugDriver {
         case "noticeclick" where parts.count > 1:
             // Handles a click on a delivered notification for the row, as the center's delegate does.
             NoticeClicks.shared.open(row: parts[1], session: parts[1].split(separator: "/").dropFirst().first.map(String.init))
-        case "inboxfolder" where parts.count > 1:
-            // Chooses an inbox folder by title, as the toolbar picker does. A menu-style
-            // picker opens a tracking menu that an accessibility press cannot reach.
-            let title = parts.dropFirst().joined(separator: " ")
-            if let entry = InboxRule.folderEntries(model.board.sections).first(where: { $0.folder.title == title }) {
-                model.chooseFolder(entry.folder)
+        case "nowfilter" where parts.count > 1:
+            // Narrows the list by a filter's title, as the menu beside the search does. A
+            // menu opens a tracking loop that an accessibility press cannot reach.
+            guard let filter = WorkFilter(rawValue: rest) else { reply = "not-found"; break }
+            model.act(.filter(filter))
+        case "nowsearch":
+            model.act(.search(rest))
+        case "nowfold" where parts.count > 2:
+            // Folds or unfolds a band by its place in the list: `nowfold 3 open`.
+            guard let band = Int(parts[1]).flatMap(WorkBand.init(rawValue:)) else { reply = "not-found"; break }
+            model.act(.unfold(band, parts[2] == "open"))
+        case "nownext":
+            // Presses "Open It" on what comes next.
+            model.act(.openNext)
+        case "nowtype":
+            // Writes in the composer that reaches every project, as typing would, without a key window.
+            model.compose(.typed(rest))
+        case "nowto" where parts.count > 2:
+            // Picks who a part of the draft goes to: `nowto 0 <project>`.
+            model.compose(.choose(part: Int(parts[1]) ?? 0, .project(parts[2])))
+        case "nowone" where parts.count > 1:
+            model.compose(.keepAsOne(parts[1] == "on"))
+        case "nowsend":
+            model.compose(.send)
+        case "nowreceipt" where parts.count > 2:
+            // Presses a receipt's button, counted from the newest: `nowreceipt 0 retry`.
+            guard let index = Int(parts[1]), let receipt = model.courier.courier.receipts.reversed().dropFirst(index).first else { reply = "not-found"; break }
+            switch parts[2] {
+            case "retry": model.compose(.retry(id: receipt.id))
+            case "edit": model.compose(.edit(id: receipt.id))
+            case "dismiss": model.compose(.dismiss(id: receipt.id))
+            case "stop": model.compose(.stop(id: receipt.id))
+            case "also" where parts.count > 3: model.compose(.alsoAsk(id: receipt.id, project: parts[3]))
+            default: reply = "not-found"
             }
-        case "inboxtoggle" where parts.count > 1:
-            // Expands or collapses an Updates card by row identity.
-            model.toggleCard(parts[1])
+        case "front" where parts.count > 1:
+            // Says whether a person is at the app, which a run without a screen cannot show.
+            model.report(isActive: parts[1] == "on")
         case "inboxwatch" where parts.count > 1:
             // Turns the Watch all board on or off, as the toolbar's toggle does.
             model.inboxWatching = parts[1] == "on"
@@ -669,11 +690,9 @@ enum Snapshot {
     static func encode(_ model: AppModel) -> String {
         let destination: String
         switch model.destination {
-        case .inbox: destination = "inbox"
-        case .mission: destination = "mission"
+        case .now: destination = "now"
         case .machines: destination = "machines"
         case .projects: destination = "projects"
-        case .insights: destination = "insights"
         case .session(let id): destination = "session:\(id)"
         case nil: destination = "none"
         }
@@ -823,10 +842,10 @@ enum Snapshot {
         body["sidebar"] = SidebarSnapshot.encode(model)
         body["inbox"] = InboxSnapshot.encode(model)
         body["projects"] = ProjectsSnapshot.encode(model)
-        body["insights"] = InsightsSnapshot.encode(model)
+        body["now"] = NowSnapshot.encode(model)
 
-        // The session panel's own feed and the inbox's, which the Agent feed's snapshot does not
-        // cover: the panel's phase and offer, and the inbox's readers and the badge counts.
+        // The session panel's own feed and Now's: the panel's phase and offer, and Now's readers
+        // and the badge counts.
         body["inspectorInsights"] = ["phase": model.inspectorInsightsPhase]
         body["inboxInsights"] = [
             "phase": model.inboxInsights.feed.phase.word, "readers": model.inboxReaders.count, "newCards": model.insightsNewCards,
@@ -839,32 +858,55 @@ enum Snapshot {
     }
 }
 
-/// What the Agent feed holds, as the core says it: the phase, the sessions with a head or a row,
-/// the cards and the marks on them, and the quiet line. The page draws from the same values.
+/// Now's list and composer, as the core holds them. The view draws the same values.
 @MainActor
-enum InsightsSnapshot {
+enum NowSnapshot {
     static func encode(_ model: AppModel) -> [String: Any] {
-        let feed = model.insights.feed
-        let phase = feed.phase.word
-        let rows: [[String: Any]] = feed.rows.map { row in
-            [
-                "session": row.session.rawValue,
-                "view": row.view ?? "",
-                "rewound": row.isRewound,
-                "cards": row.cards.map { card -> [String: Any] in
-                    ["id": card.id, "mark": card.myMark.map { String(describing: $0) } ?? ""]
-                },
-            ]
-        }
+        let work = model.work
+        let courier = model.courier.courier
         return [
-            "phase": phase, "heads": feed.heads.map(\.session.rawValue), "rows": rows,
-            "failedReads": feed.failedReads.map(\.rawValue).sorted(), "note": feed.note ?? "", "reading": feed.isReading,
+            "headline": WorkRule.headline(model.board, rows: work.rows), "subline": WorkRule.subline(model.board, rows: work.rows),
+            "unlisted": WorkRule.unlisted(model.board, rows: work.rows), "hiddenWaiting": work.hiddenWaiting, "lastKnown": model.lastKnown ?? 0,
+            "since": model.visits.since ?? 0, "projectsSince": model.visits.projects.mapValues(\.line),
+            "filter": work.filter.rawValue, "query": work.query, "next": work.next?.key ?? "", "listWidth": model.debugNowListWidth,
+            "sections": work.sections.map { section -> [String: Any] in
+                [
+                    "title": section.band.title, "open": work.isUnfolded(section.band),
+                    "rows": section.rows.map { row -> [String: Any] in
+                        [
+                            "id": row.id, "kind": row.kind.word, "title": row.title, "detail": row.detail,
+                            "project": row.project ?? "", "pullRequest": row.pullRequest ?? "", "unread": work.isUnread(row),
+                        ]
+                    },
+                ]
+            },
+            "composer": [
+                "text": courier.text, "canSend": courier.canSend, "splittable": courier.isSplittable, "problem": courier.problem ?? "",
+                "parts": courier.parts.map { part -> [String: Any] in
+                    [
+                        "text": part.text, "to": part.address.recipient.map(encode) ?? "", "matched": part.address.matched ?? "",
+                        "choices": courier.choices(for: part).map(encode), "mayPublish": courier.mayPublish(part),
+                    ]
+                },
+                "receipts": courier.receipts.map { receipt -> [String: Any] in
+                    [
+                        "text": receipt.text, "to": encode(receipt.recipient), "state": String(describing: receipt.state),
+                        "stop": receipt.stop.map { String(describing: $0) } ?? "",
+                    ]
+                },
+            ] as [String: Any],
         ]
+    }
+
+    private static func encode(_ recipient: Recipient) -> String {
+        switch recipient {
+        case .project(let id): return "project/\(id)"
+        case .worker(let project, let ticket, _): return "worker/\(project)/\(ticket)"
+        }
     }
 }
 
-/// The inbox's groups, rows and folders as the rule decides them, which the
-/// accessibility tree does not list. The view draws the same values.
+/// What waits, as `InboxRule` decides it, with the open thread and what each surface counts.
 enum InboxSnapshot {
     @MainActor
     static func encode(_ model: AppModel) -> [String: Any] {
@@ -895,7 +937,6 @@ enum InboxSnapshot {
             "contextMenus": Dictionary(InboxRule.selectable(sections).map { row in
                 (row.id, InboxCommands.contextActions(for: model.commandContext(for: row)).map { $0.title() })
             }, uniquingKeysWith: { first, _ in first }),
-            "folders": InboxRule.folderEntries(sections).map { ["title": $0.folder.title, "count": $0.count ?? -1] as [String: Any] },
             "headline": InboxRule.headline(tally),
             "needing": tally.needing,
             "surfaces": [
@@ -913,7 +954,6 @@ enum InboxSnapshot {
             "open": openKey,
             "highlighted": model.debugInboxHighlighted,
             "resolved": model.inboxOpening.isResolved,
-            "folder": model.inboxFolder.title,
             "paneWidth": model.debugInboxPaneWidth,
             "cards": sections.filter { $0.group == .updates }.flatMap(\.rows).filter { !$0.isTicket }.map { row -> [String: Any] in
                 let card = model.updateCard(for: row, digest: model.updateWatcher.digests[row.sessionID], now: Int(Date().timeIntervalSince1970 * 1000))
@@ -926,7 +966,6 @@ enum InboxSnapshot {
             },
             "watching": model.inboxWatching,
             "board": model.debugBoard,
-            "expandedCards": model.expandedCards.sorted(),
         ]
     }
 }
@@ -1150,7 +1189,7 @@ enum ProjectsSnapshot {
         case nil: ""
         }
         return [
-            "selection": selection, "creating": model.isCreatingProject,
+            "selection": selection, "creating": model.isCreatingProject, "offered": model.offersProjects,
             "pane": model.showsProjectPane, "sheet": model.projectSheet?.id ?? "",
             "problem": model.cabinetProblem?.problem.words ?? "",
             "archived": model.daemons.flatMap { model.projectCabinets.cabinet($0.id).archive.rows ?? [] }.map(\.id),

@@ -92,6 +92,7 @@ final class AnswerModel {
         do {
             let receipt = try await control.answerAsk(sessionID: sessionID, ask: record.id, revision: record.revision, answer: body)
             flow.ended(words: AnswerRule.deliveredWords(receipt.delivery, name: name))
+            model.settled(.ask(session: sessionID, id: record.id))
         } catch let error as LoomError where error.isUnknownCommand {
             // An older daemon: the ask goes back to being read-only, as it was.
             daemon.noteAnswersUnsupported()
@@ -136,12 +137,12 @@ struct AskAnswerForm: View {
                         await answer.send(record: record, ask: ask, sessionID: sessionID, name: name, model: model, reread: reread)
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.filled)
                 .disabled(!answer.flow.maySend)
                 .accessibilityIdentifier("ask-answer-send")
                 if answer.flow.isHeld, !answer.flow.isSending, let daemon = model.daemon(holding: sessionID) {
                     Button("Read again") { Task { await answer.settle(daemon: daemon, reread: reread) } }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                 }
                 if answer.flow.isSending { Text("Sending\u{2026}").font(Theme.caption).foregroundStyle(.secondary) }
             }
@@ -249,6 +250,7 @@ private struct QuestionControl: View {
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(format == "long_text" ? 3...8 : 1...2)
                 .accessibilityLabel(Text(verbatim: question.prompt))
+                .holdsThePane(while: text.wrappedValue)
         }
     }
 
@@ -285,6 +287,7 @@ private struct QuestionControl: View {
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(2...6)
                 .accessibilityLabel("Other: your own words")
+                .holdsThePane(while: words)
         }
     }
 }

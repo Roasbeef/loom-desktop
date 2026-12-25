@@ -432,7 +432,7 @@ public enum ThreadSend {
     /// queue behind an approval.
     public static func holdNote(for kind: InboxKind) -> String? {
         kind == .approval
-            ? "A message here starts a new turn now, and the session does not wait behind the approval for it. The approval is decided with the card above."
+            ? "A message starts a new turn now. It does not decide the approval."
             : nil
     }
 

@@ -63,7 +63,7 @@ struct ReviewThread<Message: View>: View {
             } else if let words {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
-                    Button("Read again", action: readAgain).buttonStyle(.bordered)
+                    Button("Read again", action: readAgain).buttonStyle(.quiet)
                 }
                 message
             } else {
@@ -277,11 +277,12 @@ private struct ReviewFileView: View {
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...4)
                 .accessibilityLabel("Comment on this file")
+                .holdsThePane(while: draft)
                 .onAppear { draft = staged?.text ?? "" }
             Button(staged == nil ? "Stage the comment" : "Update the comment") {
                 outbox.comment(files: files, path: file.path, text: draft)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             .disabled(outbox.isSending || (staged == nil && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         }
     }
@@ -329,6 +330,7 @@ private struct ReviewFindCard: View {
                     .textFieldStyle(.roundedBorder)
                     .lineLimit(1...3)
                     .accessibilityLabel("A note for the agent about this find")
+                    .holdsThePane(while: note)
                 HStack(spacing: 8) {
                     stage("Close as Fixed", .fixed, revision)
                     stage("Filed", .filed, revision)
@@ -346,7 +348,7 @@ private struct ReviewFindCard: View {
 
     private func stage(_ label: String, _ outcome: FindOutcome, _ revision: Int) -> some View {
         Button(label) { outbox.close(find: find.id, revision: revision, outcome: outcome, note: note) }
-            .buttonStyle(.bordered)
+            .buttonStyle(.quiet)
             .controlSize(.small)
             .disabled(outbox.isSending)
     }
@@ -366,7 +368,7 @@ struct OutboxBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Divider()
+            Hairline()
             if acting {
                 VStack(alignment: .leading, spacing: 6) {
                     // A session's name is text a person or a model wrote.
@@ -379,9 +381,9 @@ struct OutboxBar: View {
                     HStack(spacing: 8) {
                         Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary).lineLimit(4)
                         Spacer(minLength: 8)
-                        Button("Clear", action: clear).buttonStyle(.bordered)
+                        Button("Clear", action: clear).buttonStyle(.quiet)
                             .disabled(!outbox.hasStaged || outbox.isSending)
-                        Button("Send", action: send).buttonStyle(.borderedProminent)
+                        Button("Send", action: send).buttonStyle(.filled)
                             .disabled(!outbox.hasStaged || outbox.isSending)
                             .accessibilityIdentifier("review-send")
                     }

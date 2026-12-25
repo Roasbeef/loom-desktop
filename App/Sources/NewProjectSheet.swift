@@ -115,7 +115,7 @@ struct NewProjectSheet: View {
                 existed = daemon.projects.contains { $0.id == created.project }
                 made = daemon
                 await daemon.readProjectsNow()
-                model.projectSelection = .project(created.project)
+                model.openProject(created.project)
 
                 // The proposal and the settings are reads. A daemon that cannot give
                 // them still made the project, so the sheet then closes.

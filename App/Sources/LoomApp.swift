@@ -111,10 +111,7 @@ private struct LoomCommands: Commands {
                 model.isAddingDaemon = true
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
-            Button("New Project…") {
-                model.destination = .projects
-                model.isCreatingProject = true
-            }
+            Button("New Project…") { model.isCreatingProject = true }
             Button("Archived Projects…") { model.projectSheet = .archive }
         }
         CommandGroup(after: .toolbar) {
@@ -136,16 +133,10 @@ private struct LoomCommands: Commands {
             Button("Command Palette…") { model.isPaletteOpen.toggle() }
                 .keyboardShortcut("k")
             Divider()
-            Button("Inbox") { model.destination = .inbox }
+            Button("Now") { model.destination = .now }
                 .keyboardShortcut("1")
-            Button("Mission Control") { model.destination = .mission }
-                .keyboardShortcut("2")
             Button("Machines") { model.destination = .machines }
-                .keyboardShortcut("3")
-            Button("Agent Feed") { model.destination = .insights }
-                .keyboardShortcut("4")
-            Button("Projects") { model.openProjects() }
-            .keyboardShortcut("5")
+                .keyboardShortcut("2")
             Divider()
             Button("Next Session Needing You") { model.goToNextNeedingYou() }
                 .keyboardShortcut("j")
@@ -154,7 +145,7 @@ private struct LoomCommands: Commands {
                 UserDefaults.standard.set(!UserDefaults.standard.bool(forKey: "sidebarSavedOpen"), forKey: "sidebarSavedOpen")
             }
         }
-        CommandMenu("Inbox") {
+        CommandMenu("Thread") {
             InboxMenu(model: model, context: inboxContext, approval: approval)
         }
         CommandMenu("Session") {
@@ -168,7 +159,7 @@ private struct LoomCommands: Commands {
 /// The Session menu's items. They stay enabled and check at the moment they run,
 /// because SwiftUI does not refresh a menu item's enabled state from observable
 /// model changes, and a stale disabled item would swallow the shortcut. The three
-/// that decide an approval are in the Inbox menu instead (`InboxMenu`), whose state
+/// that decide an approval are in the Thread menu instead (`InboxMenu`), whose state
 /// follows the focused window's armed approval card and the thread it shows.
 private struct SessionMenuItems: View {
     let model: AppModel
@@ -217,13 +208,13 @@ private struct MenuBarContent: View {
                 Button { show(row.subject) } label: { Text(verbatim: "\(row.name): \(model.summary(of: row))") }
             }
             if rows.isEmpty {
-                Button("\(model.board.needing) in saved sessions") { show(.inbox) }
+                Button("\(model.board.needing) in saved sessions") { show(.now) }
             }
         }
         Divider()
-        Button("Mission Control") { show(.mission) }
+        Button("Open Now") { show(.now) }
         Button("New Agent…") {
-            show(.mission)
+            show(.now)
             model.isDispatching = true
         }
         Divider()
@@ -334,7 +325,7 @@ final class Announcer {
     }
 }
 
-/// Receives a click on a delivered notification and opens its thread in the inbox.
+/// Receives a click on a delivered notification and opens its thread in Now.
 /// A click never decides anything: an approval is decided only beside its evidence,
 /// so the notification carries no actions.
 final class NoticeClicks: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
@@ -379,7 +370,7 @@ final class NoticeClicks: NSObject, UNUserNotificationCenterDelegate, @unchecked
         let subject = rows.first { $0.id == row }?.subject ?? session.map { InboxSubject.session($0) }
         showWindow()
         NSApplication.shared.activateUnlessDriven()
-        if let subject { model.openInbox(subject) } else { model.destination = .inbox }
+        if let subject { model.openInbox(subject) } else { model.destination = .now }
     }
 }
 

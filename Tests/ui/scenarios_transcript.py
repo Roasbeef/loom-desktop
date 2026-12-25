@@ -340,7 +340,7 @@ def an_answer_to_a_record_that_moved_is_refused_with_words(c):
 @scenario("KB-03")
 def command_b_toggles_the_sidebar(c):
     """⌘B hides the sidebar, and a second ⌘B shows it again."""
-    c.app.go("mission")
+    c.app.go("now")
     if not c.app.snap()["showsSidebar"]:
         c.app.menu("Toggle Sidebar")
     wait_for(lambda: c.app.snap()["showsSidebar"], 5, "the sidebar")

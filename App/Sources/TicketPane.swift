@@ -1,4 +1,5 @@
 import LoomKit
+import Markup
 import MissionKit
 import SwiftUI
 
@@ -151,6 +152,8 @@ struct TicketPane: View {
 
     private var state: ProjectState? { model.projectStates.first { $0.id == project } }
     private var daemon: DaemonConnection? { model.daemon(holdingProject: project) }
+    /// Nothing is decided on a board no daemon stands behind.
+    private var isConnected: Bool { daemon?.state == .connected }
     private var key: ProjectSelection { .ticket(project: project, ticket: ticket) }
 
     /// The answer being written, kept on the model by ticket so it survives a move
@@ -200,7 +203,7 @@ struct TicketPane: View {
                 if let failure = ticket.failure { sentence("The worker could not start", failure) }
                 if let check = ticket.check { checkSection(check) }
                 if let review = ticket.review { sentence("Why it waits for you", review) }
-                if let url = ticket.pullRequest { sentence("Pull request", url) }
+                if let url = ticket.pullRequest { pullRequest(url) }
                 if let detail = reader.detail { threadSection(detail) }
                 changesSection(ticket)
                 controls(ticket)
@@ -235,6 +238,17 @@ struct TicketPane: View {
         }
     }
 
+    /// The pull request's address, which opens only when it is one a page may open.
+    private func pullRequest(_ address: String) -> some View {
+        PaneSection("Pull request") {
+            if let url = LinkRule.destination(address).flatMap(URL.init(string:)) {
+                Link(destination: url) { Text(verbatim: address) }.font(Theme.body)
+            } else {
+                Text(verbatim: address).font(Theme.body).textSelection(.enabled)
+            }
+        }
+    }
+
     private func sentence(_ label: String, _ words: String) -> some View {
         PaneSection(label) {
             Text(verbatim: words).font(Theme.body).textSelection(.enabled)
@@ -260,6 +274,7 @@ struct TicketPane: View {
                 TextField("Your answer", text: draft, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(1...6)
                     .accessibilityLabel("Answer text")
+                    .holdsThePane(while: draft.wrappedValue)
             }
         }
     }
@@ -357,7 +372,7 @@ struct TicketPane: View {
                 }
                 HStack(spacing: 10) {
                     if reader.review != nil {
-                        Button("Read Changes Again") { Task { await readChanges(ticket) } }.buttonStyle(.bordered).fixedSize()
+                        Button("Read Changes Again") { Task { await readChanges(ticket) } }.buttonStyle(.quiet).fixedSize()
                     }
                     Text(verbatim: ProjectRule.changesCaption).font(Theme.caption).foregroundStyle(.secondary)
                 }
@@ -384,22 +399,22 @@ struct TicketPane: View {
                     Button(control.title) {
                         reader.press(control, ticket: ticket, daemon: daemon, project: project, answer: draft.wrappedValue) {
                             draft.wrappedValue = ""
-                        } record: { model.ticketResults[key] = $0 }
+                        } record: { note($0) }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.quiet)
 
                     // The control that is being asked about is off until the question is
                     // answered, so a double click on it cannot ask and confirm in one gesture.
-                    .disabled(reader.sending || isEmptyAnswer(control) || reader.confirming == control)
+                    .disabled(reader.sending || !isConnected || isEmptyAnswer(control) || reader.confirming == control)
                 }
                 if let asking = reader.confirming {
                     Button("Confirm \(asking.title)") {
                         reader.press(asking, ticket: ticket, daemon: daemon, project: project, answer: draft.wrappedValue) {
                             draft.wrappedValue = ""
-                        } record: { model.ticketResults[key] = $0 }
+                        } record: { note($0) }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(reader.sending)
+                    .buttonStyle(.filled)
+                    .disabled(reader.sending || !isConnected)
                     Button("Keep") { reader.cancel() }.buttonStyle(.borderless)
                 }
             }
@@ -410,6 +425,12 @@ struct TicketPane: View {
                     .accessibilityIdentifier("ticket-notice")
             }
         }
+    }
+
+    /// Keeps what an act came to. One the daemon took settles the ticket.
+    private func note(_ result: TicketResult?) {
+        model.ticketResults[key] = result
+        if result?.isRefusal == false { model.settled(.ticket(project: project, ticket: ticket)) }
     }
 
     private func isEmptyAnswer(_ control: TicketControl) -> Bool {

@@ -250,7 +250,7 @@ private struct LiftedRowView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isPinned ? Theme.attention.opacity(0.09) : Theme.tint, in: .rect(cornerRadius: Theme.radiusInner))
+        .background(isPinned ? Theme.attentionFill : Theme.tint, in: .rect(cornerRadius: Theme.radiusInner))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .contentShape(.rect)
         .onTapGesture {
@@ -288,6 +288,7 @@ private struct LiftedRowView: View {
                 }
                 if rail.sending == row.id { Text("Sending\u{2026}").font(Theme.caption).foregroundStyle(.secondary) }
             }
+            .buttonStyle(.quiet)
             .controlSize(.small)
             .disabled(isSending)
         case .find:
@@ -297,6 +298,7 @@ private struct LiftedRowView: View {
                 Button("Dismiss") { rail.close(find: id, outcome: .dismissed, control: control) }
                 if rail.sending == row.id { Text("Sending\u{2026}").font(Theme.caption).foregroundStyle(.secondary) }
             }
+            .buttonStyle(.quiet)
             .controlSize(.small)
             .disabled(isSending)
         case .ask:
@@ -315,6 +317,7 @@ private struct LiftedRowView: View {
                 answering.toggle()
                 if answering { Task { await rail.readAsk(id: askID, control: control) } }
             }
+            .buttonStyle(.quiet)
             .controlSize(.small)
             if answering {
                 if let record = rail.askRecords[askID], case .ask(let ask) = record.detail {

@@ -1,0 +1,12 @@
+# test: WorkBoardModelTests
+--- a/Sources/LoomCore/WorkBoard.swift
++++ b/Sources/LoomCore/WorkBoard.swift
+@@ -203,7 +203,7 @@ public struct WorkBoard: Sendable, Equatable {
+         choose(.thread(row.subject))
+     }
+ 
+-    private func mayOpenItself(_ row: WorkRow) -> Bool { !isTyping && !row.kind.isApproval }
++    private func mayOpenItself(_ row: WorkRow) -> Bool { !isTyping }
+ 
+     private var drawnRows: [WorkRow] { sections.flatMap(drawnRows(of:)) }
+ 

@@ -10,12 +10,10 @@ import Security
 
 /// What the main window is showing.
 enum Destination: Hashable {
-    case inbox
-    case mission
+    /// Every piece of work in one list, with what waits on the person first.
+    case now
     case machines
-    /// The Agent feed: what each session's Insights say, from `InsightsScreen`.
-    case insights
-    /// Project mode: each project with its tickets, router and workers.
+    /// The page of the project that `AppModel.projectSelection` names.
     case projects
     case session(String)
 }
@@ -82,12 +80,6 @@ enum CredentialStore {
             kSecAttrAccount as String: id.uuidString,
         ] as CFDictionary)
     }
-}
-
-/// Why a message from the inbox pane was not sent, in the app's own words.
-struct SendFailure: LocalizedError {
-    let words: String
-    var errorDescription: String? { words }
 }
 
 /// One daemon this app is connected to, here or on another machine.
@@ -648,11 +640,7 @@ final class AppModel {
     /// The one place a background read is started, for every view and model that polls.
     let reads = ReadHost()
 
-    /// The Agent feed's host. It lives here and not in the page, so the debug driver can read what the feed holds.
-    let insights = InsightsHost()
-
-    /// The Inbox's own read of Insights, for the new-card count on an Updates row and the
-    /// thread an update opens with. It is not the Agent feed's, which closes when its page does.
+    /// Now's own read of Insights, for the new-card count on a row and in the pane of a thread.
     let inboxInsights = InsightsHost()
 
     /// How many views read `inboxInsights` now: the inbox, and each thread window. The host is open
@@ -662,7 +650,7 @@ final class AppModel {
     /// The phase of the open session panel's own Insights feed, as a word, for the debug snapshot.
     @ObservationIgnored var inspectorInsightsPhase = ""
 
-    var destination: Destination? = .mission
+    var destination: Destination? = .now
 
     /// Rename, stop, archive and delete in flight, with the question each asks.
     let actions = SessionActions()
@@ -690,6 +678,9 @@ final class AppModel {
     /// The row the list highlights, by identity, or empty when the open thread is
     /// outside the folder drawn. Written by the view from the value it binds.
     var debugInboxHighlighted = ""
+
+    /// How wide the list was drawn, beside `debugInboxPaneWidth`.
+    var debugNowListWidth = 0
 
     /// Set by the UI driver to choose a new agent's placement by title prefix.
     var debugPlacement = ""
@@ -769,9 +760,9 @@ final class AppModel {
     }
 
     /// What needs the owner, decided once by `InboxRule.board` and read by every
-    /// surface: the Inbox's badge, the window subtitle, the Dock tile, the menu bar,
-    /// the notifier, the jump to the next session, Mission Control, the sidebar and
-    /// the inbox. It is recomputed when anything it reads changes, and never by a
+    /// surface: the badge in the sidebar, the window subtitle, the Dock tile, the menu bar,
+    /// the notifier, the jump to the next session, the sidebar and
+    /// Now. It is recomputed when anything it reads changes, and never by a
     /// view, so two surfaces cannot show different counts. Row ages are counted to
     /// the time of the last change; a view that draws them calls `aged(now:)`.
     private(set) var board = InboxBoard.empty
@@ -781,21 +772,34 @@ final class AppModel {
     /// turn and reads the new values.
     func trackBoard() {
         let (facts, place) = withObservationTracking {
-            (boardFacts(), destination == .inbox ? AppCore.Place.inbox : destination.flatMap { dest -> AppCore.Place? in
-                if case .session(let id) = dest { return .session(id) }
-                return nil
-            } ?? .other)
+            (boardFacts(), place)
         } onChange: { [weak self] in
             Task { @MainActor in self?.trackBoard() }
         }
 
-        // The core settles the board, the open thread, the folder, the project selection
+        // The core settles the board, the list, the open thread, the project selection
         // and the notices in one step, from these facts, so the pane and the highlight never
         // see a board the selection has not met.
         // The facts come first: the place settles against them, so a selection made just before
         // (a project that was created and chosen) is judged against the board that holds it.
-        run(core.apply(.facts(facts, now: Int(Date().timeIntervalSince1970 * 1000))))
-        run(core.apply(.place(place)))
+        run(core.apply(.facts(facts, now: Self.now)))
+        run(core.apply(.place(place, now: Self.now)))
+
+        // The composer names projects and workers from the same read the list was made of.
+        let book = AddressBook(facts.projects, resident: Set(facts.sessions.filter(\.isResident).map(\.id)))
+        if book != courier.courier.book { compose(.book(book)) }
+    }
+
+    private static var now: Int { Int(Date().timeIntervalSince1970 * 1000) }
+
+    /// Where the window is, as the core names places.
+    private var place: AppCore.Place {
+        switch destination {
+        case .now, nil: return .inbox
+        case .session(let id)?: return .session(id)
+        case .projects?: return projectSelection.map { .project($0.project) } ?? .inbox
+        case .machines?: return .other
+        }
     }
 
     /// What the board and the unseen marks are computed from, as the shell holds it.
@@ -808,6 +812,12 @@ final class AppModel {
         facts.saved = inboxSaved
         facts.projects = projectStates
         facts.machines = inboxMachines
+        facts.sessions = daemons.flatMap { daemon in
+            let held = daemon.projects.map(\.summary)
+            return daemon.sessions.compactMap { WorkSession($0, among: held) }
+        }
+        facts.activity = activity
+        facts.isConnected = daemons.contains { $0.state == .connected }
 
         // The catalogue is judged once some daemon has answered, so a session named before any did
         // (a window restored at launch) is not taken for a gone one.
@@ -820,11 +830,14 @@ final class AppModel {
     /// the effects it asked for.
     private func run(_ effects: [AppCore.Effect]) {
         if board != core.board { board = core.board }
-        if inboxOpening != core.opening { inboxOpening = core.opening }
-        if inboxFolder != core.folder { inboxFolder = core.folder }
+        if work != core.work { work = core.work }
+        if visits != core.visits { visits = core.visits }
+        if lastKnown != core.lastKnown { lastKnown = core.lastKnown }
         if projectSelection != core.selection { projectSelection = core.selection }
         for effect in effects {
             switch effect {
+            case .persist(Visits.key, let value):
+                UserDefaults.standard.set(value.compactText, forKey: Visits.key)
             case .persist(let key, let value):
                 if case .object(let fields) = value { UserDefaults.standard.set(fields.compactMapValues(\.string), forKey: key) }
             case .notify(let plan):
@@ -834,10 +847,13 @@ final class AppModel {
             case .dockBadge:
                 break
             case .navigate:
-                destination = .inbox
+                destination = .now
             case .left(let session):
                 // The session was removed from every daemon while it was shown.
-                if case .session(session) = destination { destination = .inbox }
+                if case .session(session) = destination { destination = .now }
+            case .leftProject:
+                // A person who went elsewhere since the facts were gathered stays there.
+                if destination == .projects { destination = .now }
             }
         }
     }
@@ -855,21 +871,26 @@ final class AppModel {
     }
 
     @ObservationIgnored private var core = AppCore(
-        seenReplies: UserDefaults.standard.dictionary(forKey: AppCore.repliesKey) as? [String: String] ?? [:]
+        seenReplies: UserDefaults.standard.dictionary(forKey: AppCore.repliesKey) as? [String: String] ?? [:],
+        visits: Visits(stored: UserDefaults.standard.string(forKey: Visits.key).flatMap { try? JSONValue.parse(Data($0.utf8)) })
     )
 
     /// The unhealthy machines the inbox lists under its own section.
     var inboxMachines: [String] { attention.filter { $0.kind == .machine }.map(\.id) }
 
-    /// What the inbox has open. Only `chooseInbox`, `openInbox` and `chooseFolder`
-    /// move it on the owner's behalf, and a refresh settles it without moving it.
-    private(set) var inboxOpening = InboxOpening.none
+    /// Now's list and what it has open, as the core holds them.
+    private(set) var work = WorkBoard()
 
-    /// The folder the inbox list is narrowed to. The list draws `Everything` when
-    /// the chosen folder has emptied.
-    private(set) var inboxFolder: InboxFolder = .everything
+    /// The lines between what was seen and what is new, of the app and of each project.
+    private(set) var visits = Visits()
 
-    /// Whether the inbox's reading pane shows the "Watch all" board of the working
+    /// When the daemons were last heard from, while none of them answers.
+    private(set) var lastKnown: Int?
+
+    /// What Now has open. Only the person's own acts move it, and a refresh settles it.
+    var inboxOpening: InboxOpening { work.opening }
+
+    /// Whether Now's reading pane shows the "Watch all" board of the working
     /// sessions in place of the open thread. It is not saved.
     var inboxWatching = false
 
@@ -877,33 +898,16 @@ final class AppModel {
     /// on screen.
     let updateWatcher = UpdateWatcher()
 
-    /// The Updates cards the owner expanded, by row identity. It is not saved.
-    private(set) var expandedCards: Set<String> = []
-
-    func toggleCard(_ id: String) {
-        if expandedCards.contains(id) { expandedCards.remove(id) } else { expandedCards.insert(id) }
-    }
-
     /// The thread whose message field the owner asked to write in, by row id. The
     /// pane that draws it takes the request, focuses its field and clears it, so a
     /// request made before the pane exists (a row's context menu opens the thread
     /// first) is still met when the pane appears.
     var messageRequest: String?
 
-    /// The selections the inbox list draws, in its drawn order: the threads of the
-    /// folder it shows, then the unhealthy machines. Next and previous step through
-    /// exactly these.
-    var inboxDrawn: [InboxSelection] {
-        let sections = board.sections
-        let shown = InboxRule.shownFolder(chosen: inboxFolder, sections: sections)
-        return InboxRule.selectable(InboxRule.visible(sections, in: shown)).map { InboxSelection.thread($0.subject) }
-            + inboxMachines.map { InboxSelection.machine($0) }
-    }
-
     /// Moves the open thread one step through the list, as the owner's own choice.
     /// Past either end it does nothing.
     func stepInbox(_ step: InboxCommands.Step) {
-        guard let next = InboxCommands.neighbor(of: inboxOpening.selection, in: inboxDrawn, step: step) else { return }
+        guard let next = InboxCommands.neighbor(of: inboxOpening.selection, in: work.drawn, step: step) else { return }
         chooseInbox(next)
     }
 
@@ -915,15 +919,84 @@ final class AppModel {
         run(core.apply(.chooseInbox(selection)))
     }
 
-    /// The owner picked a folder, and the open thread follows only when the folder
-    /// does not draw it.
-    func chooseFolder(_ folder: InboxFolder) {
-        run(core.apply(.chooseFolder(folder)))
+    /// What a person did in Now: narrowed the list, unfolded a band, opened what comes next.
+    func act(_ event: WorkBoard.Event) {
+        if event == .openNext { inboxWatching = false }
+        run(core.apply(.work(event)))
+    }
+
+    /// The person decided, answered or closed this, so what comes next may take the pane once
+    /// it no longer waits.
+    func settled(_ subject: InboxSubject) { act(.decided(subject)) }
+
+    /// The fields a person is writing in now. Nothing opens by itself while there is one.
+    @ObservationIgnored private var writing: Set<UUID> = []
+
+    func report(isWriting: Bool, in field: UUID) {
+        let before = writing.isEmpty
+        if isWriting { writing.insert(field) } else { writing.remove(field) }
+        if writing.isEmpty != before { act(.typing(!writing.isEmpty)) }
+    }
+
+    // MARK: The composer
+
+    /// The composer that reaches every project.
+    let courier = CourierHost()
+
+    /// Gives the composer an event, with what its effects need from the daemons.
+    func compose(_ event: Courier.Event) {
+        courier.send(event, through: CourierHost.Door(
+            control: { [weak self] in self?.daemon(holdingProject: $0)?.control },
+            tell: { [weak self] session, text in
+                _ = try await self?.sendMessage(sessionID: session, strand: "main", text: text, choice: .send)
+            },
+            interrupt: { [weak self] in try await self?.interrupt(sessionID: $0) },
+            readBoard: { [weak self] in await self?.daemon(holdingProject: $0)?.readProjectsNow() }
+        ))
+    }
+
+    /// Stops the turn a session's main strand is running.
+    private func interrupt(sessionID: String) async throws {
+        _ = try await writableLane(sessionID).request("abort", body: ["strand": "main"])
+    }
+
+    // MARK: Being here
+
+    @ObservationIgnored private var isActive = false
+    @ObservationIgnored private var isScreenAwake = true
+
+    /// Tells the core whether the person can see the app. A sleeping screen shows nothing, so
+    /// what happens behind it is new.
+    func report(isActive: Bool? = nil, isScreenAwake: Bool? = nil) {
+        if let isActive { self.isActive = isActive }
+        if let isScreenAwake { self.isScreenAwake = isScreenAwake }
+        run(core.apply(.front(self.isActive && self.isScreenAwake, now: Self.now)))
+    }
+
+    /// A run under the UI driver has no person before it. It starts as if one were there, and
+    /// the driver's `front` says when they leave.
+    private func watchPresence() {
+        report(isActive: NSApp.isActive || Announcer.isUnderTest)
+        guard !Announcer.isUnderTest else { return }
+        let app = NotificationCenter.default
+        let screen = NSWorkspace.shared.notificationCenter
+        let changes: [(NotificationCenter, Notification.Name, @MainActor (AppModel) -> Void)] = [
+            (app, NSApplication.didBecomeActiveNotification, { $0.report(isActive: true) }),
+            (app, NSApplication.didResignActiveNotification, { $0.report(isActive: false) }),
+            (app, NSApplication.willTerminateNotification, { $0.report(isActive: false) }),
+            (screen, NSWorkspace.screensDidSleepNotification, { $0.report(isScreenAwake: false) }),
+            (screen, NSWorkspace.screensDidWakeNotification, { $0.report(isScreenAwake: true) }),
+        ]
+        for (center, name, act) in changes {
+            _ = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { if let self { act(self) } }
+            }
+        }
     }
 
     /// Opens a thread in the inbox. A decision is made only beside its evidence,
-    /// which the inbox's pane carries, so a row elsewhere goes there to decide. The
-    /// folder returns to Everything so the row is among those drawn.
+    /// which Now's pane carries, so a row elsewhere goes there to decide. The
+    /// filter is dropped so the row is among those drawn.
     func openInbox(_ subject: InboxSubject) {
         inboxWatching = false
         run(core.apply(.openInbox(subject)))
@@ -986,13 +1059,18 @@ final class AppModel {
     /// steer when the person chose one. It attaches a lane first, as a strip's
     /// message does, and returns the daemon's `admitted` or `queued`.
     func sendMessage(sessionID: String, strand: String, text: String, choice: ThreadSend.Choice) async throws -> String? {
+        let reply = try await writableLane(sessionID).request(choice.command, body: ["strand": .string(strand), "text": .string(text)])
+        return reply.body["status"]?.string
+    }
+
+    /// A lane to a session that takes this person's commands, or why there is none.
+    private func writableLane(_ sessionID: String) async throws -> SessionController {
         guard let controller = daemon(holding: sessionID)?.attach(sessionID) else {
-            throw SendFailure(words: "The session is not running.")
+            throw UnsentError(words: "The session is not running.")
         }
         await controller.waitUntilAdopted()
-        guard !controller.isObserver else { throw SendFailure(words: SessionController.observerWords) }
-        let reply = try await controller.request(choice.command, body: ["strand": .string(strand), "text": .string(text)])
-        return reply.body["status"]?.string
+        guard !controller.isObserver else { throw UnsentError(words: SessionController.observerWords) }
+        return controller
     }
 
     /// Whether the sidebar draws Projects: a project exists, or a daemon answered with
@@ -1115,13 +1193,13 @@ final class AppModel {
     /// Takes the first reply seen from each session as already read. A session that has
     /// never been looked at is not news, or every row would shout on first launch.
     func recordFirstReplies() {
-        run(core.apply(.facts(boardFacts(), now: Int(Date().timeIntervalSince1970 * 1000))))
+        run(core.apply(.facts(boardFacts(), now: Self.now)))
         run(core.apply(.recordFirstReplies))
     }
 
     /// Records what the open session shows, called as its activity changes.
     func markSeen(_ sessionID: String) {
-        run(core.apply(.facts(boardFacts(), now: Int(Date().timeIntervalSince1970 * 1000))))
+        run(core.apply(.facts(boardFacts(), now: Self.now)))
         run(core.apply(.markSeen(session: sessionID)))
     }
 
@@ -1191,6 +1269,7 @@ final class AppModel {
             }
         }
         daemons.forEach { $0.start() }
+        watchPresence()
         trackBoard()
     }
 

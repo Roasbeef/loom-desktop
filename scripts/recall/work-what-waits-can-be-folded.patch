@@ -1,0 +1,12 @@
+# test: WorkBoardModelTests
+--- a/Sources/LoomCore/WorkBoard.swift
++++ b/Sources/LoomCore/WorkBoard.swift
+@@ -89,7 +89,7 @@ public struct WorkBoard: Sendable, Equatable {
+     /// answer. The rest gives way when much is waiting, and what is over is folded until asked
+     /// for.
+     public func isUnfolded(_ band: WorkBand) -> Bool {
+-        if band == .waiting || !query.isEmpty || filter != .everything { return true }
++        if !query.isEmpty || filter != .everything { return true }
+         if let chosen = unfolded[band] { return chosen }
+         return band != .earlier && rows.filter(\.isWaiting).count <= WorkRule.foldsAfter
+     }

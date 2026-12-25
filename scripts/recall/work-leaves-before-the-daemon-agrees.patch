@@ -1,0 +1,12 @@
+# test: WorkBoardModelTests
+--- a/Sources/LoomCore/WorkBoard.swift
++++ b/Sources/LoomCore/WorkBoard.swift
+@@ -168,7 +168,7 @@ public struct WorkBoard: Sendable, Equatable {
+         if opening.selection != nil { opening = InboxRule.settle(opening, rows: threads, machines: machines, place: place) }
+         read = read.filter { entry in rows.contains { $0.subject == entry.key } }
+ 
+-        if isHere, let settled, opening.selection == .thread(settled), opening.isResolved || openRow?.isWaiting == false {
++        if isHere, let settled, opening.selection == .thread(settled) {
+             advance()
+         } else if isHere, opening.selection == nil, isRead {
+             openFirst()

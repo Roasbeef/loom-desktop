@@ -1,0 +1,11 @@
+# test: CourierModelTests
+--- a/Sources/LoomCore/Courier.swift
++++ b/Sources/LoomCore/Courier.swift
+@@ -230,6 +230,7 @@ public struct Courier: Sendable, Equatable {
+     /// A read of the boards. It takes away a recipient that is gone and gives none.
+     private mutating func read(_ book: AddressBook) {
+         self.book = book
++        _ = resolve()
+         for index in parts.indices {
+             let address = parts[index].address
+             let isGone = address.recipient.map { book.name(of: $0) == nil } ?? false

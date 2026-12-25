@@ -114,10 +114,10 @@ def a_machine_filter_keeps_only_that_machines_rows(c):
 
 
 @scenario("HM-12", "HM-23")
-def the_sidebar_foot_opens_people_and_mission_control_lists_everyone(c):
-    """The sidebar's People button opens the people sheet, and Mission Control lists every session."""
+def the_sidebar_foot_opens_people_and_now_lists_everyone(c):
+    """The sidebar's People button opens the people sheet, and Now lists every session."""
     sid = c.app.dispatch("Mission listed please demo", WORKSPACE)
-    c.app.go("mission")
+    c.app.go("now")
     c.app.see("Mission listed")
     check(any("Mission listed" in card["name"] for card in c.app.snap()["cards"]), "the board should hold the session")
     c.app.press("Open People")

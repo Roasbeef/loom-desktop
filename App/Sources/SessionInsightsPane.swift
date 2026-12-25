@@ -198,7 +198,7 @@ struct SessionInsightsPane: View {
 
                     // What was deleted is read again, which finds the session off, and the offer to turn it on starts afresh.
                     turnOn.dismiss(session: id, control: control)
-                    for feed in [host, model.insights, model.inboxInsights] { feed.insightsDeleted(id) }
+                    for feed in [host, model.inboxInsights] { feed.insightsDeleted(id) }
                     host.refresh()
                     return nil
                 } catch {

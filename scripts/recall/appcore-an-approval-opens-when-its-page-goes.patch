@@ -1,0 +1,12 @@
+# test: AppCoreModelTests
+--- a/Sources/LoomCore/AppCore.swift
++++ b/Sources/LoomCore/AppCore.swift
+@@ -235,7 +235,7 @@ public struct AppCore: Sendable, Equatable {
+ 
+         // What is open is settled against the rows it reads. Arriving opens the first one then,
+         // and leaving drops one that is resolved. Being brought here opens no approval.
+-        work.apply(place != .inbox ? .left : isBrought ? .brought : .arrived)
++        work.apply(place == .inbox ? .arrived : .left)
+         work.settle(
+             WorkRule.rows(board: board, projects: facts.projects, sessions: facts.sessions, activity: facts.activity, since: visits.since),
+             machines: facts.machines, isRead: facts.catalogue != .unread

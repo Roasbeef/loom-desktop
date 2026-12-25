@@ -227,6 +227,25 @@ public enum TranscriptBlock: Sendable, Equatable, Identifiable {
         }
     }
 
+    /// When the last thing in the block was recorded.
+    private var lastAt: Int? {
+        switch self {
+        case .row(let row): return row.settledAt ?? row.at
+        case .fold(let fold): return fold.endedAt ?? fold.startedAt
+        }
+    }
+
+    /// The first block recorded after `since`, which a "New" line goes above. What a person
+    /// wrote is not news to them, so the line goes under it. There is none when nothing before
+    /// it is held, because a line above everything divides nothing.
+    public static func firstNew(in blocks: [TranscriptBlock], since: Int) -> String? {
+        let index = blocks.firstIndex { block in
+            if case .row(let row) = block, case .user = row.kind { return false }
+            return (block.lastAt ?? 0) > since
+        }
+        return index.flatMap { $0 > 0 ? blocks[$0].id : nil }
+    }
+
     /// Cuts a strand's rows into turns and folds each turn's work.
     ///
     /// A turn starts at a person's message. Inside it, the last prose the strand

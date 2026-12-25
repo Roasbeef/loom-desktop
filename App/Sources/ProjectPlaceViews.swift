@@ -279,6 +279,7 @@ struct ProjectDetailsSheet: View {
             Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
                 .help("Close. What is typed and not saved stays here.")
             Button(profile.isSaving ? "Saving\u{2026}" : "Save Details") { model.tellCabinet(ofProject: project, .save(project: project)) }
+                .buttonStyle(.filled)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!profile.canSave)
         }
@@ -304,7 +305,7 @@ struct ProjectInstructionsPreview: View {
                     Text(verbatim: held).font(Theme.body).lineLimit(8).textSelection(.enabled)
                 }
             }
-            Button("Edit Details\u{2026}") { model.projectSheet = .details(project: project.id) }.buttonStyle(.bordered)
+            Button("Edit Details\u{2026}") { model.projectSheet = .details(project: project.id) }.buttonStyle(.quiet)
         }
         .task(id: project.id) { model.tellCabinet(ofProject: project.id, .show(project: project.id)) }
     }

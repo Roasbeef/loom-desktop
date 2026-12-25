@@ -3,7 +3,7 @@ import LoomShell
 import MissionKit
 import SwiftUI
 
-// The Inbox's Updates group as cards, and the "Watch all" board of the same cards.
+// The "Watch all" board of Now: a card for each session that is working.
 // An update is a session that is working and asks nothing of the owner, so its card
 // shows what a person watching would look for: the state, the agent's latest message,
 // the step it is on, and one line of what is around it. The rule is
@@ -11,11 +11,10 @@ import SwiftUI
 //
 // ## Flow
 //
-// `UpdateWatcher` holds one `UpdateDigest` for each session in Updates. While the inbox
+// `UpdateWatcher` holds one `UpdateDigest` for each session in Updates. While the board
 // is on screen it reads one `session.brief` at a time, one every `UpdateWatch.pauseMs`,
 // over at most `UpdateWatch.readCap` sessions, and drops the digest of a session that
-// left Updates. `UpdateCardView` draws one card, compact in the list and expandable in
-// place, or expanded on the board. `UpdateBoardView` lays the cards in a grid whose
+// left Updates. `UpdateCardView` draws one card. `UpdateBoardView` lays the cards in a grid whose
 // order `UpdateBoard.order` keeps, so a card does not move while it is watched.
 
 /// The briefs the cards draw from. Nothing here is persisted.
@@ -39,7 +38,7 @@ final class UpdateWatcher {
         digests[session] = UpdateDigest(brief: brief)
     }
 
-    /// Keeps the cards' briefs fresh while the inbox is drawn, for the sessions in Updates only.
+    /// Keeps the cards' briefs fresh while the board is drawn, for the sessions in Updates only.
     /// The read host spaces them: a brief is a surface read in turn, never-read first and then the
     /// longest ago, and the surfaces' period is the pause times the number of cards, which keeps the
     /// cards at about one read a second whatever their number and leaves the daemon's six in four
@@ -73,34 +72,21 @@ extension AppModel {
     }
 }
 
-/// One card. In the list it shows the compact content and a disclosure that expands
-/// it in place; on the board it is always expanded. Every word the session wrote is
-/// drawn verbatim under a label that says so.
+/// One card of the board. Every word the session wrote is drawn verbatim under a label that
+/// says so.
 struct UpdateCardView: View {
-    enum Layout { case list, board }
-
     @Environment(AppModel.self) private var model
     let card: UpdateCard
-    let layout: Layout
-    var selected = false
-
-    /// Whether the owner expanded this card. The set is the inbox view's and is not
-    /// saved, so a card scrolled out of the list keeps what the owner chose.
-    private var expanded: Bool { model.expandedCards.contains(card.id) }
-
-    private var isExpanded: Bool { layout == .board || expanded }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
             if let message = card.message { messageBlock(message) }
-            stepBlock
-            if isExpanded { detail } else { aside }
-            if layout == .list { actions }
+            detail
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .surface(fill: selected ? Theme.tintStrong : Theme.tint, radius: Theme.radius)
+        .surface()
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(card.id)
@@ -114,17 +100,6 @@ struct UpdateCardView: View {
 
                 // New Insights cards are information. They are not a need and are never counted as one.
                 if let words = InboxInsights.words(model.insightsNewCards[card.sessionID]) { NewCardsBadge(words: words) }
-                if layout == .list {
-                    Button { withAnimation(.snappy(duration: 0.18)) { model.toggleCard(card.id) } } label: {
-                        Image(systemName: "chevron.right")
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                            .frame(width: 18, height: 18)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(expanded ? "Collapse" : "Expand in place")
-                    .accessibilityLabel(expanded ? "Collapse \(card.name)" : "Expand \(card.name)")
-                }
             }
             Text(verbatim: card.state).font(Theme.caption).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -136,23 +111,14 @@ struct UpdateCardView: View {
                 .font(Theme.caption.weight(.semibold)).foregroundStyle(.tertiary).lineLimit(1)
             Text(verbatim: message)
                 .font(.system(size: 12))
-                .lineLimit(isExpanded ? nil : 3)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
     }
 
-    /// The step the session is on, in one line.
-    @ViewBuilder
-    private var stepBlock: some View {
-        if let step = card.step, !isExpanded {
-            stepLine(step)
-        }
-    }
-
     private func stepLine(_ step: UpdateStepLine) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if isExpanded { Text(ClockTime.local(step.at)).font(Theme.meta).foregroundStyle(.secondary) }
+            Text(ClockTime.local(step.at)).font(Theme.meta).foregroundStyle(.secondary)
             Image(systemName: Self.symbol(step.outcome)).font(Theme.caption)
                 .foregroundStyle(step.outcome == .failed ? Theme.failure : .secondary)
             Text(verbatim: step.tool.text).font(Theme.code).lineLimit(1)
@@ -169,31 +135,7 @@ struct UpdateCardView: View {
         }
     }
 
-    /// The compact card's one line: strands, a failed command and the machine.
-    @ViewBuilder
-    private var aside: some View {
-        let parts = asideParts
-        if !parts.isEmpty {
-            HStack(spacing: 6) {
-                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
-                    if index > 0 { Text(verbatim: "\u{00B7}").foregroundStyle(.tertiary) }
-                    Text(verbatim: part.words).foregroundStyle(part.isFailure ? Theme.failure : .secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .font(Theme.caption)
-        }
-    }
-
-    private var asideParts: [(words: String, isFailure: Bool)] {
-        var parts: [(String, Bool)] = []
-        if let line = card.strandsLine { parts.append((line, false)) }
-        if let failure = card.failure { parts.append((failure, true)) }
-        if let machine = card.machine { parts.append((machine, false)) }
-        return parts
-    }
-
-    /// The expanded card: the last steps, each strand with its glance, and the last
+    /// The last steps, each strand with its glance, and the last
     /// command with its exit.
     private var detail: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -226,7 +168,7 @@ struct UpdateCardView: View {
                 }
             }
             if let machine = card.machine { Text(verbatim: machine).font(Theme.caption).foregroundStyle(.secondary) }
-            if layout == .board { actions }
+            actions
         }
     }
 
@@ -240,7 +182,7 @@ struct UpdateCardView: View {
     private var actions: some View {
         HStack {
             Button("Open Session") { model.destination = .session(card.sessionID) }
-                .buttonStyle(.link).font(Theme.caption)
+                .buttonStyle(.textLink).font(Theme.caption)
             Spacer(minLength: 0)
         }
     }
@@ -277,7 +219,7 @@ struct UpdateBoardView: View {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 300, maximum: 460), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
                         ForEach(shown) { card in
-                            UpdateCardView(card: card, layout: .board)
+                            UpdateCardView(card: card)
                                 .onTapGesture { open(card) }
                         }
                     }

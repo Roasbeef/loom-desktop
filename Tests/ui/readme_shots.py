@@ -19,6 +19,7 @@ IMAGES = ROOT / "docs/images"
 def readme_shots(c):
     """Fills the app with a few sessions and photographs each page."""
     c.app.cmd("resize 1400 900")
+    c.app.cmd("dark")
     c.app.dispatch("Report the failed fetches please demo", WORKSPACE)
     c.app.dispatch("Tighten the retry budget demo run", "proj", executor="box")
     pending_approval(c, "Publish the release notes")
@@ -26,9 +27,9 @@ def readme_shots(c):
     time.sleep(12)
     c.app.shot(IMAGES / "approval.png")
 
-    c.app.go("mission")
+    c.app.go("now")
     time.sleep(1)
-    c.app.shot(IMAGES / "mission.png")
+    c.app.shot(IMAGES / "now.png")
     c.app.go("machines")
     time.sleep(1)
     c.app.shot(IMAGES / "machines.png")
@@ -47,7 +48,7 @@ def readme_shots(c):
     time.sleep(1)
     c.app.shot(IMAGES / "session.png")
 
-    # The inbox: an approval and an ask under Needs you, a finished session to review with a
+    # Now: an approval and an ask that wait, a finished session to review with a
     # find pinned in it, and the pane open on the review.
     repo = fresh_repo("shots-inbox")
     sid = c.app.dispatch("Retry budget review demo", repo)
@@ -56,14 +57,14 @@ def readme_shots(c):
     c.app.prompt(sid, "now noticefind")
     wait_for(lambda: not c.app.session()["isBusy"] and any("noted the risk" in t for t in c.app.session()["transcript"]), 40, "the second turn to end")
     c.app.dispatch("Cache layout askowner", repo)
-    c.app.go("inbox")
+    c.app.go("now")
     review = wait_row(c, "Review", "Retry budget review demo", 90)
     wait_row(c, "Risk", "Retry budget review demo")
     ask = wait_row(c, "Ask", "Cache layout askowner")
     open_thread(c, review)
     c.app.see(r"^Ready to review: ", 30)
     time.sleep(1)
-    c.app.shot(IMAGES / "inbox.png")
+    c.app.shot(IMAGES / "review.png")
 
     # An ask answered from its pane: the form shows each question with its options.
     open_thread(c, ask)

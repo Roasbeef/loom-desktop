@@ -1,7 +1,7 @@
 import Foundation
 import LoomKit
 
-// How the Agent feed is laid out and what its header says. The page draws what this
+// How a page of every session's Insights is laid out and what its header says. The page draws what this
 // file decides, so a test states each choice without a screen: how many columns fit a
 // width, which sessions are columns and which go in the strip at the bottom, how the
 // groups of one session flow into columns when that session fills the page, and what
