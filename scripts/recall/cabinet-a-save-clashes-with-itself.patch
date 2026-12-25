@@ -1,11 +1,11 @@
 # test: ProjectCabinetModelTests
 --- a/Sources/LoomCore/ProjectProfile.swift
 +++ b/Sources/LoomCore/ProjectProfile.swift
-@@ -93,7 +93,6 @@ public struct ProjectProfile: Sendable, Equatable {
-         out = nil
-         switch answer {
-         case .done(let fresh):
+@@ -100,7 +100,6 @@ public struct ProjectProfile: Sendable, Equatable {
+             // The daemon took this at the revision that was read, so no earlier save of this
+             // form had landed, and none can any more.
+             unsure = [:]
 -            hold(sent)
-             merge(fresh, after: sent)
+             merge(fresh, pending: sent.mapValues { [$0] })
              notice = clashes.isEmpty ? Notice(kind: .saved, words: ProjectWording.savedWords) : clashNotice
              return false

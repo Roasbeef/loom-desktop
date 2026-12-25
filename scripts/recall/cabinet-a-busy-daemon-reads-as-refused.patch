@@ -1,0 +1,12 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -108,7 +108,7 @@ public struct ProjectProfile: Sendable, Equatable {
+             // The conflict may be with this form's own earlier save, whose reply was lost.
+             doubt(sent, ProjectWording.conflictWords)
+             return true
+-        case .refused("unavailable", _):
++        case .refused("busy", _):
+             // The daemon says this of a write it may have made, when it was too busy to read
+             // the project back.
+             doubt(sent, ProjectWording.busyWords)

@@ -226,7 +226,7 @@ public struct ProjectCabinet: Sendable, Equatable {
             // sign that someone changed the project. Only a form that was read cares.
             let words = [row.givenName, row.about]
             let before = listedWords.updateValue(words, forKey: row.id)
-            if let before, before != words, profiles[row.id] != nil { effects += read(row.id) }
+            if let before, before != words, profiles[row.id] != nil { effects += readAfresh(row.id) }
         }
         if let wanted = opening, wanted.isRestored, rows.contains(where: { $0.id == wanted.project }) {
             opening = nil

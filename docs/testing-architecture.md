@@ -401,7 +401,7 @@ One bit per class, in the order of each model's `Fault` enum. An op whose class 
 | | 2 | refused | The daemon refuses it, with a sentence. |
 | | 3 | notSent | No daemon is connected. |
 | | 4 | otherWriter | Someone else changes a project's words, archives or restores it, or moves a session. |
-| | 5 | unavailable | The daemon says `unavailable` of an archive that it then finishes. |
+| | 5 | unavailable | The daemon says `unavailable` of an archive or a save that it then finishes. |
 | | 6 | readFails | A read of a project, or of the archive, fails. |
 
 ## Commands
@@ -415,7 +415,7 @@ Times for `make test` are the figures PR #23 measured (debug build). The simulat
 | `make sim-replay MODEL=<class> SEED=<hex>` | One seed, step by step. | not timed |
 | `SIM_BENCH=1 swift test --filter SimBenchTests` | Schedules per second per model. | about 15 s of runs, by the throughput figures |
 | `make coverage` | Line coverage of the core under the simulations alone (PR #23: 93.1% of lines over `Sources/LoomCore` and `ControlLane.swift`). | a few minutes, not timed |
-| `make recall WT=<scratch worktree>` | Blind recall over the 51 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
+| `make recall WT=<scratch worktree>` | Blind recall over the 54 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
 | `make record LOOMD_BIN=<loomd>` | Record traces from a real `loomd` it starts itself (port 17741, never 7440 or `~/.loom`). | not timed |
 | `make conformance LOOM_CHECKOUT=<loom>` | Regenerate `Traces/conformance.json` from Loom's `session_view`. | needs a Gleam build, not timed |
 | `make contract LOOMD_BIN=<loomd>` | The shell's real sockets against a real `loomd` (port 17743, scratch state directory). Skipped without `LOOMD_BIN`. | not timed |

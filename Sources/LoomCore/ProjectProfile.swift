@@ -28,15 +28,18 @@ public struct ProjectProfile: Sendable, Equatable {
     public private(set) var notice: Notice?
     /// The changes that are out.
     private var out: [ProjectField: String]?
-    /// The changes whose fate the next read tells.
-    private var unsure: [ProjectField: String]?
+    /// The texts that were sent and whose fate the next read tells, of every save since the last
+    /// one. A field can have several, when a second save followed a first that was lost.
+    private var unsure: [ProjectField: Set<String>] = [:]
+    /// The last save, when the notice is still to say what came of it.
+    private var asked: [ProjectField: String]?
 
     public init() {}
 
     public var isSaving: Bool { out != nil }
 
     /// Whether a save's fate waits on a read.
-    public var isUnsure: Bool { unsure != nil }
+    public var isUnsure: Bool { !unsure.isEmpty }
 
     /// What a save would send: each field that differs from what the project holds.
     public var changes: [ProjectField: String] {
@@ -65,7 +68,7 @@ public struct ProjectProfile: Sendable, Equatable {
         // Before the first read there is nothing to edit, and no field is drawn.
         guard let record else { return }
         draft[field] = text
-        if text == record.words[field] { clashes.remove(field) }
+        if ProjectWording.sent(field, text) == record.words[field] { clashes.remove(field) }
         if notice?.kind == .saved { notice = nil }
     }
 
@@ -75,14 +78,15 @@ public struct ProjectProfile: Sendable, Equatable {
         draft = record.words
         clashes = []
         notice = nil
-        unsure = nil
+        unsure = [:]
+        asked = nil
     }
 
     mutating func submit() -> (revision: Int, changes: [ProjectField: String])? {
         guard canSave, let record else { return nil }
         let changes = changes
         out = changes
-        unsure = nil
+        asked = nil
         notice = nil
         return (record.revision, changes)
     }
@@ -93,40 +97,54 @@ public struct ProjectProfile: Sendable, Equatable {
         out = nil
         switch answer {
         case .done(let fresh):
+            // The daemon took this at the revision that was read, so no earlier save of this
+            // form had landed, and none can any more.
+            unsure = [:]
             hold(sent)
-            merge(fresh, after: sent)
+            merge(fresh, pending: sent.mapValues { [$0] })
             notice = clashes.isEmpty ? Notice(kind: .saved, words: ProjectWording.savedWords) : clashNotice
             return false
         case .refused("conflict", _):
             // The conflict may be with this form's own earlier save, whose reply was lost.
-            unsure = sent
-            notice = Notice(kind: .unknown, words: ProjectWording.conflictWords)
+            doubt(sent, ProjectWording.conflictWords)
+            return true
+        case .refused("unavailable", _):
+            // The daemon says this of a write it may have made, when it was too busy to read
+            // the project back.
+            doubt(sent, ProjectWording.busyWords)
             return true
         case .refused(let code, let message):
             notice = Notice(kind: .refused, words: ProjectWording.updateRefusal(code: code, message: message))
         case .notSent:
             notice = Notice(kind: .refused, words: ProjectWording.notSentWords)
         case .lost:
-            unsure = sent
-            notice = Notice(kind: .unknown, words: ProjectWording.lostWords)
+            doubt(sent, ProjectWording.lostWords)
             return true
         }
         return false
     }
 
+    /// Leaves a save's fate to the next read.
+    private mutating func doubt(_ sent: [ProjectField: String], _ words: String) {
+        for (field, text) in sent { unsure[field, default: []].insert(text) }
+        asked = sent
+        notice = Notice(kind: .unknown, words: words)
+    }
+
     /// Takes a read of the project.
     mutating func adopt(_ fresh: ProjectRecord) {
-        let sent = unsure
-        unsure = nil
+        var pending = unsure
+        let asked = asked
+        unsure = [:]
+        self.asked = nil
 
         // A field that holds what was sent was written by that save, so it is not someone
-        // else's change. The save may still be out, when the read passed its reply.
-        let pending = sent ?? out ?? [:]
-        let arrived = pending.filter { fresh.words[$0.key] == $0.value }
-        hold(arrived)
-        merge(fresh, after: pending)
-        if let sent {
-            if arrived.count == sent.count {
+        // else's change. A save may still be out, when the read passed its reply.
+        for (field, text) in out ?? [:] { pending[field, default: []].insert(text) }
+        hold(Dictionary(uniqueKeysWithValues: pending.filter { $1.contains(fresh.words[$0]) }.map { ($0.key, fresh.words[$0.key]) }))
+        merge(fresh, pending: pending)
+        if let asked {
+            if asked.allSatisfy({ fresh.words[$0] == $1 }) {
                 notice = Notice(kind: .saved, words: ProjectWording.savedWords)
             } else {
                 notice = Notice(kind: .refused, words: ProjectWording.notHeldWords)
@@ -153,20 +171,24 @@ public struct ProjectProfile: Sendable, Equatable {
     }
 
     /// Takes a fresh record: a field the person changed keeps what they typed, every other
-    /// field takes what the project holds now. A text put back as it was after `sent` had gone
-    /// out is a change too, since the project may no longer hold it.
-    private mutating func merge(_ fresh: ProjectRecord, after sent: [ProjectField: String]) {
+    /// field takes what the project holds now. A text put back as it was while a `pending`
+    /// save carried another is a change too, since the project may no longer hold it.
+    private mutating func merge(_ fresh: ProjectRecord, pending: [ProjectField: Set<String>]) {
         let base = record?.words
-        let changed = changes
         for field in ProjectField.allCases {
-            let isPutBack = sent[field].map { $0 != ProjectWording.sent(field, draft[field]) } ?? false
+            let isPutBack = pending[field].map { !$0.contains(ProjectWording.sent(field, draft[field])) } ?? false
             let isTouched = isPutBack || (base.map { draft[field] != $0[field] } ?? false)
             guard isTouched, draft[field] != fresh.words[field] else {
                 draft[field] = fresh.words[field]
                 clashes.remove(field)
                 continue
             }
-            if isPutBack || changed[field] != nil, base?[field] != fresh.words[field] { clashes.insert(field) }
+            // The space around a name is not sent, so it is no edit of its own.
+            if ProjectWording.sent(field, draft[field]) == fresh.words[field] {
+                clashes.remove(field)
+            } else if base?[field] != fresh.words[field] {
+                clashes.insert(field)
+            }
         }
         record = fresh
     }

@@ -159,7 +159,17 @@ final class ProjectCabinetHostTests: XCTestCase {
         await s.until { s.held().projects[0].revision == 1 }
         s.socket.close()
         await s.until { !s.cabinet.profile("p").isSaving }
-        XCTAssertTrue(s.cabinet.profile("p").isUnsure || s.cabinet.profile("p").notice?.kind == .saved)
+        XCTAssertEqual(s.cabinet.profile("p").notice?.kind, .unknown)
+        XCTAssertTrue(s.cabinet.profile("p").isUnsure)
         XCTAssertEqual(s.cabinet.profile("p").draft.description, "A harness.")
+
+        // The daemon is back, and the next read says that the save had arrived.
+        s.socket.holding = false
+        for _ in 0..<40 where s.cabinet.profile("p").isUnsure {
+            await s.time.advance(by: 1_000)
+            s.send(.show(project: "p"))
+            await s.time.settle()
+        }
+        XCTAssertEqual(s.cabinet.profile("p").notice?.kind, .saved)
     }
 }

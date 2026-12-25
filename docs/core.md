@@ -75,7 +75,7 @@ and clearing fault bits while the same rule keeps failing.
 | `SessionInsightsModel` | the flag turned off or on, a rebuilt copy that rewinds the reader's mark, a rebuilt copy with a card newer than the brief (`mark_to` does not reach it); the swarm presses "Mark caught up" through the page's own request |
 | `DispatchFormModel` | create reply lost, worktree ignored, first prompt lost, create refused |
 | `ProjectDeskModel` | post reply lost, post lost before it arrives, post refused, no daemon connected, first prompt lost; what is posted becomes tickets that the page and its card are built from |
-| `ProjectCabinetModel` | reply lost after apply, command lost, refused, no daemon connected, another writer, `unavailable` of an archive that then finishes, a failed read; an answer may pass another's, and `FakeProjects` replies in the wire's JSON |
+| `ProjectCabinetModel` | reply lost after apply, command lost, refused, no daemon connected, another writer, `unavailable` of an archive or a save that then finishes, a failed read; an answer may pass another's, and `FakeProjects` replies in the wire's JSON |
 
 ## Rules
 

@@ -12,7 +12,7 @@ import MissionKit
 /// waits again, so another command's answer can pass it. Faults, one bit each: 0 the reply is
 /// lost after the command was applied, 1 the command is lost before it arrives, 2 the daemon
 /// refuses, 3 no daemon is connected, 4 the other writer acts, 5 the daemon says `unavailable`
-/// of an archive that it then finishes, 6 a read fails.
+/// of an archive or a save that it then finishes, 6 a read fails.
 ///
 /// Rules: K1 what is typed is the person's until the daemon holds it or they put it back, and a
 /// field they did not touch shows what was read. K2 a save replaces someone else's change only
@@ -51,6 +51,11 @@ struct ProjectCabinetModel: SimSpec {
         /// they sent themselves.
         var known: [String: [ProjectField: Set<String>]] = [:]
         var presses: [String: Press] = [:]
+        /// The texts of saves whose fate nothing has told since. The model keeps its own account,
+        /// so a form that forgets one is seen.
+        var doubted: [String: [ProjectField: Set<String>]] = [:]
+        /// The texts of the person's own that the daemon took.
+        var applied: [String: [ProjectField: Set<String>]] = [:]
         var otherWrites = 0
         var wantsOpen: String?
         var opened: [String] = []
@@ -76,12 +81,19 @@ struct ProjectCabinetModel: SimSpec {
         let project = Self.ids[arg % 2]
         switch kind {
         case 0: try tell(&world, .show(project: project))
-        case 1, 2: try type(&world, project, ProjectField.allCases[(arg / 2) % 3], blank: arg % 5 == 4, rng: &rng)
+        case 1, 2:
+            // A person who gets no answer often goes back to the very field they saved.
+            let doubted = ProjectField.allCases.first { world.doubted[project]?[$0] != nil }
+            let field = arg % 3 == 0 ? doubted : nil
+            try type(&world, project, field ?? ProjectField.allCases[(arg / 2) % 3], blank: arg % 5 == 4, rng: &rng)
         case 3: try save(&world, project)
         case 4:
             guard arg < 4 else { return try save(&world, project) }
             let isSaving = world.cabinet.profile(project).isSaving
-            if !isSaving { world.typed[project] = nil }
+            if !isSaving {
+                world.typed[project] = nil
+                world.doubted[project] = nil
+            }
             try tell(&world, .discard(project: project))
         case 5, 6: try take(&world)
         case 7, 8: try deliver(&world, at: arg)
@@ -205,9 +217,11 @@ struct ProjectCabinetModel: SimSpec {
         }
 
         // Each text is new, so a value on the daemon names who wrote it. A name may carry a
-        // space, which is not sent, and a text may be put back as it was.
+        // space, which is not sent, and a text may be put back as it was. That is likelier while
+        // a save of the field is unsettled.
         world.writes += 1
-        let text = rng.next() % 6 == 0 ? held : blank ? "" : "mine\(world.writes)" + (field == .name && world.writes % 3 == 0 ? " " : "")
+        let put = rng.next() % (isPending(world, project, field) ? 3 : 12)
+        let text = put < 2 ? held : put == 2 && field == .name ? held + " " : blank ? "" : "mine\(world.writes)" + (field == .name && world.writes % 3 == 0 ? " " : "")
         if world.typed[project]?[field] == nil { world.known[project, default: [:]][field] = [held] }
 
         // Put back as it was, a field is untouched, unless a save of it may have arrived.
@@ -231,6 +245,7 @@ struct ProjectCabinetModel: SimSpec {
         }
         world.presses[project] = Press(changes: changes)
         world.count("save")
+        if world.doubted[project] != nil { world.count("saveInDoubt") }
         if !profile.clashes.isEmpty { world.count("saveOverClash") }
     }
 
@@ -264,8 +279,15 @@ struct ProjectCabinetModel: SimSpec {
     private func take(_ world: inout World) throws(Sim.Violation) {
         guard !world.wire.isEmpty else { return }
         let effect = world.wire.removeFirst()
-        let fault = world.nextFault
-        world.nextFault = nil
+
+        // A fault waits for a command it can strike, or the many reads would use up the ones
+        // that are meant for a save.
+        let isRead = switch effect {
+        case .read, .readArchive, .readProjects, .readSessions, .open: true
+        case .update, .archive, .restore, .add, .remove: false
+        }
+        let fault = world.nextFault.flatMap { ($0 == .readFails) == isRead ? $0 : nil }
+        if fault != nil { world.nextFault = nil }
         world.answers.append((effect, answer(&world, effect, fault)))
     }
 
@@ -281,7 +303,7 @@ struct ProjectCabinetModel: SimSpec {
             switch reply(command, body) {
             case .success(let body):
                 if fault == .replyLost { return .lost }
-                if fault == .unavailable, command == "projects.archive" {
+                if fault == .unavailable, ["projects.archive", "projects.update"].contains(command) {
                     return .refused(code: "unavailable", message: "the project did not answer; it may still stop, so archive it again")
                 }
                 return .done(ProjectRecord(body)!)
@@ -298,7 +320,10 @@ struct ProjectCabinetModel: SimSpec {
             for (field, text) in changes { body[field.rawValue] = .string(text) }
             let before = world.project(project).revision
             let written = write("projects.update", .object(body))
-            if world.project(project).revision != before { world.presses[project]?.isApplied = true }
+            if world.project(project).revision != before {
+                world.presses[project]?.isApplied = true
+                for (field, text) in changes { world.applied[project, default: [:]][field, default: []].insert(text) }
+            }
             return .saved(project: project, written)
         case .archive(let project): return .acted(project: project, write("projects.archive", ["project": .string(project)]))
         case .restore(let project): return .acted(project: project, write("projects.restore", ["project": .string(project)]))
@@ -343,6 +368,16 @@ struct ProjectCabinetModel: SimSpec {
         }
         try tell(&world, event)
         switch event {
+        case .saved(let project, .lost), .saved(let project, .refused("conflict", _)), .saved(let project, .refused("unavailable", _)):
+            for (field, text) in world.presses[project]?.changes ?? [:] { world.doubted[project, default: [:]][field, default: []].insert(text) }
+        case .saved(let project, .done):
+            world.doubted[project] = nil
+        case .read(let project, .held) where !world.wire.contains(.read(project: project)):
+            // A read that something passed is dropped and made again, and tells nothing.
+            world.doubted[project] = nil
+        default: break
+        }
+        switch event {
         case .read(let project, .held), .saved(let project, .done), .saved(let project, .refused), .saved(let project, .notSent):
             settleTyped(&world, project)
         default: break
@@ -352,7 +387,7 @@ struct ProjectCabinetModel: SimSpec {
         case .saved(let project, let answer):
             world.count("save \("\(answer)".prefix { $0 != "(" })")
             try checkNotice(world, project)
-        case .read(let project, .held) where wasUnsure && !world.cabinet.profile(project).isUnsure:
+        case .read(let project, .held) where wasUnsure && !world.cabinet.profile(project).isUnsure && !world.cabinet.profile(project).isSaving:
             world.count("resolved")
             try checkNotice(world, project)
         case .acted(let project, let answer):
@@ -372,17 +407,22 @@ struct ProjectCabinetModel: SimSpec {
 
     private func isDone(_ answer: ProjectCabinet.Written) -> Bool { if case .done = answer { true } else { false } }
 
-    /// Whether a save that carried this field may still change it.
+    /// The texts of this field that a save may still put on the project.
+    private func pending(_ world: World, _ project: String, _ field: ProjectField) -> Set<String> {
+        var texts = world.doubted[project]?[field] ?? []
+        if world.cabinet.profile(project).isSaving, let out = world.presses[project]?.changes[field] { texts.insert(out) }
+        return texts
+    }
+
     private func isPending(_ world: World, _ project: String, _ field: ProjectField) -> Bool {
-        let form = world.cabinet.profile(project)
-        return (form.isSaving || form.isUnsure) && world.presses[project]?.changes[field] != nil
+        !pending(world, project, field).isEmpty
     }
 
     /// Forgets what the person typed where the project now holds it.
     private func settleTyped(_ world: inout World, _ project: String) {
         guard let held = world.cabinet.profile(project).record?.words else { return }
         for (field, text) in world.typed[project] ?? [:] where ProjectWording.sent(field, text) == held[field] {
-            guard !isPending(world, project, field) || world.presses[project]?.changes[field] == held[field] else { continue }
+            guard pending(world, project, field).subtracting([held[field]]).isEmpty else { continue }
 
             // The space around a name is not sent, so the name that comes back is the one typed.
             if world.cabinet.profile(project).draft[field] == held[field] { world.typed[project]?[field] = nil }
@@ -401,7 +441,8 @@ struct ProjectCabinetModel: SimSpec {
             throw Sim.Violation("K3", "the form says nothing of a save of \(project)")
         }
         let isTrue = switch notice.kind {
-        case .saved: press.isApplied
+        // The same text pressed twice is there by the first press when only its reply was lost.
+        case .saved: press.isApplied || press.changes.allSatisfy { world.applied[project]?[$0]?.contains($1) == true }
         case .refused: !press.isApplied || !world.cabinet.profile(project).clashes.isEmpty
         case .unknown: world.cabinet.profile(project).isUnsure
         }
@@ -464,7 +505,7 @@ final class ProjectCabinetModelTests: XCTestCase {
             }
         }
         let outcomes = ["done", "refused", "lost", "notSent"]
-        let wanted = ["save", "saveOverClash", "resolved", "other", "opened", "archiveReadFailed"]
+        let wanted = ["save", "saveOverClash", "saveInDoubt", "resolved", "other", "opened", "archiveReadFailed"]
             + ["save", "act", "move"].flatMap { kind in outcomes.map { "\(kind) \($0)" } }
         for key in wanted where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key); reached \(seen.sorted { $0.key < $1.key })")

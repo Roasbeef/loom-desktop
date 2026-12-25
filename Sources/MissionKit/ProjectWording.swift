@@ -51,6 +51,7 @@ public enum ProjectWording {
     public static let savedWords = "Saved."
     public static let notSentWords = "The daemon is not connected, so nothing was sent."
     public static let lostWords = "No reply arrived, so it may have been saved. Reading the project again to see."
+    public static let busyWords = "The daemon was busy, so it may have been saved. Reading the project again to see."
     public static let conflictWords = "The project changed since it was read. Reading it again."
     public static let notHeldWords = "The project does not hold what you typed. Save again to send it."
 
