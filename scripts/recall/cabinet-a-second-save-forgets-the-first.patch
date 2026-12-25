@@ -1,0 +1,11 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -86,6 +86,7 @@ public struct ProjectProfile: Sendable, Equatable {
+         guard canSave, let record else { return nil }
+         let changes = changes
+         out = changes
++        unsure = [:]
+         asked = nil
+         notice = nil
+         return (record.revision, changes)

@@ -198,6 +198,8 @@ enum DebugDriver {
             model.isDispatching = false
             model.isAddingDaemon = false
             model.isCreatingProject = false
+            model.projectSheet = nil
+            model.archivingProject = nil
             model.actions.showsPeople = false
             try? await Task.sleep(for: .milliseconds(400))
             if let sheet = window?.attachedSheet { window?.endSheet(sheet) }
@@ -369,6 +371,21 @@ enum DebugDriver {
             // Sets what the open project's composer does: `projectmode ask` or `projectmode session`.
             guard let project = model.projectStates.first(where: { $0.id == model.projectSelection?.project }) else { reply = "not-found"; break }
             model.tell(project.summary, .mode(parts[1] == "session" ? .session : .ask))
+        case "projectdetails" where parts.count > 1:
+            // Opens a project's details, or writes one of its fields as typing would:
+            // `projectdetails <project>`, `projectdetails <project> instructions text`.
+            guard model.daemon(holdingProject: parts[1]) != nil else { reply = "not-found"; break }
+            guard parts.count > 2, let field = ProjectField(rawValue: parts[2]) else {
+                model.projectSheet = .details(project: parts[1])
+                break
+            }
+            let typed = line.split(separator: " ", maxSplits: 3).dropFirst(3).first.map(String.init) ?? ""
+            model.tellCabinet(ofProject: parts[1], .typed(project: parts[1], field, typed))
+        case "sessionproject" where parts.count > 1:
+            // Chooses a session's project from its context menu, which the driver cannot open:
+            // `sessionproject <session> <project>`, or no project to take it out.
+            guard let record = model.sessions.first(where: { $0.id == parts[1] }) else { reply = "not-found"; break }
+            model.place(record, in: parts.count > 2 ? parts[2] : nil)
         case "projectform" where parts.count > 1:
             // Writes the message of a project's new session as typing would.
             guard let project = model.projectStates.first(where: { $0.id == parts[1] })?.summary else { reply = "not-found"; break }
@@ -1134,7 +1151,9 @@ enum ProjectsSnapshot {
         }
         return [
             "selection": selection, "creating": model.isCreatingProject,
-            "pane": model.showsProjectPane,
+            "pane": model.showsProjectPane, "sheet": model.projectSheet?.id ?? "",
+            "problem": model.cabinetProblem?.problem.words ?? "",
+            "archived": model.daemons.flatMap { model.projectCabinets.cabinet($0.id).archive.rows ?? [] }.map(\.id),
             "cards": model.projectCards.map { card -> [String: Any] in
                 ["id": card.id, "name": card.name, "about": card.about, "words": card.words, "needing": card.needing]
             },
@@ -1146,6 +1165,7 @@ enum ProjectsSnapshot {
                 [
                     "id": project.id, "name": project.summary.name, "router": project.summary.routerSession ?? "",
                     "counts": project.summary.counts, "countWords": ProjectRule.countWords(project.summary),
+                    "keepsMembers": project.summary.keepsMembers, "about": project.summary.about ?? "",
                     "needing": ProjectRule.needing(project.summary), "read": project.page != nil,
                     "work": model.projectWork(project).map { section -> [String: Any] in
                         ["title": section.group.title, "count": section.items.count, "rows": section.items.map { ["id": $0.id, "title": $0.title, "detail": $0.detail] }]

@@ -319,8 +319,10 @@ public struct ProjectSummary: Sendable, Equatable, Identifiable {
     public let sessionCount: Int?
     /// Tickets waiting on a person by the engine's own rule.
     public let needsPerson: Int?
+    /// Whether the project is archived, or nil when the row said neither word.
+    public let isArchived: Bool?
 
-    init?(_ value: JSONValue) {
+    public init?(_ value: JSONValue) {
         guard let id = value["id"]?.string, !id.isEmpty, id.count <= 64 else { return nil }
         self.id = id
         workspace = ProjectText.safe(value["workspace"]?.string ?? "", limit: 1024)
@@ -336,6 +338,15 @@ public struct ProjectSummary: Sendable, Equatable, Identifiable {
         createdMs = value["created_ms"]?.natural
         sessionCount = value["session_count"]?.natural
         needsPerson = value["needs_person"]?.natural
+        isArchived = Self.isArchived(value["state"])
+    }
+
+    static func isArchived(_ state: JSONValue?) -> Bool? {
+        switch state?.string {
+        case "active"?: false
+        case "archived"?: true
+        default: nil
+        }
     }
 
     /// External text made safe, or nil when there is none to show.

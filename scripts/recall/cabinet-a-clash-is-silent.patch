@@ -1,0 +1,12 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -187,7 +187,7 @@ public struct ProjectProfile: Sendable, Equatable {
+             if ProjectWording.sent(field, draft[field]) == fresh.words[field] {
+                 clashes.remove(field)
+             } else if base?[field] != fresh.words[field] {
+-                clashes.insert(field)
++                clashes.remove(field)
+             }
+         }
+         record = fresh

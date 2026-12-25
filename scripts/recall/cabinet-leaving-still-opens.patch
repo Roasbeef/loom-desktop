@@ -1,0 +1,12 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectCabinet.swift
++++ b/Sources/LoomCore/ProjectCabinet.swift
+@@ -163,7 +163,7 @@ public struct ProjectCabinet: Sendable, Equatable {
+         case .acted(let project, let answer):
+             return acted(project, answer)
+         case .leave:
+-            opening = nil
++            break
+         case .place(let session, let from, let to):
+             return place(session, from: from, to: to)
+         case .placed(let session, let answer):

@@ -1,0 +1,12 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -176,7 +176,7 @@ public struct ProjectProfile: Sendable, Equatable {
+     private mutating func merge(_ fresh: ProjectRecord, pending: [ProjectField: Set<String>]) {
+         let base = record?.words
+         for field in ProjectField.allCases {
+-            let isPutBack = pending[field].map { !$0.contains(ProjectWording.sent(field, draft[field])) } ?? false
++            let isPutBack = false
+             let isTouched = isPutBack || (base.map { draft[field] != $0[field] } ?? false)
+             guard isTouched, draft[field] != fresh.words[field] else {
+                 draft[field] = fresh.words[field]

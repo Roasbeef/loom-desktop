@@ -354,5 +354,6 @@ struct SessionLifecycleMenuItems: View {
         Button("Move Session…") {
             if let record = model.currentRecord { model.askToMove(record) }
         }
+        if let record = model.currentRecord { SessionProjectMenu(model: model, record: record) }
     }
 }

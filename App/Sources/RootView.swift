@@ -30,6 +30,7 @@ struct RootView: View {
         .environment(\.controlActiveState, ProcessInfo.processInfo.environment["LOOM_FORCE_ACTIVE"] != nil ? .key : controlActiveState)
         #endif
         .modifier(SessionActionPresenter())
+        .modifier(ProjectPlacePresenter())
         .sheet(isPresented: $model.isDispatching) {
             DispatchSheet()
         }
@@ -362,6 +363,8 @@ private struct ProjectHeading: View {
                 if model.daemon(holdingProject: project.id)?.isRemote == false {
                     Button("Reveal in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: project.workspace) }
                 }
+                Divider()
+                ProjectPlaceMenuItems(model: model, project: project)
             }
         }
     }
@@ -412,6 +415,7 @@ private struct SessionContextMenu: ViewModifier {
             }
             Button("Share…") { model.actions.sharing = record }
             Button("Move…") { model.askToMove(record) }
+            SessionProjectMenu(model: model, record: record)
         }
     }
 }

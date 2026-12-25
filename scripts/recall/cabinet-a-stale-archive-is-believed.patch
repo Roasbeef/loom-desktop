@@ -1,0 +1,11 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectCabinet.swift
++++ b/Sources/LoomCore/ProjectCabinet.swift
+@@ -244,7 +244,6 @@ public struct ProjectCabinet: Sendable, Equatable {
+     private mutating func tookArchive(_ answer: Read<[ProjectSummary]>) -> [Effect] {
+         guard let was = archiveReading else { return [] }
+         archiveReading = nil
+-        if was == .outdated { return readArchive() }
+         switch answer {
+         case .held(let rows): archive = Archive(rows: rows, problem: nil)
+         case .failed(let words): archive.problem = words

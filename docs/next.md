@@ -60,8 +60,10 @@ They are `ProjectDesk` now, simulated from a keystroke to the numbers on the car
 ticket pane, the settings and the new-project sheet are older and still decide in the
 shell (`docs/core.md`, "Known gaps"); they are the next to move.
 
-Next here is PJ-14, once a daemon serves loom's protocol-change/138: the details editor
-needs a core value, because an update echoes a revision and can meet a conflict.
+PJ-14 is `ProjectCabinet`: a project's name, description and instructions, its archive, and which
+sessions are in it, over loom's protocol-change/138. The app shows none of it for a project of a
+daemon that does not send `session_count`. The new-project sheet offers to restore a folder's archived
+project only when the daemon's reply says so.
 
 ### The attention inbox port
 

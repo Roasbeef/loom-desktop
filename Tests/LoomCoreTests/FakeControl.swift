@@ -35,6 +35,8 @@ struct FakeControl: Equatable {
     var held: String?
     /// The Insights feed's half of the daemon: its flag, the sessions' copies and the allowance books.
     var insights = FakeInsights()
+    /// The projects as places: their words, their state and their sessions.
+    var projects = FakeProjects()
     static let pageSize = 2
 
     mutating func open() -> [String] {
@@ -102,6 +104,11 @@ struct FakeControl: Equatable {
             let isRepeat = posts[request] != nil
             if !isRepeat { posts[request] = command.body["text"]?.string ?? "" }
             return [Frames.envelope(replyTo: id, event: "posted", body: ["trigger": .string("tr-\(request)"), "repeated": .bool(isRepeat)])]
+        case let place where FakeProjects.commands.contains(place):
+            switch projects.receive(place, body: command.body) {
+            case .success(let body): return [Frames.envelope(replyTo: id, event: place, body: body)]
+            case .failure(let refusal): return [Frames.error(replyTo: id, code: refusal.code, message: refusal.message)]
+            }
         case "sessions.review":
             held = Frames.envelope(replyTo: id, event: "review", body: ["files": []])
             return []

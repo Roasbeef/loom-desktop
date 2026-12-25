@@ -1,0 +1,12 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -128,7 +128,7 @@ public struct ProjectProfile: Sendable, Equatable {
+     private mutating func doubt(_ sent: [ProjectField: String], _ words: String) {
+         for (field, text) in sent { unsure[field, default: []].insert(text) }
+         asked = sent
+-        notice = Notice(kind: .unknown, words: words)
++        notice = Notice(kind: .refused, words: words)
+     }
+ 
+     /// Takes a read of the project.
