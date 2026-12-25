@@ -529,7 +529,8 @@ def called(messages):
 
 
 def router_script(messages):
-    """The router accepts the first candidate it is offered."""
+    """The router accepts the first candidate it is offered. A post that holds "answer me" is
+    answered in words the first time, and accepted when it is offered again."""
     if messages and messages[-1].get("role") == "tool":
         yield from text_stream("Routed.")
         return
@@ -540,6 +541,10 @@ def router_script(messages):
             offered = content if isinstance(content, str) else " ".join(p.get("text", "") for p in content)
             break
     found = re.findall(r'"trigger":\s*"([^"]+)"', offered)
+    if found and "answer me" in offered and "reply" not in called(messages):
+        yield call(0, "reply", {"subject": found[0], "purpose": "answer", "text": "**Two** tickets are open. See [the site](javascript:alert)."})
+        yield chunk({}, "tool_calls")
+        return
     yield call(0, "route", {"items": [{"trigger": found[0] if found else "unknown", "action": "accept", "title": "Fix the retry loop"}]})
     yield chunk({}, "tool_calls")
 

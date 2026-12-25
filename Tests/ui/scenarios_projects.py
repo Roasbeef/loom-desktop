@@ -385,6 +385,14 @@ def a_projects_words_are_edited_and_it_is_archived_and_restored(c):
     c.app.cmd(f"projectdetails {pid} name Retry work")
     c.app.cmd(f"projectdetails {pid} instructions Prefer small commits.")
     wait_for(lambda: c.app.enabled("Save Details"), 5, "Save Details to arm")
+
+    # A daemon whose router takes a note has a field for it, which says where the note goes.
+    keeps_note = "decision_service" in held
+    if keeps_note:
+        c.app.see("Says which messages belong in this project")
+        c.app.cmd(f"projectdetails {pid} routing_note Retries and sweeps.")
+    else:
+        c.app.not_see("Says which messages belong in this project")
     shoot(c, "project-details")
 
     # Someone else writes the same field first. The form says so and writes nothing over it.
@@ -397,6 +405,7 @@ def a_projects_words_are_edited_and_it_is_archived_and_restored(c):
     c.app.see("^Saved", 15)
     now = raw(c, "projects.get", {"project": pid})
     check((now["name"], now["instructions"]) == ("Retry work", "Prefer small commits."), f"the daemon holds both: {now}")
+    check(not keeps_note or now["routing_note"] == "Retries and sweeps.", f"the daemon holds the note: {now}")
     c.app.press("Done")
     wait_for(lambda: any(s["title"] == "Retry work" for s in c.app.snap()["sidebar"]["Project"]), 15, "the new name in the sidebar")
     c.app.see("Prefer small commits")
@@ -412,7 +421,8 @@ def a_projects_words_are_edited_and_it_is_archived_and_restored(c):
     wait_for(lambda: c.app.snap()["projects"]["selection"] == f"project/{pid}", 30, "the restored project's page")
     check(c.app.snap()["projects"]["sheet"] == "", "the sheet gives way to the project")
 
-    raw(c, "projects.update", {"project": pid, "revision": now["revision"], "name": "project-ws", "instructions": ""})
+    back = {"project": pid, "revision": now["revision"], "name": "project-ws", "instructions": ""}
+    raw(c, "projects.update", back | ({"routing_note": ""} if keeps_note else {}))
 
 
 @scenario("PJ-14")
@@ -431,3 +441,38 @@ def a_session_is_put_in_a_project_and_taken_out(c):
     c.app.cmd(f"sessionproject {sid}")
     wait_for(lambda: sid not in [row["id"] for row in heading()["rows"]], 20, "the session to leave the project")
     check(c.app.snap()["projects"]["problem"] == "", "neither move was refused")
+
+
+def talk(c, pid):
+    return next(p["talk"] for p in c.app.snap()["projects"]["projects"] if p["id"] == pid)
+
+
+@scenario("PJ-16")
+def the_router_answers_on_the_projects_page_and_an_answered_request_becomes_work(c):
+    """A question is answered in the conversation, and asked for as work it becomes a ticket there."""
+    pid = project(c)
+    wait_for(lambda: any(each["id"] == pid for each in c.app.snap()["projects"]["cards"]), 30, "the project's card")
+    c.app.cmd(f"projectpick {pid}")
+    if wait_for(lambda: (r := talk(c, pid)["reading"]) and not r.startswith("unread") and r, 15, "the conversation") == "unserved":
+        return  # An older daemon keeps none, and the page draws the router's transcript.
+
+    sent = raw(c, "projects.post", {"project": pid, "request_id": "post-answer", "text": "answer me: what is left?"})["trigger"]
+
+    def post():
+        return next((e for e in talk(c, pid)["entries"] if e["kind"] == "post" and e["trigger"] == sent), None)
+
+    wait_for(lambda: (post() or {}).get("outcome") == "answered", TICKET_WAIT, "the router's answer")
+    said = [e["text"] for e in talk(c, pid)["entries"] if e["kind"] == "answer" and e["trigger"] == sent]
+    check(len(said) == 1, f"one answer to the request: {said}")
+    c.app.see("tickets are open", 10)
+    c.app.see("link not followed")
+    shoot(c, "project-talk-answered")
+
+    c.app.press("Make This Work")
+    made = wait_for(lambda: (post() or {}).get("ticket"), TICKET_WAIT, "the request to become a ticket")
+    wait_for(
+        lambda: any(e["kind"] == "ticket" and e["ticket"] == made for e in talk(c, pid)["entries"]),
+        TICKET_WAIT, "the ticket to need a person in the conversation",
+    )
+    c.app.see("needed you", 10)
+    shoot(c, "project-talk-work")
