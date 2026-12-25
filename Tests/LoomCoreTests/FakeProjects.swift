@@ -1,0 +1,95 @@
+@testable import LoomKit
+
+/// The simulated daemon's half of loom's protocol-change/138: each project's words behind a
+/// revision, its state, and which sessions are in it.
+///
+/// It is strict where the real daemon is. A write at an old revision is `conflict` and changes
+/// nothing. Words outside the bounds are a bare `bad_request`, as the catalogue answers them.
+/// An archived project takes no sessions. A session is in at most one project, and leaves only
+/// the one it is in. Its replies are the wire's own JSON, so the app's decoders read them.
+struct FakeProjects: Equatable {
+    struct Project: Equatable {
+        let id: String
+        var words: ProjectWords
+        var revision = 0
+        var isArchived = false
+        /// A ticket is being worked, so the project cannot be archived.
+        var isBusy = false
+    }
+
+    struct Refusal: Error, Equatable {
+        let code: String
+        var message = ""
+    }
+
+    static let commands: Set<String> = [
+        "projects.list", "projects.get", "projects.update", "projects.archive", "projects.restore",
+        "projects.add_session", "projects.remove_session",
+    ]
+
+    var projects: [Project] = []
+    /// The project each member session is in.
+    var members: [String: String] = [:]
+
+    mutating func receive(_ command: String, body: JSONValue) -> Result<JSONValue, Refusal> {
+        if command == "projects.list" {
+            let wantsArchived = body["state"]?.string == "archived"
+            return .success(["projects": .array(projects.filter { $0.isArchived == wantsArchived }.map(row))])
+        }
+        guard let id = body["project"]?.string, let index = projects.firstIndex(where: { $0.id == id }) else {
+            return .failure(Refusal(code: "not_found"))
+        }
+        switch command {
+        case "projects.update":
+            guard body["revision"]?.natural == projects[index].revision else {
+                return .failure(Refusal(code: "conflict", message: "the project changed since you read it; read it again"))
+            }
+            var words = projects[index].words
+            for field in ProjectField.allCases {
+                if let text = body[field.rawValue]?.string { words[field] = text }
+            }
+            guard Self.accepts(words) else { return .failure(Refusal(code: "bad_request")) }
+            projects[index].words = words
+            projects[index].revision += 1
+        case "projects.archive":
+            if projects[index].isBusy { return .failure(Refusal(code: "bad_request", message: "a ticket is still being worked")) }
+            projects[index].isArchived = true
+        case "projects.restore":
+            projects[index].isArchived = false
+        case "projects.add_session", "projects.remove_session":
+            let session = body["session"]?.string ?? ""
+            if command == "projects.add_session" {
+                guard !projects[index].isArchived else { return .failure(Refusal(code: "not_found")) }
+                members[session] = id
+            } else {
+                guard members[session] == id else { return .failure(Refusal(code: "not_found")) }
+                members[session] = nil
+            }
+            return .success(["project": .string(id), "session": .string(session)])
+        default:
+            break
+        }
+        return .success(record(projects[index]))
+    }
+
+    private static func accepts(_ words: ProjectWords) -> Bool {
+        ProjectField.allCases.allSatisfy { words[$0].utf8.count <= $0.limit }
+            && words.name.contains { !$0.isWhitespace } && !words.name.contains("\n")
+    }
+
+    private func row(_ project: Project) -> JSONValue {
+        [
+            "id": .string(project.id), "name": .string(project.words.name), "description": .string(project.words.description),
+            "state": .string(project.isArchived ? "archived" : "active"), "running": .bool(!project.isArchived),
+            "workspace": .string("/w/\(project.id)"), "session_count": .int(Int64(members.values.filter { $0 == project.id }.count)),
+            "counts": .object([:]),
+        ]
+    }
+
+    private func record(_ project: Project) -> JSONValue {
+        var body = row(project).members ?? [:]
+        body["instructions"] = .string(project.words.instructions)
+        body["revision"] = .int(Int64(project.revision))
+        return .object(body)
+    }
+}

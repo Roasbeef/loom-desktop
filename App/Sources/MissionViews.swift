@@ -35,6 +35,9 @@ struct CommandPalette: View {
             .init(id: "newproject", title: "New Project", subtitle: "Make a project for a folder", icon: "folder.badge.plus", liveness: nil, hint: nil) {
                 model.isCreatingProject = true
             },
+            .init(id: "archivedprojects", title: "Archived Projects", subtitle: "Restore a project", icon: "archivebox", liveness: nil, hint: nil) {
+                model.projectSheet = .archive
+            },
             .init(id: "connect", title: "Connect a Daemon", subtitle: "Reach a daemon on another machine", icon: "network", liveness: nil, hint: "⇧⌘N") {
                 model.daemonSuggestion = nil
                 model.isAddingDaemon = true

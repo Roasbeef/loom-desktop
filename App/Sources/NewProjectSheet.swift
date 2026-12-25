@@ -16,6 +16,8 @@ struct NewProjectSheet: View {
     private enum Step: Equatable {
         case folder
         case settings(project: String)
+        /// The folder's project was archived, so nothing was made and nothing runs.
+        case archived(project: String, on: String)
     }
 
     @State private var step = Step.folder
@@ -43,6 +45,10 @@ struct NewProjectSheet: View {
             switch step {
             case .folder: folderStep
             case .settings: settingsStep
+            case .archived(let project, let id):
+                if let daemon = model.daemons.first(where: { $0.id == id }) {
+                    ArchivedFolderStep(daemon: daemon, project: project) { dismiss() }
+                }
             }
             if let problem {
                 Text(verbatim: problem).font(Theme.caption).foregroundStyle(Theme.failure)
@@ -102,6 +108,10 @@ struct NewProjectSheet: View {
             defer { isWorking = false }
             do {
                 let created = try await control.createProject(workspace: folder, name: name)
+                if created.isArchived == true {
+                    step = .archived(project: created.project, on: daemon.id)
+                    return
+                }
                 existed = daemon.projects.contains { $0.id == created.project }
                 made = daemon
                 await daemon.readProjectsNow()

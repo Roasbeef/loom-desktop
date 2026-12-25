@@ -1,0 +1,12 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -186,7 +186,7 @@ public struct ProjectProfile: Sendable, Equatable {
+             // The space around a name is not sent, so it is no edit of its own.
+             if ProjectWording.sent(field, draft[field]) == fresh.words[field] {
+                 clashes.remove(field)
+-            } else if base?[field] != fresh.words[field] {
++            } else if base.map({ ProjectWording.sent(field, draft[field]) != $0[field] }) ?? true, base?[field] != fresh.words[field] {
+                 clashes.insert(field)
+             }
+         }

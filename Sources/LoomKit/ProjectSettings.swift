@@ -13,12 +13,16 @@ public struct ProjectCreated: Sendable, Equatable {
     public let project: String
     public let workspace: String
     public let routerSession: String?
+    /// Whether the folder's project was already there and is archived, in which case the
+    /// daemon answered with it and did not start it. Nil when the daemon did not say.
+    public let isArchived: Bool?
 
     init?(_ value: JSONValue) {
         guard let project = value["project"]?.string, !project.isEmpty else { return nil }
         self.project = project
         workspace = ProjectText.safe(value["workspace"]?.string ?? "", limit: 1024)
         routerSession = value["router_session"]?.string
+        isArchived = ProjectSummary.isArchived(value["state"])
     }
 }
 

@@ -1,0 +1,190 @@
+import XCTest
+@testable import LoomKit
+import LoomShell
+
+/// The commands of loom's protocol-change/138 against a real loomd, started with its own state
+/// directory and port. It runs only when `LOOMD_BIN` names a daemon binary, and it skips on a
+/// daemon that does not serve them.
+///
+/// It checks what `FakeProjects` assumes: that a write at an old revision is `conflict`, which
+/// refusals carry a sentence, that an archived project leaves one list for the other and comes
+/// back, and that a session's row names its project.
+final class ProjectContractTests: XCTestCase {
+    func testAProjectIsNamedArchivedRestoredAndGivenASession() async throws {
+        let running = try ContractDaemon.launch(port: 17760)
+        defer { running.stop() }
+        let (host, control) = try await running.connect()
+        defer { Task { await host.stop() } }
+        try running.makeRepository()
+
+        let made = try await control.createProject(workspace: running.workspace.path, name: "loom")
+        let listed = try await control.projects()
+        guard listed.first?.keepsMembers == true else { throw XCTSkip("this loomd does not serve projects.get") }
+        XCTAssertEqual(listed.map(\.name), ["loom"])
+        XCTAssertEqual(listed.first?.isArchived, false)
+
+        // The words, and the revision that guards them.
+        let first = try await control.project(made.project)
+        XCTAssertEqual(first.words, ProjectWords(name: "loom"))
+        let words = "Be brief.\n\tUse tabs, \u{e9}."
+        let second = try await control.updateProject(made.project, revision: first.revision, changes: [.name: "Loom", .instructions: words])
+        XCTAssertEqual(second.words, ProjectWords(name: "Loom", instructions: words))
+        XCTAssertGreaterThan(second.revision, first.revision)
+        await refused("conflict") { _ = try await control.updateProject(made.project, revision: first.revision, changes: [.name: "Late"]) }
+        await refused("bad_request") { _ = try await control.updateProject(made.project, revision: second.revision, changes: [.name: " "]) }
+
+        // A field at its bound is taken, and one byte more is not.
+        let full = String(repeating: "x", count: ProjectField.instructions.limit)
+        let third = try await control.updateProject(made.project, revision: second.revision, changes: [.instructions: full])
+        XCTAssertEqual(third.words.instructions, full)
+        await refused("bad_request") { _ = try await control.updateProject(made.project, revision: third.revision, changes: [.instructions: full + "x"]) }
+        let cleared = try await control.updateProject(made.project, revision: third.revision, changes: [.instructions: ""])
+        XCTAssertEqual(cleared.words, ProjectWords(name: "Loom"))
+
+        // An ordinary session goes in and comes out, and its row says so.
+        let session = try await control.createSession(
+            requestKey: UUID().uuidString, workspace: running.workspace.path, name: "work", configuration: running.config.path
+        )
+        try await control.addSession(session.id, toProject: made.project)
+        try await control.addSession(session.id, toProject: made.project)
+        let member = try await control.listSessions().first { $0.id == session.id }
+        XCTAssertEqual(member?.membership, made.project)
+        XCTAssertNil(member?.standing)
+        try await control.removeSession(session.id, fromProject: made.project)
+        let left = try await control.listSessions().first { $0.id == session.id }
+        XCTAssertNil(left?.membership)
+        await refused("not_found") { try await control.removeSession(session.id, fromProject: made.project) }
+        if let router = made.routerSession {
+            await refused("bad_request") { try await control.addSession(router, toProject: made.project) }
+        }
+
+        // An archived project is on the other list, takes no sessions, and is what its folder
+        // answers with until it is restored.
+        let archived = try await control.archiveProject(made.project)
+        XCTAssertEqual(archived.isArchived, true)
+        let active = try await control.projects()
+        XCTAssertEqual(active, [])
+        let shelf = try await control.archivedProjects()
+        XCTAssertEqual(shelf.map(\.name), ["Loom"])
+        await refused("not_found") { try await control.addSession(session.id, toProject: made.project) }
+        let again = try await control.createProject(workspace: running.workspace.path, name: "other")
+        XCTAssertEqual(again.project, made.project)
+        XCTAssertNotEqual(again.isArchived, false, "the folder's project is archived, or the daemon does not say")
+
+        let restored = try await control.restoreProject(made.project)
+        XCTAssertEqual(restored.isArchived, false)
+        XCTAssertEqual(restored.words.name, "Loom")
+        let back = try await control.projects()
+        XCTAssertEqual(back.map(\.id), [made.project])
+        let empty = try await control.archivedProjects()
+        XCTAssertEqual(empty, [])
+        await control.close()
+    }
+
+    private func refused(_ wanted: String, line: UInt = #line, _ act: () async throws -> Void) async {
+        do {
+            try await act()
+            XCTFail("the daemon took what it should refuse as \(wanted)", line: line)
+        } catch LoomError.server(let code, _, _) {
+            XCTAssertEqual(code, wanted, line: line)
+        } catch {
+            XCTFail("\(error)", line: line)
+        }
+    }
+}
+
+/// One loomd of a contract test's own, with nothing of the operator's.
+struct ContractDaemon {
+    let process: Process
+    let root: URL
+    let state: URL
+    let workspace: URL
+    let config: URL
+
+    static func launch(port: Int) throws -> ContractDaemon {
+        guard let binary = ProcessInfo.processInfo.environment["LOOMD_BIN"] else { throw XCTSkip("set LOOMD_BIN=<loomd>") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("loom-contract-\(UUID().uuidString)")
+        let state = root.appendingPathComponent("state")
+        let home = root.appendingPathComponent("home")
+        let workspace = root.appendingPathComponent("ws")
+        for directory in [state, home, workspace] { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        let config = root.appendingPathComponent("loom.toml")
+        try """
+        [models.fake]
+        dialect = "openai"
+        base_url = "http://127.0.0.1:1/v1"
+        api_key_env = "FAKE_KEY"
+        model_id = "fake"
+        thinking = "unsupported"
+        context_window = 200000
+        max_output_tokens = 4096
+
+        [roles]
+        main = ["fake"]
+        """.write(to: config, atomically: true, encoding: .utf8)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: binary)
+        process.arguments = ["--config", config.path, "--state-dir", state.path, "--bind", "127.0.0.1:\(port)"]
+
+        // A checkout's daemon looks for its sandbox helper in the working directory, so it is named beside the binary.
+        let helper = URL(fileURLWithPath: binary).deletingLastPathComponent().appendingPathComponent("loom-exec")
+        if FileManager.default.isExecutableFile(atPath: helper.path) { process.arguments? += ["--helper", helper.path] }
+        var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("LOOM_") }
+        environment["HOME"] = home.path
+        environment["FAKE_KEY"] = "placeholder"
+        process.environment = environment
+        let log = root.appendingPathComponent("loomd.log")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: log)
+        process.standardOutput = handle
+        process.standardError = handle
+        try process.run()
+        return ContractDaemon(process: process, root: root, state: state, workspace: workspace, config: config)
+    }
+
+    func stop() {
+        if !process.isRunning, let text = try? String(contentsOf: root.appendingPathComponent("loomd.log"), encoding: .utf8) {
+            print("loomd ended early:\n" + text.split(separator: "\n").suffix(12).joined(separator: "\n"))
+        }
+        if process.isRunning { process.terminate() }
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Gives the workspace one commit, which a project's folder needs.
+    func makeRepository() throws {
+        try "x\n".write(to: workspace.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        for arguments in [["init", "-q", "-b", "main"], ["add", "a.txt"], ["commit", "-q", "-m", "seed"]] {
+            let git = Process()
+            git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            git.arguments = ["-C", workspace.path, "-c", "user.name=loom", "-c", "user.email=loom@example.com"] + arguments
+            try git.run()
+            git.waitUntilExit()
+            XCTAssertEqual(git.terminationStatus, 0, "git \(arguments.first ?? "")")
+        }
+    }
+
+    /// The owner's control connection, once the daemon answers.
+    func connect() async throws -> (DaemonHost, ControlClient) {
+        for _ in 0..<100 where (try? DaemonDiscovery.discover(root: state)) == nil {
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let state = state
+        let host = DaemonHost(open: {
+            let endpoint = try DaemonDiscovery.discover(root: state)
+            return (endpoint, WebSocket(url: try endpoint.url(path: "/v2/control"), bearer: endpoint.token))
+        })
+        await host.start()
+        for await output in host.outputs {
+            if case .state(.connected) = output { break }
+        }
+        let control = ControlClient(exchange: host)
+        var answered = false
+        for _ in 0..<40 where !answered {
+            answered = (try? await control.status()) != nil
+            if !answered { try await Task.sleep(for: .milliseconds(500)) }
+        }
+        XCTAssertTrue(answered, "the daemon never answered status")
+        return (host, control)
+    }
+}

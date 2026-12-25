@@ -1,0 +1,11 @@
+# test: ProjectCabinetModelTests
+--- a/Sources/LoomCore/ProjectProfile.swift
++++ b/Sources/LoomCore/ProjectProfile.swift
+@@ -104,7 +104,6 @@ public struct ProjectProfile: Sendable, Equatable {
+             // A read can pass this reply and show a later change. It has been taken with this
+             // save in mind, so the older record is left out.
+             if record.map({ $0.revision <= fresh.revision }) ?? true {
+-                hold(sent)
+                 merge(fresh, pending: sent.mapValues { [$0] })
+             }
+             notice = clashes.isEmpty ? Notice(kind: .saved, words: ProjectWording.savedWords) : clashNotice

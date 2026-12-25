@@ -355,6 +355,9 @@ final class DaemonConnection: Identifiable {
         }
     }
 
+    /// Told each time the active projects were read, changed or not.
+    @ObservationIgnored var projectsListed: (([ProjectSummary]) -> Void)?
+
     /// Reads the projects now, for a pane that has just acted on a ticket.
     func readProjectsNow() async {
         guard let control else { return }
@@ -387,6 +390,7 @@ final class DaemonConnection: Identifiable {
             next.append(ProjectState(summary: summary, page: page))
         }
         if projects != next { projects = next }
+        projectsListed?(listed)
     }
 
     /// Reads the attention feed now, for a pane that has just settled a find.
@@ -623,7 +627,16 @@ final class DaemonConnection: Identifiable {
 @MainActor
 @Observable
 final class AppModel {
-    private(set) var daemons: [DaemonConnection] = []
+    private(set) var daemons: [DaemonConnection] = [] {
+        didSet {
+            for daemon in daemons where daemon.projectsListed == nil {
+                daemon.projectsListed = { [weak self, weak daemon] rows in
+                    guard let self, let daemon else { return }
+                    tellCabinet(daemon, .listed(rows))
+                }
+            }
+        }
+    }
 
     /// The one place a background read is started, for every view and model that polls.
     let reads = ReadHost()
@@ -1101,6 +1114,15 @@ final class AppModel {
     /// The composer of each project's page. It outlives the page, so a message half written,
     /// or a request that is out, survives a move to another one.
     let projectDesks = ProjectDeskHost()
+
+    /// Each daemon's projects as places: their words, their archive and their sessions.
+    let projectCabinets = ProjectCabinetHost()
+
+    /// The sheet about a project that is open.
+    var projectSheet: ProjectPlaceSheet?
+
+    /// The project whose archiving waits for a yes.
+    var archivingProject: ProjectSummary?
 
     /// Whether the new-project sheet is open.
     var isCreatingProject = false

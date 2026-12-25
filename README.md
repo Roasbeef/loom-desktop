@@ -27,10 +27,10 @@ It is an early exploration, and it does not match the web UI yet. [docs/parity.m
 
 | Native state | Rows | Meaning |
 | --- | --- | --- |
-| `yes` | 260 | A UI scenario proves it against a real daemon. |
+| `yes` | 261 | A UI scenario proves it against a real daemon. |
 | `code` | 47 | Implemented, with no scenario yet. |
 | `partial` | 18 | Part of it exists. |
-| `no` | 26 | Absent. Some are deliberate differences. |
+| `no` | 25 | Absent. Some are deliberate differences. |
 
 The last full run with the screen unlocked passed 133 of 136 scenarios. Two failures were known (`evolution_tab_reads_the_board_and_core` presses a control that does nothing after certain earlier scenarios, and the inbox headline check predates counting saved sessions); the third, a 3.8% pixel difference in one baseline, passed on its own. On a locked screen 22 scenarios report `blocked`, so the rows they alone cover rest on a run made with the screen unlocked.
 

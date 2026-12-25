@@ -26,6 +26,7 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `Readers` | `LoomCore/Readers.swift` | which background reads are due, within the daemon's budgets | `LoomShell/ReadHost`; the thread pane, the update cards, the rail, an ask's record, the jobs tab and the side question hold surfaces there |
 | `DispatchForm` | `LoomCore/DispatchForm.swift` | the new-session form's rules and its idempotency key | `DispatchSheet`; a project's page, inside its `ProjectDesk` |
 | `ProjectDesk` | `LoomCore/ProjectDesk.swift` | a project page's composer: when a request is posted and under which id, what is said of it, what stays typed, whether a session it started takes the window, and that a declined message is queued once | `LoomShell/ProjectDeskHost`, one desk per project |
+| `ProjectCabinet`, with a `ProjectProfile` for each project | `LoomCore/ProjectCabinet.swift`, `ProjectProfile.swift` | what a person does to a daemon's projects: what a save of a project's words sends and at which revision, what a conflict or a lost reply means, what stays typed when someone else writes, archive and restore, which project a session is in, when a read already out is made again, and when a restored project takes the window | `LoomShell/ProjectCabinetHost`, one cabinet per daemon |
 
 A core value has no `async`, no clock, no timer and no OS call. `scripts/core-purity.sh` fails
 `make test` if anything under `Sources/LoomCore` (and `LoomKit/ControlLane.swift`) names one, as
@@ -42,7 +43,7 @@ daemon has pushed a frame to the lane and 5 s after (section 8, "Timeouts").
 
 | Component | In a simulation |
 | --- | --- |
-| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
+| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
 | a socket | a FIFO of frames with faults at both ends |
 | the daemon | `FakeDaemon` (session half), `FakeControl` (control half), strict where the real one is |
 | the clock | virtual: moves only on a generated tick or a jump to `nextDue` |
@@ -80,6 +81,7 @@ and clearing fault bits while the same rule keeps failing.
 | `DispatchFormModel` | create reply lost, worktree ignored, first prompt lost, create refused |
 | `ProjectDeskModel` | post reply lost, post lost before it arrives, post refused, no daemon connected, first prompt lost; what is posted becomes tickets that the page and its card are built from |
 | `CourierModel` | the reply lost after the message arrived, the message lost, refused, no daemon connected, a ticket gone between two keystrokes, a stop that fails |
+| `ProjectCabinetModel` | reply lost after apply, command lost, refused, no daemon connected, another writer, `unavailable` of an archive or a save that then finishes, a failed read; an answer may pass another's, and `FakeProjects` replies in the wire's JSON |
 
 ## Rules
 
@@ -122,6 +124,11 @@ The rest are this app's:
   requeue of a message are out at a time (J4), what the page says of a request is true of the daemon (J5), a new
   session takes the window only from the page it was started on (J6), and the page lists every ticket once with a
   card that counts them (J7).
+- K1 to K7 (`ProjectCabinetModelTests`): what is typed about a project stays until the daemon holds it (K1), a
+  save replaces someone else's change only after the form has said so (K2), what the form says of a save is true
+  of the daemon (K3), one of each read, save, act and move is out at a time (K4), the archive and the forms end
+  up as the daemon is (K5), a restored project takes the window only from a person who is still there (K6), and
+  an act that failed is said (K7).
 - S1 to S3 (`InsightsFeedModelTests`): a card's records are read once for each time it is opened, never while the
   page is closed and never for a card nobody opened (S1); a read of records shares the daemon's one place in
   flight and its spacing with the page's reads, which G1 holds (S2); a refusal of the records is words in the
@@ -205,6 +212,9 @@ change that makes the harness miss a patch is a regression.
   the confirmation, what a lost reply to an act means, when changes are read again), a project's settings
   (`ProjectSettingsView`: what a save at a stale revision does) and the new-project sheet (`NewProjectSheet`: create,
   then read, then save). The simulation sees none of them; the UI scenarios do.
+- A poll of the project list that was out when a project was archived can land after it, so the project shows
+  again until the next poll. The list is read by `DaemonConnection.refreshProjects`, which keeps no order between
+  two reads.
 
 - `AppCore`'s inputs are gathered from observed models, so a change is reported one main-actor turn later,
   as the old observation reported it. Feeding each input to the core where it changes would touch every

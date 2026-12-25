@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from loomui import BASE, wait_for
-from scenarios import check, scenario
+from scenarios import WORKSPACE, check, scenario
 
 TICKET_WAIT = 90
 
@@ -356,3 +356,78 @@ def a_session_started_on_a_projects_page_is_listed_in_the_project(c):
     check(sid in [row["id"] for row in heading["rows"]], f"the sidebar lists it under its project: {heading}")
     entry = next(p for p in c.app.snap()["projects"]["projects"] if p["id"] == pid)
     check(any(row["id"] == f"session/{sid}" for s in entry["work"] for row in s["rows"]), f"the project's work lists it: {entry['work']}")
+
+
+def keeps_members(c, pid):
+    """Skips on a daemon from before loom's protocol-change/138, which serves none of this."""
+    from loomui import Unproven
+
+    entry = wait_for(lambda: next((p for p in c.app.snap()["projects"]["projects"] if p["id"] == pid), None), 30, "the project in the list")
+    if not entry["keepsMembers"]:
+        raise Unproven("the daemon does not serve projects.get and the commands beside it")
+
+
+@scenario("PJ-14")
+def a_projects_words_are_edited_and_it_is_archived_and_restored(c):
+    """A project is renamed and given instructions, leaves the list when archived, and opens when restored."""
+    made = raw(c, "projects.create", {"workspace": str(BASE / "project-ws"), "name": "project-ws"})
+    pid = made["project"]
+    raw(c, "projects.restore", {"project": pid}) if made.get("state") == "archived" else None
+    keeps_members(c, pid)
+    held = raw(c, "projects.get", {"project": pid})
+
+    # The page's Context leads to the editor, which holds what the daemon holds.
+    c.app.cmd(f"projectpick {pid}")
+    c.app.cmd("projectpane Context")
+    c.app.press("Edit Details\u2026")
+    c.app.see("Every session of the project that starts from now on")
+    check(not c.app.enabled("Save Details"), "nothing was changed, so nothing can be saved")
+    c.app.cmd(f"projectdetails {pid} name Retry work")
+    c.app.cmd(f"projectdetails {pid} instructions Prefer small commits.")
+    wait_for(lambda: c.app.enabled("Save Details"), 5, "Save Details to arm")
+    shoot(c, "project-details")
+
+    # Someone else writes the same field first. The form says so and writes nothing over it.
+    raw(c, "projects.update", {"project": pid, "revision": held["revision"], "instructions": "Prefer large commits."})
+    c.app.press("Save Details")
+    c.app.see("The instructions changed elsewhere", 15)
+    check(raw(c, "projects.get", {"project": pid})["instructions"] == "Prefer large commits.", "nothing was replaced yet")
+    shoot(c, "project-details-clash")
+    c.app.press("Save Details")
+    c.app.see("^Saved", 15)
+    now = raw(c, "projects.get", {"project": pid})
+    check((now["name"], now["instructions"]) == ("Retry work", "Prefer small commits."), f"the daemon holds both: {now}")
+    c.app.press("Done")
+    wait_for(lambda: any(s["title"] == "Retry work" for s in c.app.snap()["sidebar"]["Project"]), 15, "the new name in the sidebar")
+    c.app.see("Prefer small commits")
+
+    # Archiving asks once, and the project moves from one list to the other.
+    c.app.press("Archive Project\u2026")
+    c.app.press("Archive Project")
+    wait_for(lambda: all(p["id"] != pid for p in c.app.snap()["projects"]["projects"]), 30, "the project to leave the list")
+    c.app.menu("Archived Projects\u2026")
+    wait_for(lambda: pid in c.app.snap()["projects"]["archived"], 15, "the project among the archived ones")
+    shoot(c, "projects-archived")
+    c.app.press("Restore Retry work")
+    wait_for(lambda: c.app.snap()["projects"]["selection"] == f"project/{pid}", 30, "the restored project's page")
+    check(c.app.snap()["projects"]["sheet"] == "", "the sheet gives way to the project")
+
+    raw(c, "projects.update", {"project": pid, "revision": now["revision"], "name": "project-ws", "instructions": ""})
+
+
+@scenario("PJ-14")
+def a_session_is_put_in_a_project_and_taken_out(c):
+    """A session from another folder joins a project from its menu, is listed there, and leaves again."""
+    pid = project(c)
+    keeps_members(c, pid)
+    sid = c.app.dispatch("Session for a project demo", WORKSPACE)
+
+    def heading():
+        return next(s for s in c.app.snap()["sidebar"]["Project"] if s["project"] == pid)
+
+    check(sid not in [row["id"] for row in heading()["rows"]], "it starts outside the project")
+    c.app.cmd(f"sessionproject {sid} {pid}")
+    wait_for(lambda: sid in [row["id"] for row in heading()["rows"]], 20, "the session under its project")
+    c.app.cmd(f"sessionproject {sid}")
+    wait_for(lambda: sid not in [row["id"] for row in heading()["rows"]], 20, "the session to leave the project")
+    check(c.app.snap()["projects"]["problem"] == "", "neither move was refused")
