@@ -34,6 +34,8 @@ struct FakeProjects: Equatable {
     var talk: FakeTalk? = FakeTalk()
     /// How many reads of the conversation fail before one succeeds.
     var talkFailures = 0
+    /// Whether the daemon keeps a routing note. An older one refuses the field.
+    var keepsNote = true
 
     mutating func receive(_ command: String, body: JSONValue) -> Result<JSONValue, Refusal> {
         if command == "projects.list" {
@@ -56,6 +58,7 @@ struct FakeProjects: Equatable {
             guard body["revision"]?.natural == projects[index].revision else {
                 return .failure(Refusal(code: "conflict", message: "the project changed since you read it; read it again"))
             }
+            guard keepsNote || body["routing_note"] == nil else { return .failure(Refusal(code: "bad_request")) }
             var words = projects[index].words
             for field in ProjectField.allCases {
                 if let text = body[field.rawValue]?.string { words[field] = text }
@@ -101,6 +104,10 @@ struct FakeProjects: Equatable {
     private func record(_ project: Project) -> JSONValue {
         var body = row(project).members ?? [:]
         body["instructions"] = .string(project.words.instructions)
+        if keepsNote {
+            body["routing_note"] = .string(project.words.routingNote)
+            body["decision_service"] = "hosted"
+        }
         body["revision"] = .int(Int64(project.revision))
         return .object(body)
     }

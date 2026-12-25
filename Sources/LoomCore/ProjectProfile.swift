@@ -1,7 +1,7 @@
 import LoomKit
 import MissionKit
 
-/// The form for a project's name, description and instructions, as a value.
+/// The form for a project's name, description, instructions and routing note, as a value.
 ///
 /// The daemon keeps a revision and refuses a write made at an old one, so nothing is lost by
 /// accident on its side. What the form owes a person is the other half: a read that arrives
@@ -43,9 +43,10 @@ public struct ProjectProfile: Sendable, Equatable {
 
     /// What a save would send: each field that differs from what the project holds.
     public var changes: [ProjectField: String] {
-        guard let held = record?.words else { return [:] }
+        guard let record else { return [:] }
+        let held = record.words
         var changes: [ProjectField: String] = [:]
-        for field in ProjectField.allCases where draft[field] != held[field] {
+        for field in record.fields where draft[field] != held[field] {
             let text = ProjectWording.sent(field, draft[field])
             if text != held[field] { changes[field] = text }
         }
@@ -66,7 +67,7 @@ public struct ProjectProfile: Sendable, Equatable {
 
     mutating func type(_ field: ProjectField, _ text: String) {
         // Before the first read there is nothing to edit, and no field is drawn.
-        guard let record else { return }
+        guard let record, record.fields.contains(field) else { return }
         draft[field] = text
         if ProjectWording.sent(field, text) == record.words[field] { clashes.remove(field) }
         if notice?.kind == .saved { notice = nil }
@@ -181,12 +182,13 @@ public struct ProjectProfile: Sendable, Equatable {
     /// Takes a fresh record: a field the person changed keeps what they typed, every other
     /// field takes what the project holds now. A text put back as it was while a `pending`
     /// save carried another is a change too, since the project may no longer hold it.
+    /// A field the daemon does not keep, as after an older one took its place, has nothing to say.
     private mutating func merge(_ fresh: ProjectRecord, pending: [ProjectField: Set<String>]) {
         let base = record?.words
         for field in ProjectField.allCases {
             let isPutBack = pending[field].map { !$0.contains(ProjectWording.sent(field, draft[field])) } ?? false
             let isTouched = isPutBack || (base.map { draft[field] != $0[field] } ?? false)
-            guard isTouched, draft[field] != fresh.words[field] else {
+            guard isTouched, fresh.fields.contains(field), draft[field] != fresh.words[field] else {
                 draft[field] = fresh.words[field]
                 clashes.remove(field)
                 continue

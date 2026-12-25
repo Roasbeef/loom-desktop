@@ -9,6 +9,7 @@ public enum ProjectWording {
         case .name: "Name"
         case .description: "Description"
         case .instructions: "Instructions"
+        case .routingNote: "Routing note"
         }
     }
 
@@ -18,8 +19,24 @@ public enum ProjectWording {
         "Every session of the project that starts from now on is given these, the router and the workers too. "
         + "A session that has already started keeps what it was given."
 
+    /// Who reads the routing note, and where it goes. An owner writes it for the router, so the
+    /// form says when it leaves the daemon's machine before they do.
+    public static func routingNote(_ reader: ProjectNoteReader) -> String {
+        let use = "Says which messages belong in this project."
+        switch reader {
+        case .router:
+            return "\(use) The project's router reads it. A verdict run with Jev also sends it to Jev's service."
+        case .hosted:
+            return "\(use) It is sent to Jev's service with each message to be sorted, and the project's router reads it."
+        case .local:
+            return "\(use) A service on the daemon's machine reads it with each message to be sorted, and so does the project's router."
+        case .unknown:
+            return "\(use) The project's router reads it, and the daemon may send it to a service this app does not know."
+        }
+    }
+
     /// A typed text as it is sent. A name is one line, so the space around it is dropped. The
-    /// other two are the owner's prose and go as they are.
+    /// others are the owner's prose and go as they are.
     public static func sent(_ field: ProjectField, _ typed: String) -> String {
         field == .name ? typed.trimmingCharacters(in: .whitespacesAndNewlines) : typed
     }

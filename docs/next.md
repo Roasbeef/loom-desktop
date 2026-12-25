@@ -69,6 +69,9 @@ The conversation with a project's router (loom's protocol-change/139) is read by
 its host, and no view draws it yet. The project page still shows the router's transcript, which stays
 as the fallback for a daemon that does not know `projects.conversation`.
 
+The details form also edits a project's routing note, and says from `decision_service` where the note
+goes. A daemon whose record has no `decision_service` keeps no note, so its form has no such field.
+
 ### The attention inbox port
 
 The web view's attention inbox (Loom #1316) is ported in two PRs:

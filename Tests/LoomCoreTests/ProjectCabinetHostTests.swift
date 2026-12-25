@@ -203,4 +203,16 @@ final class ProjectProfileTests: XCTestCase {
         XCTAssertNil(form.notice)
         XCTAssertFalse(form.canSave)
     }
+
+    /// An older daemon took the place of the one the form was read from.
+    func testANoteTheDaemonNoLongerKeepsIsNeitherSentNorCalledAClash() throws {
+        var form = ProjectProfile()
+        form.adopt(try XCTUnwrap(ProjectRecord(["id": "p", "name": "x", "revision": 0, "routing_note": "Sweeps.", "decision_service": .null])))
+        form.type(.routingNote, "Sweeps and leases.")
+        XCTAssertEqual(form.changes, [.routingNote: "Sweeps and leases."])
+        form.adopt(try XCTUnwrap(ProjectRecord(["id": "p", "name": "x", "revision": 1])))
+        XCTAssertEqual(form.changes, [:])
+        XCTAssertEqual(form.clashes, [])
+        XCTAssertFalse(form.canSave)
+    }
 }

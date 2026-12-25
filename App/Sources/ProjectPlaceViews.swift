@@ -182,7 +182,7 @@ struct SessionProjectMenu: View {
 
 // MARK: Details
 
-/// The editor for a project's name, description and instructions.
+/// The editor for what an owner writes about a project.
 struct ProjectDetailsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -248,6 +248,14 @@ struct ProjectDetailsSheet: View {
                 .accessibilityLabel("Project instructions")
             Text(ProjectWording.instructionsNote).font(Theme.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        if let reader = profile.record?.noteReader {
+            labelled(.routingNote) {
+                TextField("What belongs in this project", text: field(.routingNote), axis: .vertical)
+                    .textFieldStyle(.roundedBorder).lineLimit(2...5).accessibilityLabel("Project routing note")
+                Text(verbatim: ProjectWording.routingNote(reader)).font(Theme.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

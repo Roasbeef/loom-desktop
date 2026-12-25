@@ -41,6 +41,17 @@ final class ProjectContractTests: XCTestCase {
         let cleared = try await control.updateProject(made.project, revision: third.revision, changes: [.instructions: ""])
         XCTAssertEqual(cleared.words, ProjectWords(name: "Loom"))
 
+        // The routing note, on a daemon that keeps one. This one names no service.
+        if cleared.noteReader != nil {
+            XCTAssertEqual(cleared.noteReader, .router)
+            let noted = try await control.updateProject(made.project, revision: cleared.revision, changes: [.routingNote: "Sweeps.\nNot \u{e9}."])
+            XCTAssertEqual(noted.words.routingNote, "Sweeps.\nNot \u{e9}.")
+            let long = String(repeating: "x", count: ProjectField.routingNote.limit)
+            let most = try await control.updateProject(made.project, revision: noted.revision, changes: [.routingNote: long])
+            XCTAssertEqual(most.words.routingNote, long)
+            await refused("bad_request") { _ = try await control.updateProject(made.project, revision: most.revision, changes: [.routingNote: long + "x"]) }
+        }
+
         // An ordinary session goes in and comes out, and its row says so.
         let session = try await control.createSession(
             requestKey: UUID().uuidString, workspace: running.workspace.path, name: "work", configuration: running.config.path

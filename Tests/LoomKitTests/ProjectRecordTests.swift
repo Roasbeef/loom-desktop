@@ -18,6 +18,19 @@ final class ProjectRecordTests: XCTestCase {
         XCTAssertNil(ProjectRecord(["id": "p", "name": "x"]), "a record with no revision cannot be written back")
     }
 
+    func testOnlyADaemonThatSaysWhoReadsTheNoteKeepsOne() {
+        XCTAssertEqual(ProjectRecord(record)?.fields, [.name, .description, .instructions])
+        func reader(_ value: JSONValue) -> ProjectNoteReader? {
+            ProjectRecord(["id": "p", "name": "x", "revision": 0, "routing_note": "Sweeps.", "decision_service": value])?.noteReader
+        }
+        XCTAssertEqual(reader(.null), .router)
+        XCTAssertEqual(reader("hosted"), .hosted)
+        XCTAssertEqual(reader("local"), .local)
+        XCTAssertEqual(reader("elsewhere"), .unknown("elsewhere"))
+        XCTAssertTrue(ProjectWording.routingNote(.hosted).contains("sent to Jev's service"))
+        XCTAssertNotNil(ProjectWording.problem(.routingNote, String(repeating: "x", count: 501)))
+    }
+
     func testOnlyARowThatSaysItIsArchivedIs() {
         XCTAssertEqual(ProjectSummary(record)?.isArchived, true)
         XCTAssertNil(ProjectSummary(["id": "p", "workspace": "/w"])?.isArchived, "an older daemon says neither")
