@@ -38,6 +38,8 @@ struct CourierModel: SimSpec {
         var meant: [Message] = []
         var ids: [String: Message] = [:]
         var lost: Set<String> = []
+        /// The attempts before each one, as the person tried a message to a worker again.
+        var earlier: [String: [String]] = [:]
         var stops: [String] = []
         var stopsMeant = 0
         var stopsSent = 0
@@ -46,6 +48,8 @@ struct CourierModel: SimSpec {
 
         mutating func count(_ key: String) { census[key, default: 0] += 1 }
         func holds(_ id: String) -> Bool { held.contains { $0.id == id } }
+        /// Whether any attempt at this message was never answered.
+        func isInDoubt(_ id: String) -> Bool { ((earlier[id] ?? []) + [id]).contains(where: lost.contains) }
     }
 
     static let drafts = [
@@ -184,7 +188,13 @@ struct CourierModel: SimSpec {
         if mayGo, case .worker = receipt.recipient, receipt.state == .unsure { world.meant.append(Message(id: "", text: receipt.text, recipient: receipt.recipient)) }
         try perform(&world, world.courier.apply(.retry(id: receipt.id)))
         guard (world.out.count > before) == mayGo else { throw Sim.Violation("D1", "a retry of a message that is \(receipt.state) sent \(world.out.count - before)") }
-        if mayGo { world.count("retry") }
+        if mayGo {
+            world.count("retry")
+            if let sent = world.out.last, sent.id != receipt.id {
+                world.earlier[sent.id] = (world.earlier[receipt.id] ?? []) + [receipt.id]
+                world.count("sendAgain")
+            }
+        }
     }
 
     private func stop(_ world: inout World, _ arg: Int, fails: Bool) throws(Sim.Violation) {
@@ -240,8 +250,14 @@ struct CourierModel: SimSpec {
                 continue
             case .readBoard: continue
             case .readPublishing(let project):
-                _ = world.courier.apply(.publishes(project: project, true))
-                world.count("readPublishing")
+                // A read that fails leaves the setting unknown, and it is asked for again.
+                if world.faults.has(Fault.notSent.rawValue), world.out.isEmpty {
+                    _ = world.courier.apply(.publishingUnread(project: project))
+                    world.count("publishingUnread")
+                } else {
+                    _ = world.courier.apply(.publishes(project: project, true))
+                    world.count("readPublishing")
+                }
                 continue
             }
             if let known = world.ids[message.id], known != message { throw Sim.Violation("D6", "\(message.id) named \(known) and then \(message)") }
@@ -273,8 +289,8 @@ struct CourierModel: SimSpec {
         }
         let isTrue = switch receipt.state {
         case .delivered: world.holds(message.id)
-        case .refused: !world.holds(message.id) && !world.lost.contains(message.id)
-        case .unsure: world.lost.contains(message.id)
+        case .refused: !world.holds(message.id) && !world.isInDoubt(message.id)
+        case .unsure: world.isInDoubt(message.id)
         case .sending: false
         }
         guard isTrue else { throw Sim.Violation("D5", "\(message.id) is \(receipt.state) after \(answer), and the daemon \(world.holds(message.id) ? "holds" : "does not hold") it") }
@@ -317,7 +333,7 @@ final class CourierModelTests: XCTestCase {
         }
         let wanted = [
             "send", "split", "choose", "delivered", "refused", "lost", "notSent", "retry", "edit", "stopped", "stopFailed", "alsoAsk",
-            "ticketGone", "recipientGone", "readPublishing",
+            "ticketGone", "recipientGone", "readPublishing", "publishingUnread", "sendAgain",
         ]
         for key in wanted where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key); reached \(seen.sorted { $0.key < $1.key })")

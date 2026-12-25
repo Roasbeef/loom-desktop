@@ -74,7 +74,7 @@ and clearing fault bits while the same rule keeps failing.
 | `DispatchModel` | create reply lost, create refused, open fails, first prompt refused or lost, worktree ignored |
 | `AppCoreModel` | session vanishes, feed row gone, app restart from persisted digests, reply changes |
 | `WorkBoardModel` | a decision the next read does not show yet, someone else decides, a session vanishes, its feed is not read, a decision raises another approval on the same session |
-| `VisitLineModel` | the clock is set back, the app is quit, the app ends with no word of it, a project is no longer listed |
+| `VisitLineModel` | the clock is set back, the app is quit, the app ends with no word of it |
 | `ReadersModel` | read fails, slow read |
 | `InsightsFeedModel` | the next read refused, the next read fails, a mark stored and its reply lost, a caught-up press stored and its reply lost, the flag turned off, the daemon restarts (new epoch), a rebuilt copy carries `mark_reset: "rewind"`, a caught-up mark skipped as `unavailable`, a card's records refused as `not_resident` |
 | `SessionInsightsModel` | the flag turned off or on, a rebuilt copy that rewinds the reader's mark, a rebuilt copy with a card newer than the brief (`mark_to` does not reach it); the swarm presses "Mark caught up" through the page's own request |
@@ -215,6 +215,11 @@ change that makes the harness miss a patch is a regression.
 - A poll of the project list that was out when a project was archived can land after it, so the project shows
   again until the next poll. The list is read by `DaemonConnection.refreshProjects`, which keeps no order between
   two reads.
+- A project's id is made from its folder's path, so the same path on two machines gives two projects one id. The app
+  takes the first daemon that holds the id, for the composer as for a project's page. A message meant for one could
+  go to the other when the first stops listing the project between the typing and the press.
+- "Stop It" on a message to a worker stops the turn that is running, which is an earlier one while the message waits
+  in the queue.
 
 - `AppCore`'s inputs are gathered from observed models, so a change is reported one main-actor turn later,
   as the old observation reported it. Feeding each input to the core where it changes would touch every

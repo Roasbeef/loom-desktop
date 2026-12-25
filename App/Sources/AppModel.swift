@@ -82,7 +82,6 @@ enum CredentialStore {
     }
 }
 
-/// Why a message from the inbox pane was not sent, in the app's own words.
 /// One daemon this app is connected to, here or on another machine.
 ///
 /// A session's brain is the daemon that holds it, so a session on another
@@ -852,6 +851,9 @@ final class AppModel {
             case .left(let session):
                 // The session was removed from every daemon while it was shown.
                 if case .session(session) = destination { destination = .now }
+            case .leftProject:
+                // A person who went elsewhere since the facts were gathered stays there.
+                if destination == .projects { destination = .now }
             }
         }
     }

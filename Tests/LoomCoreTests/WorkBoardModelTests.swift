@@ -119,7 +119,16 @@ struct WorkBoardModel: SimSpec {
             if arg % 2 == 0 { world.board.apply(.filter(WorkFilter.allCases[arg / 2 % WorkFilter.allCases.count])) } else { world.board.apply(.search(["", "s1", "approval", "zzz"][arg / 2 % 4])) }
             guard world.board.opening == before else { throw Sim.Violation("W3", "narrowing the list moved what is open") }
         case 13:
-            if world.isHere { world.board.apply(.left) } else { world.board.apply(.arrived); world.isArriving = true }
+            if world.isHere {
+                world.board.apply(.left)
+            } else if arg % 3 == 0 {
+                // What the window showed is gone, and it is moved here with the person's hands elsewhere.
+                world.board.apply(.brought)
+                world.count("brought")
+            } else {
+                world.board.apply(.arrived)
+                world.isArriving = true
+            }
             world.isHere.toggle()
             if !world.isHere { world.isArriving = false; world.settled = nil }
         case 14:

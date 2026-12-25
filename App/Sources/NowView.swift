@@ -147,6 +147,7 @@ private struct NowList: View {
                     TextField("Search all work", text: Binding(get: { model.work.query }, set: { model.act(.search($0)) }))
                         .textFieldStyle(.plain)
                         .accessibilityLabel("Search all work")
+                        .holdsThePane(while: model.work.query)
                     if !model.work.query.isEmpty {
                         Button { model.act(.search("")) } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).foregroundStyle(.tertiary)

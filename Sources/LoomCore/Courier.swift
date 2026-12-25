@@ -69,8 +69,8 @@ public struct Courier: Sendable, Equatable {
         public fileprivate(set) var state = State.sending
         /// What stopping the worker's turn came to. Nil when there is no turn to stop.
         public fileprivate(set) var stop: Stop?
-        /// An attempt under this id was never answered, so a later one that is refused does not
-        /// say that nothing arrived.
+        /// An earlier attempt at this message was never answered, so a later one that is refused
+        /// does not say that nothing arrived.
         fileprivate var isInDoubt = false
 
         /// Whether the text is only here, so the receipt must not go away by itself.
@@ -104,6 +104,8 @@ public struct Courier: Sendable, Equatable {
         /// Sends the same words to another project as well.
         case alsoAsk(id: String, project: String)
         case publishes(project: String, Bool)
+        /// The setting was not read, so it is asked for again.
+        case publishingUnread(project: String)
     }
 
     public enum Effect: Sendable, Equatable {
@@ -206,6 +208,8 @@ public struct Courier: Sendable, Equatable {
             return [dispatch(receipts[index].text, to: .project(project), name: name)]
         case .publishes(let project, let isOn):
             publishing[project] = isOn
+        case .publishingUnread(let project):
+            asked.remove(project)
         }
         return []
     }
@@ -315,7 +319,9 @@ public struct Courier: Sendable, Equatable {
             return [Self.effect(receipts[index])]
         }
         receipts.remove(at: index)
-        return [dispatch(old.text, to: old.recipient, name: old.name)]
+        let effect = dispatch(old.text, to: old.recipient, name: old.name)
+        if let last = receipts.indices.last { receipts[last].isInDoubt = old.state == .unsure }
+        return [effect]
     }
 
     private func index(_ id: String) -> Int? { receipts.firstIndex { $0.id == id } }

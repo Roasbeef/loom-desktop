@@ -2,7 +2,7 @@ import LoomKit
 import MissionKit
 import SwiftUI
 
-// The views of the inbox's commands: the Inbox menu, the context menu on a row,
+// The views of the inbox's commands: the Thread menu, the context menu on a row,
 // and a thread's own window. What each command is, and when it can run, is
 // `InboxCommands` in MissionKit, which is pure and tested. This file maps an action
 // to a button and a button to the model, so the menu and both context menus draw
@@ -183,9 +183,9 @@ extension AppModel {
     }
 }
 
-// MARK: The Inbox menu
+// MARK: The Thread menu
 
-/// The Inbox menu: every action of the list, enabled for the focused window's thread.
+/// The Thread menu: every action of the list, enabled for the focused window's thread.
 /// Allow and Deny are here and not in the Session menu so that there is one list; they
 /// are enabled only while an armed approval card is in the focused window, which
 /// can be a session's page as well as the inbox.
@@ -264,7 +264,7 @@ enum InboxActionButtons {
 // MARK: The context menu
 
 extension View {
-    /// The row's context menu: the Inbox menu's actions that apply to this row and
+    /// The row's context menu: the Thread menu's actions that apply to this row and
     /// can run, with nothing that decides an approval and nothing that navigates.
     func inboxContextMenu(for row: InboxRow?) -> some View {
         modifier(InboxContextMenu(row: row))

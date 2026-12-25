@@ -310,7 +310,7 @@ struct InboxPane: View {
         }
         .accessibilityIdentifier("inbox-pane/\(row.id)")
 
-        // The Inbox menu's "Message Session" names this thread by row id, and the pane
+        // The Thread menu's "Message Session" names this thread by row id, and the pane
         // that draws it takes the request, so it is met whichever window shows it.
         // Every pane that shows the row focuses its own field, and the request is cleared
         // on the next main-actor turn, after each of them has seen it. Clearing it at

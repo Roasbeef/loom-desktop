@@ -40,6 +40,9 @@ public struct WorkBoard: Sendable, Equatable {
         /// The person came to Now. The first row opens for them, whatever it is, because they
         /// have not begun to read.
         case arrived
+        /// The window was moved to Now because what it showed is gone. The person did not come
+        /// to read, so nothing opens that could not open by itself.
+        case brought
         case left
         case choose(InboxSelection)
         /// Something elsewhere names a thread to read. The filter is dropped so it is drawn.
@@ -129,6 +132,9 @@ public struct WorkBoard: Sendable, Equatable {
             guard !isHere else { return }
             isHere = true
             isArriving = true
+        case .brought:
+            isHere = true
+            isArriving = false
         case .left:
             isHere = false
             isArriving = false

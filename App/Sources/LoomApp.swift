@@ -159,7 +159,7 @@ private struct LoomCommands: Commands {
 /// The Session menu's items. They stay enabled and check at the moment they run,
 /// because SwiftUI does not refresh a menu item's enabled state from observable
 /// model changes, and a stale disabled item would swallow the shortcut. The three
-/// that decide an approval are in the Inbox menu instead (`InboxMenu`), whose state
+/// that decide an approval are in the Thread menu instead (`InboxMenu`), whose state
 /// follows the focused window's armed approval card and the thread it shows.
 private struct SessionMenuItems: View {
     let model: AppModel

@@ -59,7 +59,9 @@ public final class CourierHost {
         case .tell(let id, let session, let text):
             Task {
                 let answer = await Self.answer(isConnected: true, refusal: { _, message in message }) {
-                    try await door.tell(session, text)
+                    // A session's lane ends with `closed` only for a command it never wrote. One
+                    // that was written and not answered is `outcomeUnknown`.
+                    do { try await door.tell(session, text) } catch LoomError.closed { throw UnsentError(words: ProjectPost.notSentWords) }
                 }
                 send(.answered(id: id, answer), through: door)
             }
@@ -72,9 +74,11 @@ public final class CourierHost {
         case .readBoard(let project):
             Task { await door.readBoard(project) }
         case .readPublishing(let project):
-            guard let control = door.control(project) else { return }
+            let control = door.control(project)
             Task {
-                guard let settings = try? await control.projectSettings(project) else { return }
+                guard let settings = try? await control?.projectSettings(project) else {
+                    return send(.publishingUnread(project: project), through: door)
+                }
                 send(.publishes(project: project, ProjectSetup.draft(settings).publish == .pullRequest), through: door)
             }
         }

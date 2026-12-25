@@ -7,7 +7,8 @@ import XCTest
 ///
 /// The production `Visits` runs. The model keeps its own account of every absence, and judges
 /// each line against it. Faults, one bit each: 0 the clock is set back, 1 the app is quit, 2 the
-/// app ends with no word of it, 3 a project is no longer listed.
+/// app ends with no word of it. That a project which is not listed keeps its line is judged in
+/// `AppCoreModel`, where the lists are.
 ///
 /// Rules: V1 to V5, as listed on `VisitLine`.
 struct VisitLineModel: SimSpec {
@@ -15,7 +16,7 @@ struct VisitLineModel: SimSpec {
     static let maxSteps = 48
 
     enum Fault: Int {
-        case clockBack = 0, quit, crash, projectGone
+        case clockBack = 0, quit, crash
     }
 
     /// One place a line is kept for, as the model accounts for it.
@@ -75,13 +76,7 @@ struct VisitLineModel: SimSpec {
                 world.places[key]?.left = nil
             }
             world.count("crash")
-        default:
-            guard faulty(.projectGone) else { break }
-            let kept = "p\(arg % 2 + 1)"
-            world.visits.keep([kept])
-            world.places = world.places.filter { $0.key == Self.app || $0.key == kept || $0.value.isHere }
-            world.stored = world.visits.stored
-            world.count("projectGone")
+        default: break
         }
         try move(&world)
     }
@@ -171,7 +166,7 @@ final class VisitLineModelTests: XCTestCase {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
-        for key in ["newVisit", "glance", "clockBack", "quit", "crash", "projectGone"] where (seen[key] ?? 0) == 0 {
+        for key in ["newVisit", "glance", "clockBack", "quit", "crash"] where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key); reached \(seen.sorted { $0.key < $1.key })")
         }
     }

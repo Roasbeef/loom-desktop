@@ -68,7 +68,9 @@ public struct VisitLine: Sendable, Equatable {
     }
 }
 
-/// The lines of the app and of each project, moved together by where the person is.
+/// The lines of the app and of each project, moved together by where the person is. The line of a
+/// project that is not listed is kept: its daemon may not have answered yet, or it is archived and
+/// comes back, and what happened in it since is still new.
 public struct Visits: Sendable, Equatable {
     /// The preferences key the lines are kept under.
     public static let key = "visits"
@@ -97,11 +99,6 @@ public struct Visits: Sendable, Equatable {
         }
         if let shown { projects[shown, default: VisitLine(now: now)].arrive(now: now) }
         return self != before
-    }
-
-    /// Drops the lines of projects that no daemon lists any more.
-    public mutating func keep(_ listed: Set<String>) {
-        projects = projects.filter { listed.contains($0.key) || $0.value.isHere }
     }
 
     // MARK: Storage

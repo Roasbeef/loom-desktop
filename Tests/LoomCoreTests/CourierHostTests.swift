@@ -118,11 +118,25 @@ final class CourierHostTests: XCTestCase {
         last = await s.settled().last
         XCTAssertEqual(last?.state, .refused("The session is not running."))
 
+        // A lane that ended before it wrote the message says `closed`, so nothing was sent.
+        s.seen.failure = LoomError.closed("the lane has ended")
+        s.type("the 880pt page clips")
+        last = await s.settled().last
+        XCTAssertEqual(last?.state, .refused(ProjectPost.notSentWords))
+
         s.seen.failure = LoomError.outcomeUnknown(command: "prompt")
         s.type("the 880pt page clips")
         last = await s.settled().last
         XCTAssertEqual(last?.state, .unsure)
         XCTAssertEqual(posts(s), [:])
+    }
+
+    func testASettingThatWasNotReadIsAskedForAgain() async {
+        let s = await Setup()
+        s.host.send(.typed("the 880pt page clips"), through: s.door(connected: false))
+        for _ in 0..<5 { await s.time.settle() }
+        var asked = s.host.courier
+        XCTAssertEqual(asked.apply(.typed("the 880pt page clips again")), [.readPublishing(project: "l")])
     }
 
     func testAStopThatFailsSaysWhy() async {

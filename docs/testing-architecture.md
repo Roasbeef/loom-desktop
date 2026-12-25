@@ -44,7 +44,7 @@ The upper box is what ships. The lower box runs the same core values with the sh
 | Conformance vectors | `make test` reads them; `make conformance` regenerates | For each trace, the core draws the same user and assistant text, in the same order, as Loom's own `session_view`. | The two clients disagreeing on what was said. | Tool calls and reasoning, which the two clients draw differently by design and the comparison skips. |
 | Contract test (`ContractTests`, `InsightsContractTests`) | `make contract LOOMD_BIN=<loomd>` | The shell's real WebSocket code completes the handshake against a real `loomd` it starts itself, runs one session, and completes a transfer. Skipped unless `LOOMD_BIN` is set. | A broken handshake, a broken socket class, a changed endpoint record. | Anything past the first transfer and one `notes` read. |
 | UI scenarios (`Tests/ui`) | `make uitest`, `make uitest-foreground` | The built app, driven through its debug driver against a real orchestrator and executor with a scripted model, does what [parity.md](parity.md) claims, row by row. | Wrong wiring between shell and views; a state the core never saw because the host did not report it; accessibility names; frame and CPU budgets; visual regressions against baselines. | A real model's behavior over a long session. Real VoiceOver. A trackpad. |
-| Blind recall (`scripts/recall.sh`) | `make recall WT=<scratch worktree>` | The simulation is judged by reintroducing 72 bugs, one per patch in `scripts/recall`, into the production core and running the generic swarm. A miss is a harness gap. | A weakened invariant, a fault the harness cannot inject, a model that no longer reaches a state. | A bug no one has fixed yet. |
+| Blind recall (`scripts/recall.sh`) | `make recall WT=<scratch worktree>` | The simulation is judged by reintroducing 75 bugs, one per patch in `scripts/recall`, into the production core and running the generic swarm. A miss is a harness gap. | A weakened invariant, a fault the harness cannot inject, a model that no longer reaches a state. | A bug no one has fixed yet. |
 | Cross-process run (`scripts/cross-process.sh`) | `make sim-nightly` runs it; the script runs alone too | The same seeds, run in two processes with different hash seeds, give the same final-state digests. | Iteration over a dictionary or set in hash order, which two runs inside one process cannot show. | Anything that depends on neither. |
 | Nightly (`make sim-nightly`) | by hand or by a scheduler | A long campaign, then the cross-process run, then recall when a scratch worktree is given. | The same bugs as above, over more schedules. | The repository has no CI, so nothing schedules this. |
 | VM | `make uitest-vm` | Every scenario, the pixel and foreground ones included, in a macOS guest with its own never-locked screen, while the owner's desktop stays untouched. See [testing.md](testing.md). | n/a | n/a |
@@ -301,14 +301,14 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | B7 | In `DaemonModelTests`: after the heal, every resident session with an approval has a lane, and an ended lane is replaced with its inheritance, never fresh. In `AppCoreModelTests`: a session shows no unseen mark while it is the place shown. | both files |
 | B8 | While no daemon answers, the list says since when, and otherwise says nothing of it. | `AppCoreModelTests` |
 | W1 | Everything that waits on a person is a row that is drawn, or is counted while a filter or a search hides it. | `WorkBoardModelTests` |
-| W2 | An approval opens only by a person's own act. | `WorkBoardModelTests` |
+| W2 | An approval opens only by a person's own act. | `WorkBoardModelTests`, `AppCoreModelTests` for a window that the core moved to Now |
 | W3 | A refresh never moves what is open while it is listed. | `WorkBoardModelTests` |
 | W4 | Nothing opens by itself while a person types. | `WorkBoardModelTests` |
 | W5 | A piece of work has one row, and a ticket and its worker's session are one piece. | `WorkBoardModelTests` |
 | W6 | What waits is first, in the order of what it stops and then of the longest wait. | `WorkBoardModelTests` |
 | W7 | What is offered next is waiting, and is not what is open. | `WorkBoardModelTests` |
 | W8 | What is open is drawn while it is listed, in a folded band too, unless the filter or the search leaves it out. | `WorkBoardModelTests` |
-| V1 | What happened while a person was gone for ten minutes or longer is after the line when they are back. | `VisitLineModelTests` |
+| V1 | What happened while a person was gone for ten minutes or longer is after the line when they are back. | `VisitLineModelTests`, `AppCoreModelTests` for a project that is not listed for a while |
 | V2 | A shorter absence does not move the line. | `VisitLineModelTests` |
 | V3 | The line is never in the future, whatever the clock did. | `VisitLineModelTests` |
 | V4 | The line does not move while the person is here. | `VisitLineModelTests` |
@@ -425,7 +425,6 @@ One bit per class, in the order of each model's `Fault` enum. An op whose class 
 | `VisitLineModel` | 0 | clockBack | The clock is set back. |
 | | 1 | quit | The app is quit. |
 | | 2 | crash | The app ends with no word of it. |
-| | 3 | projectGone | A project is no longer listed. |
 | `CourierModel` | 0 | replyLost | The reply is lost after the message arrived. |
 | | 1 | messageLost | The message is lost before it arrives. |
 | | 2 | refused | The daemon refuses. |
@@ -451,7 +450,7 @@ Times for `make test` are the figures PR #23 measured (debug build). The simulat
 | `make sim-replay MODEL=<class> SEED=<hex>` | One seed, step by step. | not timed |
 | `SIM_BENCH=1 swift test --filter SimBenchTests` | Schedules per second per model. | about 15 s of runs, by the throughput figures |
 | `make coverage` | Line coverage of the core under the simulations alone (PR #23: 93.1% of lines over `Sources/LoomCore` and `ControlLane.swift`). | a few minutes, not timed |
-| `make recall WT=<scratch worktree>` | Blind recall over the 72 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
+| `make recall WT=<scratch worktree>` | Blind recall over the 75 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
 | `make record LOOMD_BIN=<loomd>` | Record traces from a real `loomd` it starts itself (port 17741, never 7440 or `~/.loom`). | not timed |
 | `make conformance LOOM_CHECKOUT=<loom>` | Regenerate `Traces/conformance.json` from Loom's `session_view`. | needs a Gleam build, not timed |
 | `make contract LOOMD_BIN=<loomd>` | The shell's real sockets against a real `loomd` (port 17743, scratch state directory). Skipped without `LOOMD_BIN`. | not timed |

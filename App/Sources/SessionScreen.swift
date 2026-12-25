@@ -999,7 +999,7 @@ struct ApprovalCard: View {
 
     /// Whether the Session menu's Allow and Deny act on this card.
     private var isMenuTarget: Bool {
-        isArmed && !controller.isObserver && controller.escalations.first?.id == record.id
+        isArmed && controller.isLive && !controller.isObserver && controller.escalations.first?.id == record.id
     }
 
     /// The words `approval.read` adds: how long the card has waited, the network the

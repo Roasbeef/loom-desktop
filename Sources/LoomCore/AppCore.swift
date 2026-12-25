@@ -105,6 +105,8 @@ public struct AppCore: Sendable, Equatable {
         /// The session that was shown is no longer listed by any daemon, so the place is now
         /// Now. The shell moves the window there and may say why.
         case left(session: String)
+        /// The project whose page was shown is held by no daemon any more, so the window goes to Now.
+        case leftProject(String)
     }
 
     /// The preferences key the reply digests are kept under.
@@ -204,9 +206,13 @@ public struct AppCore: Sendable, Equatable {
             now: now
         )
 
+        // Whether the window is moved to Now here, and not by the person.
+        var isBrought = false
+
         // A session that no daemon lists any more is not left on screen. This comes first, so the thread that opens on arriving at the inbox is settled in this same step.
         if case .session(let id) = place, case .listing(let listed) = facts.catalogue, !listed.contains(id) {
             place = .inbox
+            isBrought = true
             effects.append(.left(session: id))
         }
 
@@ -215,7 +221,8 @@ public struct AppCore: Sendable, Equatable {
         selection = ProjectSelection.settled(selection, projects: facts.projects)
         if case .project(let id) = place, !facts.projects.contains(where: { $0.id == id }) {
             place = .inbox
-            effects.append(.navigate(.inbox))
+            isBrought = true
+            effects.append(.leftProject(id))
         }
 
         // Where the person is moves the line first, so the list is drawn against the visit it
@@ -223,13 +230,12 @@ public struct AppCore: Sendable, Equatable {
         var project: String?
         if case .project(let id) = place { project = id }
         if visits.move(isHere: isFront, project: project, now: now) {
-            if facts.catalogue != .unread, !facts.projects.isEmpty { visits.keep(Set(facts.projects.map(\.id))) }
             effects.append(.persist(key: Visits.key, visits.stored))
         }
 
         // What is open is settled against the rows it reads. Arriving opens the first one then,
-        // and leaving drops one that is resolved.
-        work.apply(place == .inbox ? .arrived : .left)
+        // and leaving drops one that is resolved. Being brought here opens no approval.
+        work.apply(place != .inbox ? .left : isBrought ? .brought : .arrived)
         work.settle(
             WorkRule.rows(board: board, projects: facts.projects, sessions: facts.sessions, activity: facts.activity, since: visits.since),
             machines: facts.machines, isRead: facts.catalogue != .unread

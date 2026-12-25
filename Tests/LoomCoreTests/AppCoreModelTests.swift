@@ -208,7 +208,24 @@ struct AppCoreModel: SimSpec {
         if case .facts(let facts, let now) = event {
             if facts.isConnected { world.lostAt = nil } else if world.core.facts.isConnected { world.lostAt = now }
         }
+        let beforeVisits = world.core.visits.projects
         let effects = world.core.apply(event)
+
+        // V1: a project that is not listed for a while keeps the line of what is new in it.
+        if let lost = beforeVisits.keys.sorted().first(where: { world.core.visits.projects[$0] == nil }) {
+            throw Sim.Violation("V1", "the line of project \(lost) was dropped")
+        }
+
+        // W2: a window the core moved to Now opens no approval, since the person did not come to read one.
+        let isBrought = effects.contains { effect in
+            switch effect {
+            case .left, .leftProject: true
+            default: false
+            }
+        }
+        if isBrought, world.core.opening.selection != beforeSelection, world.core.work.openRow?.kind.isApproval == true {
+            throw Sim.Violation("W2", "an approval opened when the core moved the window to Now")
+        }
         for effect in effects {
             switch effect {
             case .persist(let key, let value):
@@ -240,6 +257,12 @@ struct AppCoreModel: SimSpec {
                 world.count("left")
                 guard case .listing(let listed) = world.facts.catalogue, !listed.contains(session) else {
                     throw Sim.Violation("B4", "the core moved the window off \(session), which is still listed")
+                }
+            case .leftProject(let project):
+                world.movedWithReason = true
+                world.count("leftProject")
+                guard !world.core.facts.projects.contains(where: { $0.id == project }) else {
+                    throw Sim.Violation("B5", "the core moved the window off \(project), which is still held")
                 }
             case .navigate:
                 // A move the core asks for by name, as opening an inbox thread does, is said by the effect.
