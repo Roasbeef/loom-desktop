@@ -1,7 +1,7 @@
 # test: CourierModelTests
 --- a/Sources/LoomCore/Courier.swift
 +++ b/Sources/LoomCore/Courier.swift
-@@ -310,10 +310,6 @@ public struct Courier: Sendable, Equatable {
+@@ -314,10 +314,6 @@ public struct Courier: Sendable, Equatable {
          case .refused, .unsure: break
          }
          let old = receipts[index]
@@ -10,5 +10,5 @@
 -            return [Self.effect(receipts[index])]
 -        }
          receipts.remove(at: index)
-         return [dispatch(old.text, to: old.recipient, name: old.name)]
-     }
+         let effect = dispatch(old.text, to: old.recipient, name: old.name)
+         if let last = receipts.indices.last { receipts[last].isInDoubt = old.state == .unsure }

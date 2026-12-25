@@ -1,0 +1,14 @@
+# test: AppCoreModelTests
+--- a/Sources/LoomCore/AppCore.swift
++++ b/Sources/LoomCore/AppCore.swift
+@@ -230,6 +230,10 @@ public struct AppCore: Sendable, Equatable {
+         var project: String?
+         if case .project(let id) = place { project = id }
+         if visits.move(isHere: isFront, project: project, now: now) {
++            if case .object(var fields) = visits.stored, case .object(let lines)? = fields["projects"] {
++                fields["projects"] = .object(lines.filter { line in facts.projects.contains { $0.id == line.key } })
++                visits = Visits(stored: .object(fields))
++            }
+             effects.append(.persist(key: Visits.key, visits.stored))
+         }
+ 
