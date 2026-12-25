@@ -1,5 +1,5 @@
 import XCTest
-import LoomCore
+@testable import LoomCore
 @testable import LoomKit
 import LoomShell
 import MissionKit
@@ -171,5 +171,36 @@ final class ProjectCabinetHostTests: XCTestCase {
             await s.time.settle()
         }
         XCTAssertEqual(s.cabinet.profile("p").notice?.kind, .saved)
+    }
+}
+
+/// Orders of a form's events that the simulation meets once in a hundred thousand runs.
+final class ProjectProfileTests: XCTestCase {
+    private func record(_ name: String, _ description: String = "", at revision: Int) -> ProjectRecord {
+        ProjectRecord(["id": "p", "name": .string(name), "description": .string(description), "revision": .int(Int64(revision))])!
+    }
+
+    func testAReplyThatALaterReadPassedDoesNotBringTheOldWordsBack() {
+        var form = ProjectProfile()
+        form.adopt(record("loom", at: 0))
+        form.type(.description, "Mine.")
+        XCTAssertNotNil(form.submit())
+        form.adopt(record("theirs", "Mine.", at: 2))
+        XCTAssertFalse(form.settle(.done(record("loom", "Mine.", at: 1))))
+        XCTAssertEqual(form.draft.name, "theirs")
+        XCTAssertEqual(form.record?.revision, 2)
+        XCTAssertEqual(form.notice?.kind, .saved)
+    }
+
+    func testASaveThatWasTakenBackIsNotOfferedAgain() {
+        var form = ProjectProfile()
+        form.adopt(record("loom", at: 0))
+        form.type(.name, "other")
+        XCTAssertNotNil(form.submit())
+        XCTAssertTrue(form.settle(.lost))
+        form.type(.name, "loom")
+        form.adopt(record("loom", at: 0))
+        XCTAssertNil(form.notice)
+        XCTAssertFalse(form.canSave)
     }
 }

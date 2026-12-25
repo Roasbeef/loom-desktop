@@ -224,6 +224,9 @@ struct ProjectCabinetModel: SimSpec {
         let text = put < 2 ? held : put == 2 && field == .name ? held + " " : blank ? "" : "mine\(world.writes)" + (field == .name && world.writes % 3 == 0 ? " " : "")
         if world.typed[project]?[field] == nil { world.known[project, default: [:]][field] = [held] }
 
+        // Someone who types the very text the project holds knows of it, whoever wrote it.
+        if ProjectWording.sent(field, text) == held { world.known[project, default: [:]][field, default: []].insert(held) }
+
         // Put back as it was, a field is untouched, unless a save of it may have arrived.
         world.typed[project, default: [:]][field] = text == held && !isPending(world, project, field) ? nil : text
         try tell(&world, .typed(project: project, field, text))
@@ -422,9 +425,10 @@ struct ProjectCabinetModel: SimSpec {
     private func settleTyped(_ world: inout World, _ project: String) {
         guard let held = world.cabinet.profile(project).record?.words else { return }
         for (field, text) in world.typed[project] ?? [:] where ProjectWording.sent(field, text) == held[field] {
+            // The space around a name is not sent, so the name that comes back is the one typed,
+            // also while an older save of it is unsettled.
+            if world.cabinet.profile(project).draft[field] == held[field] { world.typed[project]?[field] = held[field] }
             guard pending(world, project, field).subtracting([held[field]]).isEmpty else { continue }
-
-            // The space around a name is not sent, so the name that comes back is the one typed.
             if world.cabinet.profile(project).draft[field] == held[field] { world.typed[project]?[field] = nil }
         }
     }
@@ -437,7 +441,10 @@ struct ProjectCabinetModel: SimSpec {
     }
 
     private func checkNotice(_ world: World, _ project: String) throws(Sim.Violation) {
-        guard let notice = world.cabinet.profile(project).notice, let press = world.presses[project] else {
+        // A form that holds what the project holds has nothing to say of a save that was undone.
+        let form = world.cabinet.profile(project)
+        if form.notice == nil, form.changes.isEmpty { return }
+        guard let notice = form.notice, let press = world.presses[project] else {
             throw Sim.Violation("K3", "the form says nothing of a save of \(project)")
         }
         let isTrue = switch notice.kind {

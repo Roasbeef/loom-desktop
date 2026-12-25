@@ -100,8 +100,13 @@ public struct ProjectProfile: Sendable, Equatable {
             // The daemon took this at the revision that was read, so no earlier save of this
             // form had landed, and none can any more.
             unsure = [:]
-            hold(sent)
-            merge(fresh, pending: sent.mapValues { [$0] })
+
+            // A read can pass this reply and show a later change. It has been taken with this
+            // save in mind, so the older record is left out.
+            if record.map({ $0.revision <= fresh.revision }) ?? true {
+                hold(sent)
+                merge(fresh, pending: sent.mapValues { [$0] })
+            }
             notice = clashes.isEmpty ? Notice(kind: .saved, words: ProjectWording.savedWords) : clashNotice
             return false
         case .refused("conflict", _):
@@ -146,6 +151,9 @@ public struct ProjectProfile: Sendable, Equatable {
         if let asked {
             if asked.allSatisfy({ fresh.words[$0] == $1 }) {
                 notice = Notice(kind: .saved, words: ProjectWording.savedWords)
+            } else if changes.isEmpty {
+                // The person has since typed what the project holds, so nothing is left to say.
+                notice = nil
             } else {
                 notice = Notice(kind: .refused, words: ProjectWording.notHeldWords)
             }
