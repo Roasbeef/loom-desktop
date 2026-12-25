@@ -12,7 +12,7 @@ The code divides into four libraries with no UI dependency and one SwiftUI targe
 flowchart TB
     subgraph App["App/Sources (SwiftUI, MainActor)"]
         direction TB
-        views["RootView, SessionScreen,<br/>MissionControlView, InboxView,<br/>MachinesView, CommandPalette"]
+        views["RootView, SessionScreen,<br/>NowView, NowComposer,<br/>MachinesView, CommandPalette"]
         model["AppModel<br/>daemons, destination"]
         daemon["DaemonConnection<br/>sessions, activity, deployment"]
         controller["SessionController<br/>blocks, stream, escalations, boards"]
@@ -73,13 +73,16 @@ The table states each type's responsibility and its limit. The "does not own" co
 | `Escalation` | `Sources/LoomKit/Escalation.swift` | One pending request, its wire-form `grants`, preview escaping | The decision. A view passes the displayed record to `approve`. |
 | `Mission` | `Sources/MissionKit/Attention.swift` | The merge rules for `AttentionItem`, `AgentCard` and `Placement` | Fetching. It is a set of pure functions. |
 | `SidebarRows` | `Sources/MissionKit/SidebarRows.swift` | The sidebar's rows, sections, standing words and grouping | Which machine a session runs on. `AppModel.machine(of:)` supplies it. |
-| `ProjectPlaces`, `ProjectCard`, `ProjectWorkSection` | `Sources/MissionKit/ProjectPlaces.swift` | What is in a project, its tickets and sessions grouped by whose move it is, what its card counts, the gallery's order and search | Drawing, and any read. The gallery, a project's page and the sidebar all draw these values. |
-| `ProjectsView`, `ProjectPage`, `ProjectComposer` | `App/Sources/ProjectsView.swift`, `ProjectPage.swift`, `ProjectControls.swift` | The gallery, a project's conversation with its work and context beside it, and the composer that asks the router or starts a session | When a request or a session is sent, under which key, and what is said of it, which `ProjectDesk` decides and `ProjectDeskHost` carries out |
+| `ProjectPlaces`, `ProjectCard`, `ProjectWorkSection` | `Sources/MissionKit/ProjectPlaces.swift` | What is in a project, its tickets and sessions grouped by whose move it is, what its row counts, and the order of projects | Drawing, and any read. The sidebar, Now's filter and a project's page all draw these values. |
+| `WorkRule`, `WorkRow` | `Sources/MissionKit/WorkList.swift` | Now's rows: one for each piece of work from the inbox board, the projects and the running sessions, their bands and order, the headline, and what a filter or a search hides | What is open or folded, and any clock, which `WorkBoard` and `Visits` hold in the core. |
+| `AddressRule` | `Sources/MissionKit/Address.swift` | Which project or worker a message is for, from its words and what is open, and how a list splits into messages | Sending, and remembering what a person picked, which `Courier` does. |
+| `NowView`, `NowComposer` | `App/Sources/NowView.swift`, `NowComposer.swift` | The list of all work with the open item beside it, and one composer under the list that reaches every project | Which row opens or is offered next, and where a message goes |
+| `ProjectPage`, `ProjectComposer` | `App/Sources/ProjectPage.swift`, `ProjectControls.swift` | A project's conversation with its work and context beside it, and the composer that asks the router or starts a session | When a request or a session is sent, under which key, and what is said of it, which `ProjectDesk` decides and `ProjectDeskHost` carries out |
 | `ProjectDetailsSheet`, `ArchivedProjectsSheet`, `SessionProjectMenu` | `App/Sources/ProjectPlaceViews.swift` | The editor for a project's words, the archive with a Restore on each row, and the menu that puts a session in a project | What is sent and what a reply means, which `ProjectCabinet` decides and `ProjectCabinetHost` carries out |
 | `InsightsFeedReader`, `InsightCard`, `InsightRow`, `InsightHead` | `Sources/LoomKit/InsightsFeed.swift` | Total decoders for `sessions.insight_heads`, `sessions.insight_cards` and the records of `insights.source`, and the typed values they read | Ordering and wording, which `InsightsRule` does, and any read from the daemon, which nothing makes yet. |
 | `InsightsRule`, `InsightsPage` | `Sources/MissionKit/InsightsRule.swift` | Which sessions get a card, their order, the reason for each of the others, the title, the folds, "Open now", who "Mark all caught up" includes and why it is unavailable when none can be marked, and the page's own state with its one reducer. The sessions whose last read of cards failed are an input to the board | Navigation, the daemon, and any stored mark. It sends the daemon nothing: a mark or a confirmation is one typed event for the host, which must answer each mark event exactly once with `markAnswered`. |
 | `SessionInsightsPage`, `InspectorTab`, `InboxInsights` | `Sources/MissionKit/SessionInsightsPage.swift`, `InboxInsights.swift` | The session panel's Insights tab as a value: the tab order and its remembered key, the header words, the groups and folds made from the feed's one session card, the empty states, the thread an inbox update opens with, and the count of new cards an Updates row shows. Its new-card count is the one count the tab's pill and the Updates badge share, and it never reaches the need count of the inbox. | Drawing, the daemon, and any stored mark |
-| `InsightsView` | `App/Sources/InsightsView.swift` | Drawing the board and running the reducer on what a person does | A place in the sidebar. No destination shows it yet. |
+| `InsightsView` | `App/Sources/InsightsView.swift` | Drawing the board and running the reducer on what a person does | A place in the sidebar. Its cards are drawn by the session panel and by Now's panes; the page as a whole is drawn only by `InsightsPreview`. |
 | `InsightsPreview` | `App/Sources/InsightsPreview.swift` | A debug-only picture of the page in one state, drawn off-screen from a sample file named on the command line | Anything in a release build. The file and its one call site are inside `#if DEBUG`. |
 | `Markdown`, `Syntax`, `Diff`, `Fuzzy` | `Sources/Markup/` | Text to structure | Colour and layout, which `Theme.swift` applies. |
 | `DebugDriver` | `App/Sources/DebugDriver.swift` | Test commands, captures, frame and accessibility instruments | Anything in a release build. It compiles only under `DEBUG`. |
@@ -455,7 +458,8 @@ The app keeps no conversation data: the daemon's stores are the only record, and
 | Remote daemon names and addresses | `UserDefaults` key `savedDaemons` | `AppModel.addDaemon` |
 | Remote credentials | Login keychain, service `com.roasbeef.loom-desktop.daemon` | `CredentialStore.save` |
 | Digest of the last reply seen per session | `UserDefaults` key `seenReplyDigests` | `AppModel.markSeen`, `recordFirstReplies` |
-| Sidebar choices | `AppStorage` keys `sidebarGrouping`, `sidebarMachine`, `sidebarSavedOpen` | `SidebarView` |
+| Sidebar choices | `AppStorage` keys `sidebarGrouping`, `sidebarMachine`, `sidebarSavedOpen`, `sidebarTurned` |
+| When the person was last here, in the app and in each project | `UserDefaults` key `visits` | `AppModel`, for `Visits` in the core | `SidebarView` |
 | Inspector, appearance, notifications | `showsInspector`, the `AppearanceChoice` key, `notifications` | `AppModel`, `SettingsView` |
 | Notifications posted and removed | the previous `InboxBoard` and `Notices.plan` | `Announcer`, `NoticeClicks` (LoomApp.swift) |
 | New-session form memory | `lastWorkspace`, `forgottenFolders` | `DispatchSheet` |

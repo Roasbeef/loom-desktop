@@ -7,9 +7,12 @@ import MissionKit
 /// recomputed the board from an observation one main-actor turn after an input changed, the
 /// views wrote the inbox selection and the project selection directly, and the notifier kept
 /// its own copy of the previous board. Here the shell reports the facts it holds, and one step
-/// computes the board, settles the open thread, the folder and the project selection against
-/// that board, plans the notices, and names what to persist, so no surface can see a board the
+/// computes the board and Now's list, settles what is open and the project selection against
+/// them, plans the notices, and names what to persist, so no surface can see a board the
 /// selection has not met.
+///
+/// Two values it holds have rules and simulations of their own: `WorkBoard`, what Now lists and
+/// has open, and `Visits`, the line between seen and new.
 ///
 /// ## What the shell still does
 ///
@@ -25,19 +28,24 @@ import MissionKit
 /// - B3 the open thread is a row the board lists, or is marked resolved, or is none, and a
 ///   refresh never moves it.
 /// - B1 the Dock label the shell was last told equals the board's.
-/// - B4 the place shown is a session some daemon lists, or the core moved it to the inbox and
+/// - B4 the place shown is a session some daemon lists, or the core moved it to Now and
 ///   said so with `left(session:)`.
-/// - B5 the project selection names a project the core holds.
+/// - B5 the project selection names a project the core holds, and a project's page that lost
+///   its project gives way to Now.
 /// - B7 the unseen-reply mark of a session is clear while it is the place shown.
 /// - N2 a notice is planned at most once per row and kind, and removed when its row leaves
 ///   the board.
+/// - B8 while no daemon answers, `lastKnown` is the last moment one did, and nil otherwise.
 /// - P1 every persisted value decodes to the state it came from.
-/// - P2 nothing persisted carries a credential, only reply digests.
+/// - P2 nothing persisted carries a credential, only reply digests and the times of visits.
 public struct AppCore: Sendable, Equatable {
     /// Where the main window is, as far as the core needs to know.
     public enum Place: Sendable, Equatable {
+        /// Now.
         case inbox
         case session(String)
+        /// A project's conversation.
+        case project(String)
         case other
     }
 
@@ -60,16 +68,24 @@ public struct AppCore: Sendable, Equatable {
         public var catalogue: Catalogue = .unread
         /// A digest of each session's latest reply.
         public var replies: [String: String] = [:]
+        /// Every session a person can open, and what each running one is doing.
+        public var sessions: [WorkSession] = []
+        public var activity: [String: SessionActivity] = [:]
+        /// Whether any daemon answers now. What the facts hold is old while none does.
+        public var isConnected = false
 
         public init() {}
     }
 
     public enum Event: Sendable, Equatable {
         case facts(Facts, now: Int)
-        case place(Place)
+        case place(Place, now: Int)
+        /// The app came to the front of the screen or left it.
+        case front(Bool, now: Int)
         case chooseInbox(InboxSelection?)
-        case chooseFolder(InboxFolder)
         case openInbox(InboxSubject)
+        /// What a person did in Now's list or its pane.
+        case work(WorkBoard.Event)
         case selectProject(ProjectSelection?)
         /// The open session shows its latest reply.
         case markSeen(session: String)
@@ -86,9 +102,11 @@ public struct AppCore: Sendable, Equatable {
         case sweep(keeping: Set<String>)
         case dockBadge(String?)
         case navigate(Place)
-        /// The session that was shown is no longer listed by any daemon, so the place is now the
-        /// inbox. The shell moves the window there and may say why.
+        /// The session that was shown is no longer listed by any daemon, so the place is now
+        /// Now. The shell moves the window there and may say why.
         case left(session: String)
+        /// The project whose page was shown is held by no daemon any more, so the window goes to Now.
+        case leftProject(String)
     }
 
     /// The preferences key the reply digests are kept under.
@@ -96,52 +114,54 @@ public struct AppCore: Sendable, Equatable {
 
     public private(set) var facts = Facts()
     public private(set) var board = InboxBoard.empty
-    public private(set) var opening = InboxOpening.none
-    public private(set) var folder: InboxFolder = .everything
+    public private(set) var work = WorkBoard()
+    public private(set) var visits: Visits
     public private(set) var selection: ProjectSelection?
     public private(set) var place: Place = .other
     public private(set) var seenReplies: [String: String]
+    /// When the daemons were last heard from, while none of them answers and one did before.
+    public private(set) var lastKnown: Int?
 
     private var previous = InboxBoard.empty
     private var hasSwept = false
+    private var isFront = false
 
-    /// Starts from the digests the last run stored.
-    public init(seenReplies: [String: String] = [:]) {
+    /// Starts from the digests and the visits the last run stored.
+    public init(seenReplies: [String: String] = [:], visits: Visits = Visits()) {
         self.seenReplies = seenReplies
+        self.visits = visits
     }
 
-    private var inboxPlace: InboxPlace { place == .inbox ? .inbox : .elsewhere }
+    /// What Now has open.
+    public var opening: InboxOpening { work.opening }
 
     public mutating func apply(_ event: Event) -> [Effect] {
         switch event {
         case .facts(let facts, let now):
+            if facts.isConnected { lastKnown = nil } else if self.facts.isConnected { lastKnown = now }
             self.facts = facts
             return settle(now: now)
 
-        case .place(let place):
+        case .place(let place, let now):
             self.place = place
-            return settle(now: lastNow)
+            return settle(now: now)
+
+        case .front(let isFront, let now):
+            self.isFront = isFront
+            return settle(now: now)
 
         case .chooseInbox(let choice):
-            guard let choice else { return [] }
-            opening = InboxRule.open(choice, from: opening, rows: InboxRule.selectable(board.sections), machines: facts.machines)
+            if let choice { work.apply(.choose(choice)) }
             return []
 
-        case .chooseFolder(let chosen):
-            folder = chosen
-            let shown = InboxRule.shownFolder(chosen: chosen, sections: board.sections)
-            opening = InboxRule.narrow(
-                opening,
-                visible: InboxRule.selectable(InboxRule.visible(board.sections, in: shown)),
-                rows: InboxRule.selectable(board.sections),
-                machines: facts.machines
-            )
+        case .work(let event):
+            work.apply(event)
             return []
 
         case .openInbox(let subject):
-            folder = .everything
-            opening = InboxRule.open(.thread(subject), from: opening, rows: InboxRule.selectable(board.sections), machines: facts.machines)
             place = .inbox
+            work.apply(.arrived)
+            work.apply(.open(subject))
             return [.navigate(.inbox)]
 
         case .selectProject(let chosen):
@@ -186,22 +206,40 @@ public struct AppCore: Sendable, Equatable {
             now: now
         )
 
+        // Whether the window is moved to Now here, and not by the person.
+        var isBrought = false
+
         // A session that no daemon lists any more is not left on screen. This comes first, so the thread that opens on arriving at the inbox is settled in this same step.
         if case .session(let id) = place, case .listing(let listed) = facts.catalogue, !listed.contains(id) {
             place = .inbox
+            isBrought = true
             effects.append(.left(session: id))
         }
 
-        // The open thread is settled against the board it reads. Arriving on the inbox opens
-        // the first thread then, and leaving drops a resolved opening.
-        opening = InboxRule.settle(opening, rows: InboxRule.selectable(board.sections), machines: facts.machines, place: inboxPlace)
-
-        // A ticket that has gone from its board never leaves the pane naming it.
+        // A ticket that has gone from its board never leaves the pane naming it, and a project
+        // that is gone has no page to stay on.
         selection = ProjectSelection.settled(selection, projects: facts.projects)
+        if case .project(let id) = place, !facts.projects.contains(where: { $0.id == id }) {
+            place = .inbox
+            isBrought = true
+            effects.append(.leftProject(id))
+        }
 
-        // A folder that has emptied is drawn as Everything, and is forgotten here, or a later
-        // item in it would narrow the list again with no click.
-        if InboxRule.shownFolder(chosen: folder, sections: board.sections) != folder { folder = .everything }
+        // Where the person is moves the line first, so the list is drawn against the visit it
+        // belongs to.
+        var project: String?
+        if case .project(let id) = place { project = id }
+        if visits.move(isHere: isFront, project: project, now: now) {
+            effects.append(.persist(key: Visits.key, visits.stored))
+        }
+
+        // What is open is settled against the rows it reads. Arriving opens the first one then,
+        // and leaving drops one that is resolved. Being brought here opens no approval.
+        work.apply(place != .inbox ? .left : isBrought ? .brought : .arrived)
+        work.settle(
+            WorkRule.rows(board: board, projects: facts.projects, sessions: facts.sessions, activity: facts.activity, since: visits.since),
+            machines: facts.machines, isRead: facts.catalogue != .unread
+        )
 
         // The first board that holds a session is the baseline against which notices a
         // previous run delivered are swept.

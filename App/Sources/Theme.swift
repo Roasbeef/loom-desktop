@@ -10,35 +10,62 @@ import SwiftUI
 /// floats above content, such as the composer and the palette. Content surfaces
 /// are a quiet tint with a hairline border, with no accent bars and no shadows.
 ///
-/// Colour follows the plant-display palette the web redesign measured (Loom's
-/// `docs/design-notes/web-ui-redesign.md`, section 9): normal is grey, amber means a
-/// decision is waiting, red means failed or down, and green appears only in diffs.
-/// A loud screen therefore always means something needs a person.
+/// ## Colour
+///
+/// Two colours ask for something. Amber means a person owes it a decision, an answer or a
+/// read, and red means it failed or is down. Teal marks an agent at work, which asks for
+/// nothing and so is the calmest of the three. Blue is only what a person can press or did
+/// themselves: a link, the button that sends, the selected row, their own words. Green and
+/// red fills appear only in diffs. A shape or a word always says the same thing as the colour.
+///
+/// Every text colour holds a contrast of 4.5 to 1 or more on each surface it is drawn on, in
+/// both appearances. The greys lean blue, so they sit with the blue of the accent.
 enum Theme {
-    static let hairline = Color(nsColor: .separatorColor)
-    static let tint = Color.primary.opacity(0.04)
-    static let tintStrong = Color.primary.opacity(0.07)
+    // Surfaces, from the page up.
+    static let canvas = adaptive(light: 0xFFFFFF, dark: 0x16181D)
+    /// A card, a quote or a code block on the canvas.
+    static let tint = adaptive(light: 0xF4F6F9, dark: 0x21252D)
+    /// A chip, a tile, or a row under the pointer.
+    static let tintStrong = adaptive(light: 0xE8ECF3, dark: 0x2C313C)
+    static let selection = adaptive(light: 0xDCE4F5, dark: 0x2B3346)
+    static let hairline = adaptive(light: 0xD6DBE3, dark: 0x323844)
+
+    // Text, in the three steps `inked` hands to `.primary`, `.secondary` and `.tertiary`.
+    static let ink = adaptive(light: 0x171A21, dark: 0xECEEF3)
+    static let inkSoft = adaptive(light: 0x4A5160, dark: 0xB4BAC6)
+    static let inkFaint = adaptive(light: 0x596070, dark: 0x9DA4B3)
+
+    // What asks for a person, and what is only going on.
+    static let attention = adaptive(light: 0x8C4A00, dark: 0xF2AB4E)
+    static let attentionFill = adaptive(light: 0xFDF0DC, dark: 0x33291A)
+    static let failure = adaptive(light: 0xB3261E, dark: 0xFF8377)
+    static let working = adaptive(light: 0x0A6875, dark: 0x62C0CC)
+
+    // What a person presses, and what they said.
+    static let link = adaptive(light: 0x3049A8, dark: 0x9DB4FF)
+    static let accent = adaptive(light: 0x3F5BBF, dark: 0x4361C9)
+    /// The fill of a button that deletes, under white words.
+    static let destructive = adaptive(light: 0xB3261E, dark: 0xB83A31)
+    static let mine = adaptive(light: 0xE4EAF9, dark: 0x28314A)
+
     /// Three radii: inner blocks, content surfaces, and what floats over content.
     static let radiusInner: CGFloat = 6
     static let radius: CGFloat = 10
     static let radiusFloating: CGFloat = 16
     static let contentWidth: CGFloat = 740
 
-    static let attention = adaptive(light: 0x985000, dark: 0xF5A742)
-    static let working = adaptive(light: 0x50565A, dark: 0xBCC2C6)
-    static let failure = adaptive(light: 0x800C10, dark: 0xFF7A70)
-
-    /// The fill of the one button that grants authority. Glass tinting needs a
-    /// resolved colour, so this is fixed rather than adaptive.
-    static let grant = Color(red: 0.76, green: 0.44, blue: 0.04)
-
+    /// Four sizes of type: a page's title, a heading, what is read, and what is glanced at.
+    /// Nothing a person reads is smaller than the last.
+    ///
     /// Monospaced type marks identifiers only: paths, hosts, commands, model ids.
     /// Words a person reads as prose stay in the system face.
-    static let meta = Font.system(size: 11).monospaced()
-    static let code = Font.system(size: 12).monospaced()
-    static let caption = Font.system(size: 11)
+    static let title = Font.system(size: 20, weight: .semibold)
+    static let heading = Font.system(size: 15, weight: .semibold)
     static let body = Font.system(size: 13)
     static let label = Font.system(size: 12, weight: .medium)
+    static let caption = Font.system(size: 12)
+    static let meta = Font.system(size: 12).monospaced()
+    static let code = Font.system(size: 12).monospaced()
 
     /// A colour that follows the appearance of whatever draws it.
     static func adaptive(light: UInt32, dark: UInt32) -> Color {
@@ -60,8 +87,8 @@ enum Theme {
         }
     }
 
-    static let addedFill = adaptive(light: 0xE6F7E2, dark: 0x0E2715)
-    static let removedFill = adaptive(light: 0xF6C6C2, dark: 0x642120)
+    static let addedFill = adaptive(light: 0xE0F3EC, dark: 0x15302A)
+    static let removedFill = adaptive(light: 0xFBE5E3, dark: 0x3A2023)
     static let addedText = adaptive(light: 0x125A2B, dark: 0xADEB9F)
     static let removedText = adaptive(light: 0x7C0B0E, dark: 0xFFB6AF)
 }
@@ -83,6 +110,130 @@ extension View {
         background(fill, in: .rect(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(Theme.hairline, lineWidth: 0.5))
     }
+
+    /// Draws text in the app's inks: `.primary`, `.secondary` and `.tertiary` under this view
+    /// are its three steps, over the canvas.
+    func inked() -> some View {
+        foregroundStyle(Theme.ink, Theme.inkSoft, Theme.inkFaint)
+            .background(Theme.canvas)
+    }
+
+    /// Keeps the open pane from changing by itself while a person writes in this field.
+    func holdsThePane(while text: String) -> some View {
+        modifier(HoldsThePane(text: text))
+    }
+}
+
+/// A line between two parts of one surface. `Divider` draws itself in the text colour it
+/// inherits, which `inked` makes as strong as the words, so the hairline covers it.
+struct Hairline: View {
+    var body: some View { Divider().overlay(Theme.hairline) }
+}
+
+/// The app's own buttons. The system's bordered styles take their fill from the tint and their
+/// label from the text colour around them, so on a page with its own inks the two can meet at
+/// a contrast nobody chose. These state both, and look the same when the window is not active.
+struct QuietButtonStyle: ButtonStyle {
+    @Environment(\.controlSize) private var size
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.buttonLabel(size)
+            .foregroundStyle(configuration.role == .destructive ? Theme.failure : Theme.ink)
+            .background(configuration.isPressed ? Theme.hairline : Theme.tintStrong, in: .capsule)
+            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+            .contentShape(.capsule)
+            .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+/// The one button a surface leads with.
+struct FilledButtonStyle: ButtonStyle {
+    var isRound = false
+    @Environment(\.controlSize) private var size
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Group {
+            if isRound {
+                configuration.label.frame(width: 26, height: 26)
+            } else {
+                configuration.label.buttonLabel(size)
+            }
+        }
+        .foregroundStyle(.white)
+        .background(configuration.role == .destructive ? Theme.destructive : Theme.accent, in: .capsule)
+        .brightness(configuration.isPressed ? -0.08 : 0)
+        .contentShape(.capsule)
+        .opacity(isEnabled ? 1 : 0.45)
+    }
+}
+
+/// Words that act, inside or beside other words.
+struct TextLinkButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .underline(isHovered && isEnabled)
+            .foregroundStyle(Theme.link)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
+            .contentShape(.rect)
+            .onHover { isHovered = $0 }
+    }
+}
+
+extension View {
+    fileprivate func buttonLabel(_ size: ControlSize) -> some View {
+        let isSmall = size == .small || size == .mini
+        return font(isSmall ? Theme.label : .system(size: 13, weight: .medium))
+            .lineLimit(1)
+            .padding(.horizontal, isSmall ? 9 : 12)
+            .padding(.vertical, isSmall ? 3 : 5)
+    }
+}
+
+extension View {
+    /// Draws a menu as the quiet button is drawn. The menu is named by its own label:
+    /// `accessibilityLabel` on a menu, wherever it goes, leaves the control with no name.
+    func quietMenu() -> some View {
+        menuStyle(.borderlessButton)
+            .tint(Theme.ink)
+            .font(Theme.label)
+            .fixedSize()
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(Theme.tintStrong, in: .capsule)
+            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+    }
+}
+
+extension ButtonStyle where Self == QuietButtonStyle {
+    static var quiet: QuietButtonStyle { QuietButtonStyle() }
+}
+
+extension ButtonStyle where Self == FilledButtonStyle {
+    static var filled: FilledButtonStyle { FilledButtonStyle() }
+    static var filledRound: FilledButtonStyle { FilledButtonStyle(isRound: true) }
+}
+
+extension ButtonStyle where Self == TextLinkButtonStyle {
+    static var textLink: TextLinkButtonStyle { TextLinkButtonStyle() }
+}
+
+private struct HoldsThePane: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let text: String
+    @State private var id = UUID()
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($isFocused)
+            .onChange(of: isFocused && !text.isEmpty) { _, isWriting in model.report(isWriting: isWriting, in: id) }
+            .onDisappear { model.report(isWriting: false, in: id) }
+    }
 }
 
 extension AgentCard.Liveness {
@@ -90,9 +241,8 @@ extension AgentCard.Liveness {
         switch self {
         case .needsYou: return Theme.attention
         case .working: return Theme.working
-        case .idle: return .secondary
-        case .unknown: return Color.secondary.opacity(0.6)
-        case .off: return Color.secondary.opacity(0.35)
+        case .idle, .unknown: return Theme.inkFaint
+        case .off: return Theme.inkFaint.opacity(0.6)
         }
     }
 
@@ -112,7 +262,6 @@ extension AgentCard.Liveness {
 /// at rest, and needing you is a diamond.
 struct StatusDot: View {
     let liveness: AgentCard.Liveness
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -125,7 +274,7 @@ struct StatusDot: View {
             case .working:
                 // Static on purpose. A continuously animating dot redraws at the
                 // display's rate for every working row, which costs real CPU for
-                // what its shape already says. The heartbeat carries the motion.
+                // what its shape already says.
                 Circle()
                     .fill(liveness.color)
                     .frame(width: 7, height: 7)
@@ -140,50 +289,67 @@ struct StatusDot: View {
     }
 }
 
-/// A liveness line, readable across a whole board without a status word. Only a
-/// working agent animates, so motion on the board always marks real activity.
-struct HeartbeatTrace: View {
-    let liveness: AgentCard.Liveness
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// What a row of the list is, as a shape. A diamond asks something of a person, filled when it
+/// stops an agent and hollow when it only waits to be read. A triangle failed. The rest ask
+/// for nothing.
+struct WorkGlyph: View {
+    let kind: WorkKind
 
     var body: some View {
         Group {
-            if liveness == .working, !reduceMotion {
-                TimelineView(.animation(minimumInterval: 1 / 12)) { context in
-                    trace(phase: context.date.timeIntervalSinceReferenceDate)
-                }
-            } else {
-                trace(phase: 0)
+            switch kind {
+            case .approval, .question, .savedNeed: Diamond().fill(Theme.attention)
+            case .review: Diamond().stroke(Theme.attention, lineWidth: 1.4).padding(1)
+            case .failure, .check: Triangle().fill(Theme.failure)
+            case .working: Circle().fill(Theme.working).padding(1.5)
+            case .answer: Image(systemName: "arrowshape.turn.up.left").resizable().scaledToFit().foregroundStyle(Theme.inkSoft)
+            case .result: Image(systemName: "checkmark").resizable().scaledToFit().foregroundStyle(Theme.inkSoft).padding(0.5)
+            case .find: Image(systemName: "exclamationmark").resizable().scaledToFit().foregroundStyle(Theme.inkSoft)
+            case .idle, .saved: Circle().stroke(Theme.inkFaint, lineWidth: 1.2).padding(2)
             }
         }
-        .frame(width: 56, height: 14)
-        .accessibilityHidden(true)
+        .frame(width: 10, height: 10)
+        .accessibilityLabel(kind.word)
     }
 
-    private func trace(phase: Double) -> some View {
-        Canvas { context, size in
-            var path = Path()
-            let mid = size.height / 2
-            path.move(to: CGPoint(x: 0, y: mid))
-            let period = size.width
-            for x in stride(from: 0, through: size.width, by: 1) {
-                let position = (x + phase * 22).truncatingRemainder(dividingBy: period) / period
-                path.addLine(to: CGPoint(x: x, y: mid - offset(position) * mid * 0.85))
+    private struct Diamond: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path {
+                $0.addLines([
+                    CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.midY),
+                    CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.midY),
+                ])
+                $0.closeSubpath()
             }
-            let style = liveness == .off
-                ? StrokeStyle(lineWidth: 1, dash: [2, 3])
-                : StrokeStyle(lineWidth: 1.1, lineJoin: .round)
-            context.stroke(path, with: .color(liveness.color), style: style)
         }
     }
 
-    private func offset(_ position: Double) -> Double {
-        guard liveness == .working || liveness == .needsYou else { return 0 }
-        switch position {
-        case 0.40..<0.46: return (position - 0.40) / 0.06
-        case 0.46..<0.54: return 1 - (position - 0.46) / 0.08 * 1.7
-        case 0.54..<0.60: return -0.7 + (position - 0.54) / 0.06 * 0.7
-        default: return 0
+    private struct Triangle: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path {
+                $0.addLines([
+                    CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY),
+                    CGPoint(x: rect.minX, y: rect.maxY),
+                ])
+                $0.closeSubpath()
+            }
+        }
+    }
+}
+
+/// The pull request a piece of work opened. Its address came from a daemon, so it opens only
+/// when it is one a page may open.
+struct PullRequestLabel: View {
+    let address: String
+
+    var body: some View {
+        let words = WorkRule.pullRequestWords(address)
+        if let url = LinkRule.destination(address).flatMap(URL.init(string:)) {
+            Link(destination: url) { Text(verbatim: words) }
+                .font(Theme.caption).foregroundStyle(Theme.link)
+                .accessibilityLabel("Open \(words)")
+        } else {
+            Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -206,7 +372,7 @@ struct CopyButton: View {
         } label: {
             Image(systemName: didCopy ? "checkmark" : "square.on.square")
                 .contentTransition(.symbolEffect(.replace))
-                .font(.system(size: 11))
+                .font(Theme.caption)
                 .frame(width: 18, height: 18)
                 .contentShape(.rect)
         }
@@ -411,7 +577,7 @@ struct MarkdownView: View {
         case .table(let header, let rows):
             MarkdownTable(header: header, rows: rows)
         case .rule:
-            Divider().padding(.vertical, 4)
+            Hairline().padding(.vertical, 4)
         }
     }
 
@@ -469,7 +635,7 @@ private struct MarkdownTable: View {
                     }
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    Divider()
+                    Hairline()
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(MarkdownView.inline(cell))
@@ -521,13 +687,13 @@ struct CodeBlockView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .background(Theme.tint)
-            Divider()
+            Hairline()
             ScrollView(.horizontal, showsIndicators: false) {
                 HighlightedCode(code: shown, language: language, isStreaming: isStreaming)
                     .padding(12)
             }
             if isCut {
-                Divider()
+                Hairline()
                 Text("Showing the first \(Self.previewLines) of \(lineCount.formatted()) lines. Copy has all of them.")
                     .font(Theme.caption)
                     .foregroundStyle(.secondary)

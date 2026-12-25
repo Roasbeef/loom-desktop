@@ -138,18 +138,28 @@ Rules the views follow:
   the daemon reports no such time, and it stays blank until a change is seen. A folded
   run never says "wrote" about a call that failed.
 
-Five screens, plus a palette:
+Four screens, plus a palette:
 
-- **Inbox** merges approvals, failed runs and unhealthy machines with dependents,
-  across every connected daemon.
-- **Mission Control** leads with what needs you, answerable in place, then one strip
-  per agent. A session whose latest reply is unread reads bold.
-- **Projects** is a gallery of cards, and a project's page is its conversation: the
-  router's transcript over one composer that asks the project for work or starts a
-  session in it. The pane beside it lists the project's work by whose move it is, and
-  its context. A ticket opens in the middle and the work stays beside it. The sidebar
-  lists the same projects with their sessions under them, so a row keeps its place
-  when its status changes.
+- **Now** is every piece of work in one list, across every connected daemon and project,
+  with the open item beside it. It replaced an inbox, a page of running agents, a feed of
+  what they said and a gallery of projects, which showed the same work four times.
+  - What waits on a person is first, in the order of what it stops and then the longest
+    wait. What ended while they were gone is next, then what is working, then the rest.
+    A row's title is the question or the result, not the session's name. A session that
+    stopped running while it waited is a row too, and a machine that is down follows what waits.
+  - What waits is never folded or cut, and a filter that hides some of it says how many.
+  - After a decision the next item opens. An approval never opens itself: it is offered,
+    and a person presses. Nothing opens while they type.
+  - "New since you left" is what happened after a visit ended, ten minutes after the app
+    lost the person. Reading a row does not clear it, and it ends at the next visit.
+  - One composer under the list reaches every project. It says where each message will go
+    before it is sent, and each message has a receipt that never says more than is known.
+  - When no daemon answers, the list stays, says since when, and takes no decisions.
+- **A project's page** is its conversation: the router's transcript over one composer that
+  asks the project for work or starts a session in it, with a line above what is new. The
+  pane beside it lists the project's work by whose move it is, and its context. A ticket
+  opens in the middle and the work stays beside it. The sidebar lists the projects, each
+  with a glyph for its state and its sessions folded under it.
 - **Session** shows the transcript, approvals above the composer, steer and stop while
   busy, and an inspector with the worktree's changes, every agent, and usage.
 - **Machines** shows each daemon's view of its nodes and what depends on each.
@@ -167,7 +177,7 @@ reference client: only filesystem and full-network grants, and never a mixed req
 |---|---|
 | ⌘K | Command palette |
 | ⌘N, ⇧⌘N | New agent, connect a daemon |
-| ⌘1, ⌘2, ⌘3, ⌘4, ⌘5 | Inbox, Mission Control, Machines, Agent feed, Projects |
+| ⌘1, ⌘2 | Now, Machines |
 | ⌘J | Next session needing you |
 | ↩ | Send, or queue behind the running turn |
 | ⌘↩ | Send, or steer the running turn |
@@ -202,7 +212,6 @@ client:
 | No read of a saved session's approvals or spend | A saved session's pending approval is invisible until opened | The catalogue summary in Loom's `docs/design-notes/web-ui-redesign.md` |
 | Claim tokens are refused, not redeemed | A member needs a credential obtained elsewhere | Implement `/v2/claim` |
 | Sessions cannot be moved from the app | `moving` is displayed, `sessions.move` is not sent | Add once the flow is designed |
-| Mission Control still ages a strip from this client's own observation | The daemon now sends `last_message_at` and `turn_started_at` on `sessions.activity`, and the Inbox uses them; the strips do not yet | Read the two times in `AgentStrip` |
 | A window other than the main one has no Session menu | Its shortcuts act on the main window's session | Track the key window |
 
 Not built yet: a worktree per session, a free-form canvas, goals, proposals, schedules,

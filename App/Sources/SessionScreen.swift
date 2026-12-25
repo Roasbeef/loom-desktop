@@ -89,7 +89,7 @@ private struct NotRunning: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.filled)
                 .keyboardShortcut(.defaultAction)
                 .disabled(isOpening)
             }
@@ -228,8 +228,23 @@ enum StrandName {
 /// A session's transcript on its own, for a page that is not the session's.
 struct SessionTranscript: View {
     let controller: SessionController
+    /// What was said after this is under a line that says it is new.
+    var since: Int?
 
-    var body: some View { TranscriptView(controller: controller, query: "") }
+    var body: some View { TranscriptView(controller: controller, query: "", since: since) }
+}
+
+/// The line between what a person has read in a conversation and what came after.
+private struct NewLine: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Text("New").font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.link)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("New since you were last here")
+    }
 }
 
 /// The reading column.
@@ -240,6 +255,7 @@ struct SessionTranscript: View {
 private struct TranscriptView: View {
     let controller: SessionController
     let query: String
+    var since: Int?
     #if DEBUG
     @Environment(AppModel.self) private var model
     #endif
@@ -345,6 +361,7 @@ private struct TranscriptView: View {
 
     var body: some View {
         let asking = self.asking
+        let firstNew = since.flatMap { TranscriptBlock.firstNew(in: controller.blocks, since: $0) }
         ScrollView {
             // One lazy stack holds everything. Building the newest block eagerly in a
             // second stack below it stopped an empty page from drawing, but a reply
@@ -356,7 +373,7 @@ private struct TranscriptView: View {
                     Button(controller.isLoadingOlder ? "Loading…" : "Load Older Turns") {
                         controller.loadOlder()
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(.textLink)
                     .frame(maxWidth: .infinity)
 
                 } else if controller.isAdopted, query.isEmpty, !controller.blocks.isEmpty {
@@ -366,7 +383,10 @@ private struct TranscriptView: View {
                         .frame(maxWidth: .infinity)
                 }
                 ForEach(items) { item in
-                    Group {
+                    // One view for each item, whatever it holds: a lazy stack that cannot count its
+                    // rows without building them builds every one of them on each pass.
+                    VStack(alignment: .leading, spacing: 18) {
+                        if item.id == firstNew { NewLine() }
                         switch item {
                         case .block(let block):
                             BlockView(block: block, controller: controller)
@@ -643,7 +663,7 @@ private struct UserText: View {
             }
             if shown.isCut {
                 Button(isOpen ? "Show less" : "Show all \(text.count.formatted()) characters") { isOpen.toggle() }
-                    .buttonStyle(.link)
+                    .buttonStyle(.textLink)
                     .font(Theme.caption)
                 if isOpen, text.count > Self.openCharacters {
                     Quiet("Showing the first \(Self.openCharacters.formatted()) characters. Copy has all of it.")
@@ -652,7 +672,7 @@ private struct UserText: View {
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 9)
-        .background(Theme.tintStrong, in: .rect(cornerRadius: Theme.radius))
+        .background(Theme.mine, in: .rect(cornerRadius: Theme.radius))
     }
 }
 
@@ -712,7 +732,7 @@ struct RowView: View {
             AdvisorLine(frame: frame, text: body)
         case .notice(let text):
             HStack(spacing: 10) {
-                VStack { Divider() }
+                VStack { Hairline() }
                 Text(text.split(separator: "\n").first.map(String.init) ?? text)
                     .font(Theme.caption)
                     .foregroundStyle(.secondary)
@@ -720,7 +740,7 @@ struct RowView: View {
                     .truncationMode(.middle)
                     .layoutPriority(1)
                     .help(text)
-                VStack { Divider() }
+                VStack { Hairline() }
             }
         case .failure(let text):
             Label {
@@ -787,8 +807,8 @@ private struct ComposerStack: View {
                 // At most two, with a line for the rest, so asks cannot outgrow the window.
                 let shelf = self.shelf
                 if let more = shelf.moreWords {
-                    Button(more) { model.destination = .inbox }
-                        .buttonStyle(.link)
+                    Button(more) { model.destination = .now }
+                        .buttonStyle(.textLink)
                         .font(Theme.caption)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
@@ -970,7 +990,7 @@ struct ApprovalCard: View {
             isArmed = true
         }
         .padding(13)
-        .background(Theme.attention.opacity(0.09), in: .rect(cornerRadius: Theme.radiusFloating))
+        .background(Theme.attentionFill, in: .rect(cornerRadius: Theme.radiusFloating))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusFloating).strokeBorder(Theme.attention.opacity(0.4), lineWidth: 1))
         // The Session menu decides this card only while it is armed and is the one
         // the menu would otherwise be ambiguous about: the session's first.
@@ -979,7 +999,7 @@ struct ApprovalCard: View {
 
     /// Whether the Session menu's Allow and Deny act on this card.
     private var isMenuTarget: Bool {
-        isArmed && !controller.isObserver && controller.escalations.first?.id == record.id
+        isArmed && controller.isLive && !controller.isObserver && controller.escalations.first?.id == record.id
     }
 
     /// The words `approval.read` adds: how long the card has waited, the network the
@@ -1026,6 +1046,7 @@ struct ApprovalCard: View {
 /// widens it past this one call, so that choice sits behind the menu rather than
 /// beside a single click.
 struct ApprovalButtons: View {
+    @Environment(AppModel.self) private var model
     let record: Escalation
     let controller: SessionController
     var isArmed = true
@@ -1040,26 +1061,33 @@ struct ApprovalButtons: View {
 
     @ViewBuilder
     private var buttons: some View {
-        Button("Deny") { controller.deny(record) }
-            .buttonStyle(.bordered)
-            .disabled(!isArmed)
+        Button("Deny") {
+            controller.deny(record)
+            model.settled(.session(controller.sessionID))
+        }
+            .buttonStyle(.quiet)
+            .disabled(!isArmed || !controller.isLive)
             .help("Deny (⇧⌘D)")
-        Button("Allow") { controller.approve(record) }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.grant)
-            .disabled(!record.canApprove || !isArmed)
+        Button("Allow") {
+            controller.approve(record)
+            model.settled(.session(controller.sessionID))
+        }
+            .buttonStyle(.quiet)
+            .disabled(!record.canApprove || !isArmed || !controller.isLive)
             .help("Allow once (⇧⌘A)")
         if record.canRemember, controller.role == "owner" {
             Menu {
-                Button("Allow for This Session") { controller.approve(record, remember: true) }
+                Button("Allow for This Session") {
+                    controller.approve(record, remember: true)
+                    model.settled(.session(controller.sessionID))
+                }
                     .help(record.rememberedAuthority)
             } label: {
-                Image(systemName: "chevron.down")
+                Label("More ways to allow", systemImage: "chevron.down").labelStyle(.iconOnly)
             }
             .menuIndicator(.hidden)
-            .fixedSize()
+            .quietMenu()
             .help("More ways to allow")
-            .accessibilityLabel("More ways to allow")
         }
     }
 }
@@ -1238,7 +1266,7 @@ private struct SessionInspector: View {
             // web, and is drawn only when something was lifted.
             let rows = LiftRule.rows(approvals: controller.escalations, raised: rail.raised, feed: rail.feed)
             if !rows.isEmpty {
-                Divider()
+                Hairline()
                 ScrollView {
                     LiftedRail(rows: rows, rail: rail, controller: controller, control: control)
                         .padding(14)

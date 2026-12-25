@@ -194,7 +194,7 @@ struct DispatchSheet: View {
 
             folderRow
 
-            Divider()
+            Hairline()
 
             Form {
                 if model.daemons.count > 1 {
@@ -272,7 +272,7 @@ struct DispatchSheet: View {
                 .padding(.bottom, 8)
             }
 
-            Divider()
+            Hairline()
 
             HStack {
                 Text(dispatchHint).font(Theme.caption).foregroundStyle(.tertiary)
@@ -281,7 +281,7 @@ struct DispatchSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(isSending ? "Dispatching…" : "Dispatch", action: send)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.filled)
                     .disabled(isSending || createdID != nil || !form.canDispatch)
             }
             .padding(14)

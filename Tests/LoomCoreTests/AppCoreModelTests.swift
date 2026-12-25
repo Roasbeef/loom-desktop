@@ -14,7 +14,7 @@ import MissionKit
 /// 2 the app is quit and started again from what was persisted, 3 a reply changes under an
 /// open session.
 ///
-/// Rules: B2, B3, B7, N2, P1, P2, as listed on `AppCore`.
+/// Rules: B1 to B5, B7, B8, N2, N3, P1, P2, as listed on `AppCore`.
 struct AppCoreModel: SimSpec {
     static let modes = 2
     static let maxSteps = 64
@@ -46,6 +46,8 @@ struct AppCoreModel: SimSpec {
         /// The place the shell last reported, and whether the core's last step moved it with `left`.
         var shellPlace: AppCore.Place = .other
         var movedWithReason = false
+        /// When the daemons stopped answering, as the harness saw it.
+        var lostAt: Int?
 
         mutating func count(_ key: String) { census[key, default: 0] += 1 }
     }
@@ -77,17 +79,19 @@ struct AppCoreModel: SimSpec {
         case 4:
             world.shellPlace = .inbox
             world.movedWithReason = false
-            try apply(&world, .place(.inbox))
+            try apply(&world, .place(.inbox, now: world.now))
         case 5:
-            world.shellPlace = .other
+            // A project's page, which a project that is gone cannot hold.
+            let place: AppCore.Place = arg % 3 == 0 ? .other : .project("p\(arg % 2)")
+            world.shellPlace = place
             world.movedWithReason = false
-            try apply(&world, .place(.other))
+            try apply(&world, .place(place, now: world.now))
         case 6:
             world.shellPlace = .session(id)
             world.movedWithReason = false
-            try apply(&world, .place(.session(id)))
+            try apply(&world, .place(.session(id), now: world.now))
         case 7: try apply(&world, .chooseInbox(world.core.board.rows.isEmpty ? nil : .thread(world.core.board.rows[arg % world.core.board.rows.count].subject)))
-        case 8: try apply(&world, .chooseFolder(InboxFolder.allCases[arg % InboxFolder.allCases.count]))
+        case 8: try apply(&world, .front(arg % 2 == 0, now: world.now))
         case 9:
             if !world.core.board.rows.isEmpty { try apply(&world, .openInbox(world.core.board.rows[arg % world.core.board.rows.count].subject)) }
         case 10: try apply(&world, .markSeen(session: id))
@@ -96,7 +100,10 @@ struct AppCoreModel: SimSpec {
             world.replyCounter += 1
             world.facts.replies[id] = "digest-\(world.replyCounter)"
             if faulty(.replyChanges), case .session(let open) = world.core.place { world.facts.replies[open] = "digest-\(world.replyCounter)x"; world.count("replyChanges") }
-        case 13: break
+        case 13:
+            // The daemons stop answering, or answer again.
+            world.facts.isConnected = arg % 2 == 0
+            world.count(world.facts.isConnected ? "connected" : "offline")
         case 14:
             if faulty(.restart) { restart(&world) }
         case 15: projectChurn(&world, arg: arg)
@@ -125,7 +132,7 @@ struct AppCoreModel: SimSpec {
 
     func snapshot(_ world: World) -> String {
         let board = world.core.board.rows.map { "\($0.subject)" }
-        return "board=\(board) opening=\(String(describing: world.core.opening.selection)) resolved=\(world.core.opening.isResolved) folder=\(world.core.folder) place=\(world.core.place) seen=\(world.core.seenReplies.sorted { $0.key < $1.key }) posted=\(world.posted.sorted()) prefs=\(world.preferences.keys.sorted()) census=\(world.census.sorted { $0.key < $1.key })"
+        return "board=\(board) opening=\(String(describing: world.core.opening.selection)) resolved=\(world.core.opening.isResolved) place=\(world.core.place) seen=\(world.core.seenReplies.sorted { $0.key < $1.key }) posted=\(world.posted.sorted()) prefs=\(world.preferences.keys.sorted()) census=\(world.census.sorted { $0.key < $1.key })"
     }
 
     func tallies(_ world: World) -> [String: Int] { world.census }
@@ -185,8 +192,9 @@ struct AppCoreModel: SimSpec {
         if case .object(let fields)? = stored {
             for (key, value) in fields { if let text = value.string { digests[key] = text } }
         }
-        world.core = AppCore(seenReplies: digests)
+        world.core = AppCore(seenReplies: digests, visits: Visits(stored: world.preferences[Visits.key]))
         world.dock = nil
+        world.lostAt = nil
         world.shellPlace = .other
         world.posted = []
         world.count("restart")
@@ -197,11 +205,38 @@ struct AppCoreModel: SimSpec {
     private func apply(_ world: inout World, _ event: AppCore.Event) throws(Sim.Violation) {
         let beforeSelection = world.core.opening.selection
         let beforeRows = Set(world.core.board.rows.map(\.subject))
+        if case .facts(let facts, let now) = event {
+            if facts.isConnected { world.lostAt = nil } else if world.core.facts.isConnected { world.lostAt = now }
+        }
+        let beforeVisits = world.core.visits.projects
         let effects = world.core.apply(event)
+
+        // V1: a project that is not listed for a while keeps the line of what is new in it.
+        if let lost = beforeVisits.keys.sorted().first(where: { world.core.visits.projects[$0] == nil }) {
+            throw Sim.Violation("V1", "the line of project \(lost) was dropped")
+        }
+
+        // W2: a window the core moved to Now opens no approval, since the person did not come to read one.
+        let isBrought = effects.contains { effect in
+            switch effect {
+            case .left, .leftProject: true
+            default: false
+            }
+        }
+        if isBrought, world.core.opening.selection != beforeSelection, world.core.work.openRow?.kind.isApproval == true {
+            throw Sim.Violation("W2", "an approval opened when the core moved the window to Now")
+        }
         for effect in effects {
             switch effect {
             case .persist(let key, let value):
-                // P2: only reply digests are persisted, under the one key.
+                // P2: only reply digests and the times of visits are persisted.
+                if key == Visits.key {
+                    // P1: the times read back as the times the core holds.
+                    guard Visits(stored: value).stored == value, Self.isTimes(value) else { throw Sim.Violation("P2", "persisted \(value) as visits") }
+                    world.preferences[key] = value
+                    world.count("visits")
+                    continue
+                }
                 guard key == AppCore.repliesKey, case .object(let fields) = value else { throw Sim.Violation("P2", "persisted \(key)") }
                 for (session, digest) in fields where digest.string?.hasPrefix("digest-") != true {
                     throw Sim.Violation("P2", "persisted a value that is not a reply digest for \(session): \(digest)")
@@ -223,6 +258,12 @@ struct AppCoreModel: SimSpec {
                 guard case .listing(let listed) = world.facts.catalogue, !listed.contains(session) else {
                     throw Sim.Violation("B4", "the core moved the window off \(session), which is still listed")
                 }
+            case .leftProject(let project):
+                world.movedWithReason = true
+                world.count("leftProject")
+                guard !world.core.facts.projects.contains(where: { $0.id == project }) else {
+                    throw Sim.Violation("B5", "the core moved the window off \(project), which is still held")
+                }
             case .navigate:
                 // A move the core asks for by name, as opening an inbox thread does, is said by the effect.
                 world.movedWithReason = true
@@ -237,6 +278,12 @@ struct AppCoreModel: SimSpec {
                 throw Sim.Violation("B3", "a refresh moved the open thread \(subject)")
             }
         }
+    }
+
+    /// Whether a value holds numbers and nothing else.
+    private static func isTimes(_ value: JSONValue) -> Bool {
+        if case .object(let fields) = value { return fields.values.allSatisfy(isTimes) }
+        return value.int != nil
     }
 
     private func check(_ world: World) throws(Sim.Violation) {
@@ -256,6 +303,16 @@ struct AppCoreModel: SimSpec {
         // B5: the project selection names a project the core holds.
         if let selection = world.core.selection, !world.core.facts.projects.contains(where: { $0.id == selection.project }) {
             throw Sim.Violation("B5", "the selection \(selection) names a project that is not held")
+        }
+
+        // B5: a project's page is of a project the core holds.
+        if case .project(let id) = world.core.place, !world.core.facts.projects.contains(where: { $0.id == id }) {
+            throw Sim.Violation("B5", "the page of \(id) is shown and the project is gone")
+        }
+
+        // B8: a list no daemon stands behind says how old it is.
+        guard world.core.lastKnown == world.lostAt else {
+            throw Sim.Violation("B8", "last known is \(String(describing: world.core.lastKnown)) and the daemons were lost at \(String(describing: world.lostAt))")
         }
 
         // B2: the board is the rule applied to the facts.
@@ -320,7 +377,7 @@ final class AppCoreModelTests: XCTestCase {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
-        for key in ["vanish", "feedGone", "restart", "persist", "notify", "replyChanges"] where (seen[key] ?? 0) == 0 {
+        for key in ["vanish", "feedGone", "restart", "persist", "notify", "replyChanges", "visits", "offline"] where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key); reached \(seen.sorted { $0.key < $1.key })")
         }
     }

@@ -50,7 +50,8 @@ private struct DaemonSection: View {
         if !nodes.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(Theme.label).foregroundStyle(.secondary)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320, maximum: 460), spacing: 14, alignment: .top)], spacing: 14) {
+                // The columns share the width, so one machine is as wide as the pools under it.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14, alignment: .top)], spacing: 14) {
                     ForEach(nodes) { node in
                         NodeCard(node: node, daemon: daemon)
                     }
@@ -69,7 +70,7 @@ private struct DaemonSection: View {
                 Spacer()
                 if daemon.isRemote {
                     Button("Disconnect") { model.removeDaemon(daemon) }
-                        .buttonStyle(.link)
+                        .buttonStyle(.textLink)
                 }
             }
 
@@ -164,7 +165,7 @@ private struct NodeCard: View {
             }
 
             Button("Details") { model.actions.machine = MachineRef(daemonID: daemon.id, node: node) }
-                .buttonStyle(.link)
+                .buttonStyle(.textLink)
                 .font(.caption)
                 .accessibilityLabel("Details for \(node.isSelf ? daemon.label : node.name)")
 
@@ -183,8 +184,8 @@ private struct NodeCard: View {
                         .buttonStyle(.plain)
                     }
                     if dependents.count > 5 {
-                        Button("\(dependents.count - 5) more") { model.destination = .mission }
-                            .buttonStyle(.link)
+                        Button("\(dependents.count - 5) more") { model.destination = .now }
+                            .buttonStyle(.textLink)
                             .font(.caption)
                     }
                 }
@@ -261,7 +262,7 @@ private struct ElsewhereSection: View {
                             model.daemonSuggestion = (group.name, group.address ?? "")
                             model.isAddingDaemon = true
                         }
-                        .buttonStyle(.link)
+                        .buttonStyle(.textLink)
                     }
 
                     // Silent is never the same as having no sessions.
@@ -349,7 +350,7 @@ struct AddDaemonSheet: View {
                     .keyboardShortcut(.cancelAction)
                 Button(isClaiming ? "Claiming…" : "Connect", action: connect)
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.filled)
                     .disabled(name.isEmpty || address.isEmpty || token.isEmpty || isClaiming)
             }
         }

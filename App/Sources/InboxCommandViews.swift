@@ -2,7 +2,7 @@ import LoomKit
 import MissionKit
 import SwiftUI
 
-// The views of the inbox's commands: the Inbox menu, the context menu on a row,
+// The views of the inbox's commands: the Thread menu, the context menu on a row,
 // and a thread's own window. What each command is, and when it can run, is
 // `InboxCommands` in MissionKit, which is pure and tested. This file maps an action
 // to a button and a button to the model, so the menu and both context menus draw
@@ -11,7 +11,7 @@ import SwiftUI
 // ## Flow
 //
 // A window that shows a thread publishes an `InboxCommandContext` as a focused
-// scene value (`InboxView` for the main window's open thread, `ThreadWindow` for a
+// scene value (`NowView` for the main window's open thread, `ThreadWindow` for a
 // thread of its own). `InboxMenu` reads it with the armed approval card's value
 // and draws every action, enabled as `InboxCommands.state` says. `.inboxContextMenu`
 // builds the same context for one row and draws only what can run for it, minus any
@@ -109,11 +109,20 @@ struct InboxCommandRunner {
             if !context.isInOwnWindow { model.openInbox(row.subject) }
             model.messageRequest = row.id
         case .allow:
-            if let approval { approval.controller.approve(approval.record) }
+            if let approval {
+                approval.controller.approve(approval.record)
+                model.settled(.session(approval.controller.sessionID))
+            }
         case .allowForSession:
-            if let approval { approval.controller.approve(approval.record, remember: true) }
+            if let approval {
+                approval.controller.approve(approval.record, remember: true)
+                model.settled(.session(approval.controller.sessionID))
+            }
         case .deny:
-            if let approval { approval.controller.deny(approval.record) }
+            if let approval {
+                approval.controller.deny(approval.record)
+                model.settled(.session(approval.controller.sessionID))
+            }
         }
     }
 }
@@ -166,6 +175,7 @@ extension AppModel {
                 return
             }
             try await control.closeFind(sessionID: session, find: record.id, revision: record.revision, outcome: outcome)
+            settled(row.subject)
             await daemon.readAttentionNow()
         } catch {
             actions.error = ComposerModel.words(error)
@@ -173,9 +183,9 @@ extension AppModel {
     }
 }
 
-// MARK: The Inbox menu
+// MARK: The Thread menu
 
-/// The Inbox menu: every action of the list, enabled for the focused window's thread.
+/// The Thread menu: every action of the list, enabled for the focused window's thread.
 /// Allow and Deny are here and not in the Session menu so that there is one list; they
 /// are enabled only while an armed approval card is in the focused window, which
 /// can be a session's page as well as the inbox.
@@ -254,7 +264,7 @@ enum InboxActionButtons {
 // MARK: The context menu
 
 extension View {
-    /// The row's context menu: the Inbox menu's actions that apply to this row and
+    /// The row's context menu: the Thread menu's actions that apply to this row and
     /// can run, with nothing that decides an approval and nothing that navigates.
     func inboxContextMenu(for row: InboxRow?) -> some View {
         modifier(InboxContextMenu(row: row))

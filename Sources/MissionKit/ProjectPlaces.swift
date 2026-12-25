@@ -2,7 +2,7 @@ import Foundation
 import LoomKit
 
 // A project as a place to work: which sessions are in it, what its work list holds, and
-// what its card says. The Projects gallery, a project's page and the sidebar all read
+// what its card says. A project's page, Now and the sidebar all read
 // these values, so the three cannot disagree about what is in a project or what in it
 // waits on the owner.
 //
@@ -70,6 +70,8 @@ public struct ProjectWorkItem: Sendable, Equatable, Identifiable {
     public let target: Target
     /// The last time anything was known to happen to it, in Unix milliseconds.
     public let atMs: Int?
+    /// The address of the pull request the work opened.
+    public var pullRequest: String?
 }
 
 /// A group of a project's work with its rows, newest first.
@@ -79,7 +81,7 @@ public struct ProjectWorkSection: Sendable, Equatable, Identifiable {
     public var id: ProjectWorkGroup { group }
 }
 
-/// What the gallery draws for one project.
+/// What a list of projects draws for one of them.
 public struct ProjectCard: Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
@@ -217,7 +219,7 @@ public enum ProjectPlaces {
         return ProjectWorkItem(
             id: "ticket/\(ticket.id)", title: ProjectRule.titleWords(ticket), detail: detail, group: group,
             target: waitingWorker.map { .session($0) } ?? .ticket(ticket.id),
-            atMs: latest([ticket.session.flatMap { activity[$0] }?.lastMessageAt, ticket.openedMs])
+            atMs: latest([ticket.session.flatMap { activity[$0] }?.lastMessageAt, ticket.openedMs]), pullRequest: ticket.pullRequest
         )
     }
 
@@ -270,22 +272,13 @@ public enum ProjectPlaces {
         )
     }
 
-    /// The gallery's order: most recent activity first, a project with none last, then by
+    /// The order of projects: most recent activity first, a project with none last, then by
     /// name. What needs the owner does not move a card, so a card stays where a person
     /// last saw it until something happens in the project.
     public static func ordered(_ cards: [ProjectCard]) -> [ProjectCard] {
         cards.sorted { left, right in
             if left.lastMs != right.lastMs { return (left.lastMs ?? .min) > (right.lastMs ?? .min) }
             return byName((left.name, left.id), (right.name, right.id))
-        }
-    }
-
-    /// The cards a search keeps: those whose name or description holds every word typed.
-    public static func matching(_ cards: [ProjectCard], query: String) -> [ProjectCard] {
-        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
-        return cards.filter { card in
-            let text = "\(card.name) \(card.about)".lowercased()
-            return words.allSatisfy { text.contains($0) }
         }
     }
 
@@ -298,7 +291,7 @@ public enum ProjectPlaces {
 
     /// A reservation without a failure is a create still in flight, and a moved session is
     /// this daemon's tombstone. Neither is work a person can open.
-    private static func isListed(_ record: SessionRecord) -> Bool {
+    static func isListed(_ record: SessionRecord) -> Bool {
         if record.hasMoved { return false }
         if case .reserved(let failure) = record.state { return failure != nil }
         return true

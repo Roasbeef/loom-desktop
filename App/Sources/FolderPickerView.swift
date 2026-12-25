@@ -199,7 +199,7 @@ struct FolderPickerPopover: View {
                 .onKeyPress(.upArrow) { move(-1, in: rows); return .handled }
                 .onChange(of: query) { requested = 0 }
 
-            Divider()
+            Hairline()
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -239,7 +239,7 @@ struct FolderPickerPopover: View {
             .frame(height: 300)
 
             if source.canOpenPanel {
-                Divider()
+                Hairline()
                 Button {
                     openPanel()
                 } label: {

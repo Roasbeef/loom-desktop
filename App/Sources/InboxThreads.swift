@@ -278,11 +278,11 @@ struct InboxPane: View {
                     content
                     HStack {
                         Button("Open Session") { model.destination = .session(sessionID) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.quiet)
                             .keyboardShortcut(.return, modifiers: .command)
                         if case .stuck = row.subject, retry != .hidden {
                             Button("Retry") { retryStrand() }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.quiet)
                                 .disabled(retry == .disabled)
                         }
                     }
@@ -310,7 +310,7 @@ struct InboxPane: View {
         }
         .accessibilityIdentifier("inbox-pane/\(row.id)")
 
-        // The Inbox menu's "Message Session" names this thread by row id, and the pane
+        // The Thread menu's "Message Session" names this thread by row id, and the pane
         // that draws it takes the request, so it is met whichever window shows it.
         // Every pane that shows the row focuses its own field, and the request is cleared
         // on the next main-actor turn, after each of them has seen it. Clearing it at
@@ -353,10 +353,19 @@ struct InboxPane: View {
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(Theme.tintStrong, in: .rect(cornerRadius: 4))
-                Text(verbatim: eyebrow).font(Theme.meta).foregroundStyle(.secondary)
+                // Where it runs gives way before the session's name or its time does.
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: eyebrow(withPlace: true)).fixedSize()
+                    Text(verbatim: eyebrow(withPlace: false)).lineLimit(2).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(Theme.meta).foregroundStyle(.secondary).help(eyebrow(withPlace: true))
             }
-            title.font(.system(size: 20, weight: .semibold)).textSelection(.enabled).lineLimit(3)
-            if let age = row.age, !row.isFind {
+            // What an approval would allow is read whole before it is allowed, so it is never cut.
+            title.font(.system(size: 20, weight: .semibold)).textSelection(.enabled).lineLimit(row.kind == .approval ? nil : 3)
+
+            // An approval's card says how long it has waited, under the words it dates.
+            if let age = row.age, !row.isFind, row.kind != .approval {
                 Text("waiting \(age.words)").font(Theme.meta).foregroundStyle(.secondary)
             }
         }
@@ -364,9 +373,9 @@ struct InboxPane: View {
 
     /// The session's name, where it runs and the strand the record is about, then
     /// the time the thread dates, or what the session is doing.
-    private var eyebrow: String {
+    private func eyebrow(withPlace: Bool) -> String {
         var words = row.name
-        if let record = model.sessions.first(where: { $0.id == sessionID }), let placement = model.placement(of: record) {
+        if withPlace, let record = model.sessions.first(where: { $0.id == sessionID }), let placement = model.placement(of: record) {
             words += " \u{00B7} " + placement.label
         }
         switch row.subject {
@@ -377,22 +386,22 @@ struct InboxPane: View {
             words += " \u{00B7} " + (row.since.map { "working, " + ThreadRule.turnWords(started: $0, now: Self.nowMs) } ?? "working")
         } else if let moment = ThreadRule.moment(for: row, raised: raised) {
             words += " \u{00B7} \(moment.label) \(ClockTime.local(moment.at))"
-        } else {
-            words += " \u{00B7} " + Self.stateWords(row.kind)
+        } else if let state = Self.stateWords(row.kind) {
+            words += " \u{00B7} " + state
         }
         return words
     }
 
     private static var nowMs: Int { Int(Date().timeIntervalSince1970 * 1000) }
 
-    private static func stateWords(_ kind: InboxKind) -> String {
+    private static func stateWords(_ kind: InboxKind) -> String? {
         switch kind {
         case .approval: return "waiting on an approval"
         case .failed: return "its last run failed"
         case .waiting, .review: return "idle, finished"
         case .working: return "working"
         case .quiet: return "quiet"
-        case .ask, .stuck, .find, .ticket: return ""
+        case .ask, .stuck, .find, .ticket: return nil
         }
     }
 
@@ -722,7 +731,7 @@ private struct MessageBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Divider()
+            Hairline()
             // A session's name is text a person or a model wrote, so the prompt and
             // the label are verbatim and a name is never read as markup.
             TextField(text: $draft, prompt: Text(verbatim: "Message \(name)\u{2026}"), axis: .vertical) { EmptyView() }
@@ -733,12 +742,14 @@ private struct MessageBar: View {
                 .focused($isWriting)
                 .onChange(of: focusRequests, initial: true) { _, count in if count > 0 { isWriting = true } }
                 .accessibilityLabel(Text(verbatim: "Message to \(name)"))
+                .holdsThePane(while: draft)
             HStack(spacing: 8) {
-                Text(verbatim: statusWords).font(Theme.caption).foregroundStyle(.secondary).lineLimit(3)
+                Text(verbatim: statusWords).font(Theme.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 ForEach(ThreadSend.choices(for: kind), id: \.label) { choice in
                     Button(choice.label) { send(choice) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.quiet)
                         .disabled(!ThreadSend.sendable(draft) || outcome.isSending)
                 }
             }
@@ -799,13 +810,14 @@ private struct FindActions: View {
                 do {
                     try await control.closeFind(sessionID: sessionID, find: record.id, revision: record.revision, outcome: outcome)
                     said = "Closed as \(outcome.rawValue)."
+                    model.settled(.find(session: sessionID, id: record.id))
                     await daemon.readAttentionNow()
                 } catch {
                     said = ComposerModel.words(error)
                 }
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.quiet)
         .disabled(working)
     }
 }
@@ -858,17 +870,25 @@ private struct FactsCard: View {
 }
 
 /// Puts a fact's label in a column of fixed width and its value beside it, left
-/// aligned, so a value that wraps stays under its own first line. The default style
-/// pushes the value to the trailing edge.
+/// aligned, so a value that wraps stays under its own first line. Where that would leave the
+/// value too narrow to read, it goes under the label. The default style pushes the value to
+/// the trailing edge.
 private struct FactStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            configuration.label
-                .font(Theme.caption).foregroundStyle(.secondary)
-                .frame(width: 140, alignment: .leading)
-            configuration.content
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                label(configuration).frame(width: 140, alignment: .leading)
+                configuration.content.frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                label(configuration)
+                configuration.content.frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+    }
+
+    private func label(_ configuration: Configuration) -> some View {
+        configuration.label.font(Theme.caption).foregroundStyle(.secondary)
     }
 }
 

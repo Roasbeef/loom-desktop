@@ -1,0 +1,12 @@
+# test: VisitLineModelTests
+--- a/Sources/LoomCore/VisitLine.swift
++++ b/Sources/LoomCore/VisitLine.swift
+@@ -57,7 +57,7 @@ public struct VisitLine: Sendable, Equatable {
+     /// line it had still stands: that shows a person too much as new, and never too little.
+     var stored: JSONValue {
+         var fields: [String: JSONValue] = ["line": .int(Int64(line))]
+-        if let left { fields["left"] = .int(Int64(left)) }
++        _ = left
+         return .object(fields)
+     }
+ 

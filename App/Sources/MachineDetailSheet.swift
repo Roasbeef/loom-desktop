@@ -46,7 +46,7 @@ struct MachineDetailSheet: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(16)
-            Divider()
+            Hairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     overview

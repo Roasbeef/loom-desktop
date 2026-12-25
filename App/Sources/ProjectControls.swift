@@ -44,7 +44,7 @@ struct ProjectComposer: View {
 }
 
 /// The round button that sends, the same as a session's composer has.
-private struct SendButton: View {
+struct SendButton: View {
     let label: String
     let isSending: Bool
     let isEnabled: Bool
@@ -58,8 +58,7 @@ private struct SendButton: View {
                 Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold))
             }
         }
-        .buttonStyle(.glassProminent)
-        .buttonBorderShape(.circle)
+        .buttonStyle(.filledRound)
         .disabled(!isEnabled || isSending)
         .help("\(label) (\u{21A9})")
         .accessibilityLabel(label)
@@ -67,7 +66,7 @@ private struct SendButton: View {
 }
 
 /// The text a person types, which Return sends and Shift-Return breaks.
-private struct ComposerField: View {
+struct ComposerField: View {
     let prompt: String
     let label: String
     @Binding var text: String
@@ -169,7 +168,7 @@ private struct SessionLauncher<Mode: View>: View {
             HStack(spacing: 8) {
                 Text(verbatim: error).font(Theme.caption).foregroundStyle(Theme.failure)
                 if form.createdID != nil {
-                    Button("Open Session") { model.tell(project, .openedUnsent) }.controlSize(.small)
+                    Button("Open Session") { model.tell(project, .openedUnsent) }.buttonStyle(.quiet).controlSize(.small)
                 }
             }
         } else if !form.fields.prompt.isEmpty, !form.canDispatch, !form.isSending {
@@ -186,7 +185,7 @@ private struct SessionLauncher<Mode: View>: View {
             .accessibilityLabel("Worktree")
             Spacer(minLength: 0)
             Button("More options\u{2026}") { model.startSession(in: project) }
-                .buttonStyle(.link).font(Theme.caption)
+                .buttonStyle(.textLink).font(Theme.caption)
                 .disabled(daemon?.isRemote == true)
             SendButton(label: "Start Session", isSending: form.isSending, isEnabled: form.canDispatch, action: send)
         }
@@ -309,7 +308,7 @@ struct ProjectSettingsView: View {
             }
             HStack {
                 Button(isSaving ? "Saving…" : "Save Settings") { save(settings) }
-                    .buttonStyle(.bordered).disabled(isSaving)
+                    .buttonStyle(.quiet).disabled(isSaving)
                 if let result {
                     Text(verbatim: result.words).font(Theme.caption).foregroundStyle(result.isRefusal ? Theme.failure : .secondary)
                         .accessibilityIdentifier("settings-result")

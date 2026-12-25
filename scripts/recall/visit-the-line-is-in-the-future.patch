@@ -1,0 +1,11 @@
+# test: VisitLineModelTests
+--- a/Sources/LoomCore/VisitLine.swift
++++ b/Sources/LoomCore/VisitLine.swift
+@@ -37,7 +37,6 @@ public struct VisitLine: Sendable, Equatable {
+     }
+ 
+     public mutating func arrive(now: Int) {
+-        defer { line = min(line, now) }
+         guard !isHere else { return }
+         isHere = true
+         if let left, now - left >= Self.gapMs { line = left }

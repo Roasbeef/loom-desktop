@@ -1,10 +1,9 @@
 //// The commands a person can give a thread of the inbox, defined once.
 ////
-//// The Inbox menu, the context menu on an inbox row and the context menu on a
-//// Mission Control row all draw from `InboxAction`, and `InboxCommands.state`
-//// decides which of them are on offer and which can be pressed for a given
-//// thread. A view only maps an action to a button, so the three surfaces cannot
-//// disagree about what a stuck strand or a find allows.
+//// The Thread menu and the context menu on a row of Now both draw from
+//// `InboxAction`, and `InboxCommands.state` decides which of them are on offer and
+//// which can be pressed for a given thread. A view only maps an action to a button,
+//// so the two surfaces cannot disagree about what a stuck strand or a find allows.
 ////
 //// ## Flow
 ////

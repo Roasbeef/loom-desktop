@@ -105,16 +105,23 @@ def appearance_and_size_matrix(c):
     # The inbox headline says how many running sessions its feed read has not
     # covered yet. Capture only once every running session was read, or the
     # same screen draws "2 not checked" in one run and nothing in the next.
-    c.app.go("inbox")
+    c.app.go("now")
     deadline = time.time() + 20
     while re.search(r"read live, \d+ not checked", c.app.snap()["inbox"]["headline"]):
         check(time.time() < deadline, "the inbox feed read never covered the running sessions")
         time.sleep(0.25)
 
-    # The time an approval was raised comes with a later read than the row itself, and the
-    # line that says how long it has waited moves everything under it.
-    c.app.see(r"^waiting (now|\d)", 20)
-    screens = ["mission", "inbox", "machines"]
+    # An approval never opens itself, so a person's click on its row opens it. The time it was
+    # raised comes with a later read than the row, and the line that says how long it has
+    # waited moves everything under it.
+    from scenarios_inbox import open_thread, wait_row
+    open_thread(c, wait_row(c, "Approval", "Baseline two escalate"))
+    c.app.see(r"waiting since \d\d:\d\d", 20)
+
+    # A machine's card counts its sessions from a slower read than the sidebar does.
+    c.app.go("machines")
+    c.app.see(r"^2 of \d+ session slots$", 30)
+    screens = ["now", "machines"]
     worst = []
     for appearance in ("dark", "light"):
         c.app.appearance(appearance)
@@ -152,7 +159,7 @@ def connects_to_the_daemon(c):
 @scenario()
 def no_unnamed_controls(c):
     """Every control on each screen has a name a screen reader can say."""
-    for where in ("mission", "inbox", "machines"):
+    for where in ("now", "machines"):
         c.app.go(where)
         time.sleep(0.4)
         unnamed = c.app.audit()
@@ -291,7 +298,7 @@ def a_failed_run_reaches_the_inbox(c):
     wait_for(lambda: any(a["kind"] == "Failed runs" and "explode" in a["agent"] for a in c.app.snap()["attention"]), 60, "the failed run")
 
     # The inbox lists it under "Needs you" with the chip "Failed", and its pane says what a person can do.
-    c.app.go("inbox")
+    c.app.go("now")
     row = wait_for(lambda: next((r for g in c.app.snap()["inbox"]["groups"] for r in g["rows"] if r["kind"] == "Failed" and "explode" in r["name"] and g["title"] == "Needs you"), None), 30, "a Failed row under Needs you")
     c.app.cmd("inboxpick " + row["id"])
     c.app.see(r"^Failed$", 10)
@@ -807,22 +814,20 @@ def allow_for_session_stops_the_next_prompt(c):
 
 
 @scenario("HM-21", "HM-22", "PA-12")
-def approval_appears_in_mission_and_inbox(c):
-    """An approval is counted once on every surface, listed in Mission Control without deciding buttons, and decided in the inbox."""
+def an_approval_is_counted_once_and_decided_beside_its_evidence(c):
+    """An approval is counted once on every surface, leads Now without opening itself or offering its buttons in the row, and is decided in its pane."""
     before = c.app.snap()["inbox"]["needing"]
     pending_approval(c, "Everywhere")
 
-    # The sidebar's Inbox badge, the window subtitle and the Dock tile all read the board's one count.
+    # The sidebar's Now badge, the headline, the window subtitle and the Dock tile all read the board's one count.
     wait_for(lambda: c.app.snap()["inbox"]["needing"] == before + 1, 10, "one more thing needing a person")
     wait_for(lambda: c.app.snap()["dockBadge"] == str(before + 1), 10, "the Dock badge to count it")
-    c.app.go("mission")
-    c.app.see("Needs You")
+    c.app.go("now")
+    check(c.app.snap()["now"]["headline"] == f"{before + 1} waiting on you", c.app.snap()["now"]["headline"])
 
-    # The row opens the thread. It carries no Allow, Deny or Allow for This Session.
-    check(not any(n["name"] in ("Allow", "Deny", "More ways to allow") for n in c.app.tree()), "Mission Control must not decide an approval")
-    label = next(n["name"] for n in c.app.tree() if n["name"].startswith("Open Everywhere") and n["name"].endswith("in the Inbox, Approval"))
+    # The row is a button that opens the thread.
+    label = wait_for(lambda: next((n["name"] for n in c.app.tree() if n["name"].startswith("Approval, Approval: Everywhere")), None), 10, "the approval's row")
     c.app.press(label)
-    wait_for(lambda: c.app.snap()["destination"] == "inbox", 5, "the row to open the inbox")
     wait_for(lambda: c.app.snap()["inbox"]["open"].startswith("session/"), 5, "the thread to open")
     wait_for(lambda: any(g["title"] == "Needs you" and any(r["kind"] == "Approval" and r["name"].startswith("Everywhere") for r in g["rows"]) for g in c.app.snap()["inbox"]["groups"]), 15, "an Approval row under Needs you")
     c.app.see("Write to /Users/Shared")
@@ -1157,13 +1162,13 @@ def a_strand_is_forked_from_a_form(c):
 
 @scenario("PA-03", "PA-09")
 def home_and_sidebar_controls(c):
-    """The sidebar hides and shows, and Mission Control is one press from a session."""
+    """The sidebar hides and shows, and Now is one press from a session."""
     run_session(c, "Homeward", "check", "scripted")
     c.app.press("Hide Sidebar")
-    wait_for(lambda: not any(t.startswith("Mission Control") for t in c.app.texts()), 5, "the sidebar to hide")
+    wait_for(lambda: not any(t.startswith("Now") for t in c.app.texts()), 5, "the sidebar to hide")
     c.app.press("Show Sidebar")
-    c.app.menu("Mission Control")
-    wait_for(lambda: c.app.snap()["destination"] == "mission", 5, "Mission Control")
+    c.app.menu("Now")
+    wait_for(lambda: c.app.snap()["destination"] == "now", 5, "Now")
 
 
 @scenario("PV-13", needs_display=True)
@@ -1198,7 +1203,7 @@ def real_keyboard_shortcuts_navigate(c):
     """Real key events reach the menu when the window is key."""
     # The run's app copy has its own bundle identifier, which take_focus opens.
     c.app.take_focus()
-    for key, where in (("1", "inbox"), ("2", "mission"), ("3", "machines")):
+    for key, where in (("1", "now"), ("2", "machines")):
         c.app.key(key, "cmd")
         wait_for(lambda: c.app.snap()["destination"] == where, 3, f"⌘{key} to reach {where}")
     c.app.cmd("deactivate")
@@ -1207,7 +1212,7 @@ def real_keyboard_shortcuts_navigate(c):
 @scenario("KB-01", "KB-02")
 def palette_navigates(c):
     """⌘K opens, filters by typing, and Return goes to the match."""
-    c.app.go("mission")
+    c.app.go("now")
     c.app.key("k", "cmd")
     wait_for(lambda: c.app.snap()["isPaletteOpen"], 3, "the palette")
     c.app.type("machines")
@@ -1220,12 +1225,12 @@ def palette_navigates(c):
 @scenario("KB-02")
 def palette_escape_closes(c):
     """Escape closes the palette and goes nowhere."""
-    c.app.go("mission")
+    c.app.go("now")
     c.app.key("k", "cmd")
     wait_for(lambda: c.app.snap()["isPaletteOpen"], 3, "the palette")
     c.app.key("escape")
     wait_for(lambda: not c.app.snap()["isPaletteOpen"], 3, "the palette to close")
-    check(c.app.snap()["destination"] == "mission", "escape should not navigate")
+    check(c.app.snap()["destination"] == "now", "escape should not navigate")
 
 
 @scenario("PA-02", "WT-01", "WT-02", "KB-04", needs_display=True)
@@ -1276,6 +1281,7 @@ import scenarios_admin  # noqa: E402,F401
 import scenarios_transcript  # noqa: E402,F401
 import scenarios_inbox  # noqa: E402,F401
 import scenarios_insights  # noqa: E402,F401
+import scenarios_now  # noqa: E402,F401
 import scenarios_projects  # noqa: E402,F401
 import scenarios_worktree  # noqa: E402,F401
 
@@ -1294,7 +1300,7 @@ def monkey_keeps_the_app_alive(c):
     for step in range(60):
         move = random.random()
         if move < 0.2:
-            where = random.choice(["mission", "inbox", "machines"])
+            where = random.choice(["now", "machines"])
             trail.append(f"go {where}")
             c.app.cmd(f"go {where}")
         elif move < 0.35:
@@ -1339,7 +1345,7 @@ def frames_hold_while_streaming(c):
 @scenario(needs_display=True)
 def idle_is_quiet(c):
     """An idle app with sessions attached uses little CPU and drops no frames."""
-    c.app.go("mission")
+    c.app.go("now")
     time.sleep(8)
     before = float(c.app.stats()["cpu_seconds"])
     started = time.monotonic()
@@ -1371,14 +1377,14 @@ import scenarios_down  # noqa: E402,F401
 
 @scenario()
 def an_executor_loss_is_reported(c):
-    """Killing the executor reaches the Machines page and the Inbox, naming the sessions."""
+    """Killing the executor reaches the Machines page and Now, naming the sessions."""
     c.cluster.kill("exec")
     wait_for(
         lambda: any(n["name"] == "box" and n["state"] == "down" for n in daemon_state(c)["nodes"]),
         40, "box to read down",
     )
     wait_for(lambda: any(a["kind"] == "Machines" for a in c.app.snap()["attention"]), 10, "a machine item")
-    c.app.go("inbox")
+    c.app.go("now")
     c.app.see("box is down")
 
 
@@ -1403,7 +1409,7 @@ def a_daemon_loss_recovers(c):
     c.cluster.kill("orch")
     wait_for(lambda: daemon_state(c)["state"] == "unavailable", 20, "the daemon to read unavailable")
     check(c.app.alive(), "the app must survive its daemon")
-    c.app.go("mission")
+    c.app.go("now")
 
     # The monkey may have hidden the sidebar, which is where the footer says this.
     if not c.app.snap()["showsSidebar"]:

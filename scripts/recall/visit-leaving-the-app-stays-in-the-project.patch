@@ -1,0 +1,12 @@
+# test: VisitLineModelTests
+--- a/Sources/LoomCore/VisitLine.swift
++++ b/Sources/LoomCore/VisitLine.swift
+@@ -91,7 +91,7 @@ public struct Visits: Sendable, Equatable {
+         if isHere { line.arrive(now: now) } else { line.leave(now: now) }
+         app = line
+ 
+-        let shown = isHere ? project : nil
++        let shown = project
+         for (id, visit) in projects where id != shown && visit.isHere {
+             projects[id]?.leave(now: now)
+         }

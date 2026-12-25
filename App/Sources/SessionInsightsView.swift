@@ -7,7 +7,7 @@ import SwiftUI
 // The Insights tab of a session's panel (docs/design-notes/session-insights.md in Loom,
 // section 9.2), and the same cards above an inbox timeline (section 9.3). Which words and
 // which cards the tab shows is `MissionKit.SessionInsightsPage`, worked out from the feed's
-// reads for this one session. This file draws, and it draws with the views the Agent feed
+// reads for this one session. This file draws, and it draws with the views the Insights page
 // already has: `CalloutView`, `GroupView` and `InsightCardView`. It adds nothing to a card.
 //
 // Every word a session wrote is drawn with `Text(verbatim:)` by those views, so a model's
@@ -198,7 +198,7 @@ struct SessionInsightsView: View {
         if let words = page.markWords, let request = page.mark {
             Spacer(minLength: 0)
             Button { catchUp(request) } label: { Text(verbatim: words) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.quiet)
                 .controlSize(.small)
                 .help("Moves your place to here. Opening the tab never does.")
         }
@@ -232,7 +232,7 @@ struct SessionInsightsView: View {
 
     private func note(_ words: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
+            Hairline()
             Text(verbatim: words)
                 .font(Theme.caption)
                 .foregroundStyle(InsightsText.quiet)
@@ -243,7 +243,7 @@ struct SessionInsightsView: View {
 
     private func folded(_ fold: InsightsFold, isOpen: Binding<Bool>, openCard: InsightCardRef?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider()
+            Hairline()
             DisclosureGroup(isExpanded: isOpen) {
                 ForEach(fold.groups) { group in
                     GroupView(group: group, clock: clock, sources: sources, state: state, openCard: openCard, act: act)
@@ -289,8 +289,7 @@ struct DeleteInsightsConfirmView: View {
 
                 // Return does not delete: the destructive button is pressed on purpose.
                 Button(SessionInsightsWords.DeleteConfirmation.button, role: .destructive) { confirm() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .buttonStyle(.filled)
                     .accessibilityLabel("Delete this session's insights")
             }
         }
@@ -380,7 +379,7 @@ struct TurnOnOfferView: View {
         VStack(alignment: .leading, spacing: 8) {
             switch phase {
             case .idle:
-                Button("Turn on Insights for this session…", action: ask)
+                Button("Turn on Insights for this session…", action: ask).buttonStyle(.quiet)
             case .done:
                 // On, and the next read has not yet moved the status. No second press is offered.
                 Text("Insights are on. Reading…").font(Theme.body).foregroundStyle(InsightsText.quiet)
@@ -390,12 +389,12 @@ struct TurnOnOfferView: View {
                 Text("Turn on Insights?").font(Theme.label)
                 Text(verbatim: recipient.words).font(Theme.body).foregroundStyle(InsightsText.quiet)
                 HStack {
-                    Button("Approve and turn on", action: approve).disabled(isBusy)
-                    Button("Not now", action: dismiss).disabled(isBusy)
+                    Button("Approve and turn on", action: approve).buttonStyle(.filled).disabled(isBusy)
+                    Button("Not now", action: dismiss).buttonStyle(.quiet).disabled(isBusy)
                 }
             case .declined(let words), .failed(let words):
                 Text(verbatim: words).font(Theme.body).foregroundStyle(InsightsText.quiet)
-                Button("Try again", action: ask)
+                Button("Try again", action: ask).buttonStyle(.quiet)
             }
         }
         .padding(10)
