@@ -632,6 +632,12 @@ final class AppModel {
                 daemon.projectsListed = { [weak self, weak daemon] rows in
                     guard let self, let daemon else { return }
                     tellCabinet(daemon, .listed(rows))
+
+                    // Each board is told on, moved or not, because a read that failed is tried
+                    // again with the next one.
+                    for project in daemon.projects {
+                        if let page = project.page { tellTalk(project.id, .board(revision: page.revision)) }
+                    }
                 }
             }
         }
@@ -1116,6 +1122,9 @@ final class AppModel {
     /// The composer of each project's page. It outlives the page, so a message half written,
     /// or a request that is out, survives a move to another one.
     let projectDesks = ProjectDeskHost()
+
+    /// The conversation with each project's router.
+    let projectTalks = ProjectTalkHost()
 
     /// Each daemon's projects as places: their words, their archive and their sessions.
     let projectCabinets = ProjectCabinetHost()

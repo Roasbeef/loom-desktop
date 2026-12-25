@@ -1,4 +1,5 @@
 import LoomKit
+import MissionKit
 
 /// The conversation with one project's router, as a value: which pages are read, when they are
 /// read again, and what is kept of a read that fails.
@@ -83,6 +84,15 @@ public struct ProjectTalk: Sendable, Equatable {
 
     /// Whether there is more above what is held.
     public var hasOlder: Bool { next != nil }
+
+    /// What the page has to draw.
+    public var reading: ProjectTalkRule.Reading {
+        switch phase {
+        case .unread: .unread(problem: problem)
+        case .held: entries.isEmpty ? .empty : .entries
+        case .unsupported: .unserved
+        }
+    }
 
     private var isReading: Bool { walk != nil || olderOut }
 

@@ -35,7 +35,7 @@ public enum ProjectPostOutcome: Sendable, Equatable {
 }
 
 /// One entry, at the line of the project's ledger that made it. A line can make several.
-public struct ProjectTalkEntry: Sendable, Equatable {
+public struct ProjectTalkEntry: Sendable, Equatable, Identifiable {
     public enum Kind: Sendable, Equatable {
         /// The owner's request. Its outcome is as it was when it was read.
         case post(trigger: String, text: String, isCut: Bool, outcome: ProjectPostOutcome, ticket: String?)
@@ -51,6 +51,15 @@ public struct ProjectTalkEntry: Sendable, Equatable {
     public let seq: Int
     public let atMs: Int?
     public let kind: Kind
+
+    /// A line can hold entries of several tickets, so the line alone names none of them.
+    public var id: String {
+        switch kind {
+        case .post(let trigger, _, _, _, _): "\(seq)/post/\(trigger)"
+        case .answer(let trigger, _, _): "\(seq)/answer/\(trigger)"
+        case .ticket(let ticket, _, _, _): "\(seq)/ticket/\(ticket)"
+        }
+    }
 
     init?(_ value: JSONValue) {
         guard let seq = value["seq"]?.natural else { return nil }

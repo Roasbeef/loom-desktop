@@ -235,7 +235,7 @@ struct SessionTranscript: View {
 }
 
 /// The line between what a person has read in a conversation and what came after.
-private struct NewLine: View {
+struct NewLine: View {
     var body: some View {
         HStack(spacing: 10) {
             Rectangle().fill(Theme.hairline).frame(height: 1)
@@ -629,7 +629,7 @@ private struct BlockView: View {
 /// back only when a pane was opened or closed. Bounding what is laid out keeps
 /// the row drawable however much was pasted. The copy button beside the message
 /// still copies all of it.
-private struct UserText: View {
+struct UserText: View {
     let text: String
     @State private var isOpen = false
 

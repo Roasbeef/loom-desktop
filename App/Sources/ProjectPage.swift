@@ -9,8 +9,9 @@ import SwiftUI
 // router, the messages it declined and the settings. A ticket opens in the middle and the
 // work stays beside it, so a person moves through what waits without losing the list.
 //
-// The router's transcript is read here and not written to. Work reaches the router through
-// `projects.post`, which records who asked for it.
+// The conversation is the daemon's own account of it (`ProjectTalkView`). A daemon that keeps
+// none gives the router's transcript in its place, which is read here and not written to. Work
+// reaches the router through `projects.post`, which records who asked for it.
 
 struct ProjectPage: View {
     @Environment(AppModel.self) private var model
@@ -24,8 +25,12 @@ struct ProjectPage: View {
         router.flatMap { model.controller(for: $0.id) }.flatMap { $0.isAdopted && !$0.blocks.isEmpty ? $0 : nil }
     }
 
+    private var talk: ProjectTalkRule.Reading { model.projectTalks.talk(project.id).reading }
+
+    private var lane: String? { ProjectPlaces.lane(router: router, talk: talk) }
+
     private var middle: ProjectMiddle {
-        ProjectPlaces.middle(selection: model.projectSelection, router: router, hasWords: controller != nil)
+        ProjectPlaces.middle(selection: model.projectSelection, talk: talk, router: router, hasWords: controller != nil)
     }
 
     private var isTicket: Bool { if case .ticket = middle { true } else { false } }
@@ -42,9 +47,11 @@ struct ProjectPage: View {
                 ProjectConversation(project: project, controller: controller, middle: middle)
             }
         }
-        .task(id: ProjectPlaces.lane(router: router)) {
-            if let router = ProjectPlaces.lane(router: router) { model.daemon(holding: router)?.attach(router) }
+        .task(id: lane) {
+            if let lane { model.daemon(holding: lane)?.attach(lane) }
         }
+        .onChange(of: model.talkSource(project.id), initial: true) { model.tellTalk(project.id, .show) }
+        .onDisappear { model.tellTalk(project.id, .hide) }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(project.summary.name)
         .navigationSubtitle(ProjectPlaces.card(project, work: model.projectWork(project)).waiting)
@@ -75,8 +82,8 @@ struct ProjectPage: View {
 
 // MARK: Conversation
 
-/// The router's transcript, or what the project is for while there is none, over the
-/// project's composer.
+/// What the owner and the router said to each other, or what the project is for while that is
+/// nothing, over the project's composer.
 private struct ProjectConversation: View {
     @Environment(AppModel.self) private var model
     let project: ProjectState
@@ -86,9 +93,20 @@ private struct ProjectConversation: View {
     var body: some View {
         // A stack, for the same reason: the router's first words must not remake the composer.
         ZStack {
-            if let controller {
-                SessionTranscript(controller: controller, since: model.visits.since(project: project.id))
-            } else {
+            switch middle {
+            case .talk:
+                ProjectTalkView(project: project)
+            case .reading(let problem):
+                if let problem {
+                    Text(verbatim: problem).font(Theme.caption).foregroundStyle(Theme.failure)
+                        .frame(maxWidth: 440, maxHeight: .infinity)
+                        .accessibilityIdentifier("project-talk-problem")
+                } else {
+                    ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            case .transcript:
+                if let controller { SessionTranscript(controller: controller, since: model.visits.since(project: project.id)) }
+            case .welcome, .ticket:
                 welcome
             }
         }

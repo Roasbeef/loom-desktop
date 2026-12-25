@@ -1181,6 +1181,22 @@ enum AccessibilityAudit {
 /// its tickets with the daemon's own words, which the list's rows do not put in the
 /// accessibility tree.
 enum ProjectsSnapshot {
+    private static func talk(_ talk: ProjectTalk) -> [String: Any] {
+        [
+            "reading": "\(talk.reading)", "hasOlder": talk.hasOlder, "problem": talk.problem ?? "",
+            "entries": talk.entries.map { entry -> [String: Any] in
+                switch entry.kind {
+                case .post(let trigger, let text, _, let outcome, let ticket):
+                    return ["kind": "post", "trigger": trigger, "text": text, "outcome": "\(outcome)", "ticket": ticket ?? ""]
+                case .answer(let trigger, let text, _):
+                    return ["kind": "answer", "trigger": trigger, "text": text]
+                case .ticket(let id, let title, _, let stage):
+                    return ["kind": "ticket", "ticket": id, "title": title, "stage": stage.word]
+                }
+            },
+        ]
+    }
+
     @MainActor
     static func encode(_ model: AppModel) -> [String: Any] {
         let selection: String = switch model.projectSelection {
@@ -1206,6 +1222,7 @@ enum ProjectsSnapshot {
                     "counts": project.summary.counts, "countWords": ProjectRule.countWords(project.summary),
                     "keepsMembers": project.summary.keepsMembers, "about": project.summary.about ?? "",
                     "needing": ProjectRule.needing(project.summary), "read": project.page != nil,
+                    "talk": talk(model.projectTalks.talk(project.id)),
                     "work": model.projectWork(project).map { section -> [String: Any] in
                         ["title": section.group.title, "count": section.items.count, "rows": section.items.map { ["id": $0.id, "title": $0.title, "detail": $0.detail] }]
                     },

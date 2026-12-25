@@ -1,5 +1,6 @@
 import XCTest
 @testable import LoomKit
+import MissionKit
 
 final class ProjectConversationTests: XCTestCase {
     /// The example of loom's protocol-change/139.
@@ -24,6 +25,25 @@ final class ProjectConversationTests: XCTestCase {
             .answer(trigger: "r-7", text: "One ticket.", isCut: true),
             .ticket(id: "t-r-5", title: "Fix the sweep", hasEnded: false, stage: ProjectStage(word: "person/review")),
         ])
+    }
+
+    func testTheNewLineSkipsWhatThePersonWrote() throws {
+        let entries = try XCTUnwrap(ProjectTalkPage(page)).entries
+        XCTAssertEqual(ProjectTalkRule.firstNew(in: entries, since: 1_767_311_000_000), "43/answer/r-7")
+        XCTAssertEqual(ProjectTalkRule.firstNew(in: entries, since: 1_767_312_009_000), "88/ticket/t-r-5")
+        XCTAssertNil(ProjectTalkRule.firstNew(in: entries, since: 1_767_312_600_000))
+        XCTAssertNil(ProjectTalkRule.firstNew(in: Array(entries.dropFirst()), since: 0), "a line above everything says nothing")
+    }
+
+    func testOnlyARequestTheDaemonTakesBackIsOfferedAgain() {
+        XCTAssertEqual(ProjectTalkRule.again(.answered), .asWork)
+        XCTAssertEqual(ProjectTalkRule.again(.ignored), .offer)
+        XCTAssertEqual(ProjectTalkRule.again(.unrouted), .offer)
+        for outcome in [ProjectPostOutcome.waiting, .ticket, .stopped, .unknown("parked")] {
+            XCTAssertNil(ProjectTalkRule.again(outcome))
+        }
+        XCTAssertEqual(ProjectTalkRule.outcomeWords(.unknown("parked")), "parked")
+        XCTAssertNil(ProjectTalkRule.outcomeWords(.answered))
     }
 
     func testWhatThisBuildDoesNotKnowIsLeftOutAndCounted() throws {
