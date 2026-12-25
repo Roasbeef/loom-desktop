@@ -59,7 +59,13 @@ extension AppModel {
     }
 
     /// The daemons whose archived projects can be read.
-    var archiveDaemons: [DaemonConnection] { daemons.filter { $0.projectsAnswered && $0.control != nil } }
+    /// One whose projects say nothing of their sessions keeps no archive.
+    var archiveDaemons: [DaemonConnection] {
+        daemons.filter { daemon in
+            daemon.projectsAnswered && daemon.control != nil
+                && (daemon.projects.isEmpty || daemon.projects.contains { $0.summary.keepsMembers })
+        }
+    }
 
     /// The oldest act on a project or a session that went wrong, with the daemon it was on.
     var cabinetProblem: (daemon: DaemonConnection, problem: ProjectCabinet.Problem)? {
@@ -198,7 +204,10 @@ struct ProjectDetailsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Project Details").font(.title2.weight(.semibold))
-            if profile.record != nil {
+            if model.daemon(holdingProject: project) == nil {
+                Text("This project is no longer listed. It may have been archived, or its daemon is not connected.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if profile.record != nil {
                 form
             } else if cabinet.readProblem(project) == nil {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
