@@ -31,13 +31,9 @@ enum Theme {
     static let hairline = adaptive(light: 0xD6DBE3, dark: 0x323844)
 
     // Text, in the three steps `inked` hands to `.primary`, `.secondary` and `.tertiary`.
-    static let ink = adaptive(light: inkSteps.light.0, dark: inkSteps.dark.0)
-    static let inkSoft = adaptive(light: inkSteps.light.1, dark: inkSteps.dark.1)
-    static let inkFaint = adaptive(light: inkSteps.light.2, dark: inkSteps.dark.2)
-    fileprivate typealias InkSteps = (UInt32, UInt32, UInt32)
-    fileprivate static let inkSteps: (light: InkSteps, dark: InkSteps) = (
-        light: (0x171A21, 0x4A5160, 0x596070), dark: (0xECEEF3, 0xB4BAC6, 0x9DA4B3)
-    )
+    static let ink = adaptive(light: 0x171A21, dark: 0xECEEF3)
+    static let inkSoft = adaptive(light: 0x4A5160, dark: 0xB4BAC6)
+    static let inkFaint = adaptive(light: 0x596070, dark: 0x9DA4B3)
 
     // What asks for a person, and what is only going on.
     static let attention = adaptive(light: 0x8C4A00, dark: 0xF2AB4E)
@@ -118,37 +114,13 @@ extension View {
     /// Draws text in the app's inks: `.primary`, `.secondary` and `.tertiary` under this view
     /// are its three steps, over the canvas.
     func inked() -> some View {
-        modifier(Inked())
+        foregroundStyle(Theme.ink, Theme.inkSoft, Theme.inkFaint)
+            .background(Theme.canvas)
     }
 
     /// Keeps the open pane from changing by itself while a person writes in this field.
     func holdsThePane(while text: String) -> some View {
         modifier(HoldsThePane(text: text))
-    }
-}
-
-/// The inks as fixed colours for the appearance in force. An adaptive colour asks AppKit which
-/// appearance it is in each time a text is resolved, and a streaming reply resolves its text on
-/// every update, so the question is asked here once.
-private struct Inked: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        let steps = scheme == .dark ? Theme.inkSteps.dark : Theme.inkSteps.light
-        content
-            .foregroundStyle(Color(rgb: steps.0), Color(rgb: steps.1), Color(rgb: steps.2))
-            .background(Theme.canvas)
-    }
-}
-
-extension Color {
-    fileprivate init(rgb: UInt32) {
-        self.init(
-            .sRGB,
-            red: Double((rgb >> 16) & 0xFF) / 255,
-            green: Double((rgb >> 8) & 0xFF) / 255,
-            blue: Double(rgb & 0xFF) / 255
-        )
     }
 }
 
