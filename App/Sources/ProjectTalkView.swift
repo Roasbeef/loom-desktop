@@ -153,7 +153,8 @@ private struct ProjectTalkRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: title).font(Theme.body).lineLimit(1)
                     Text(verbatim: "\(stage.word) \u{00B7} \(ProjectRule.gloss(stage))")
-                        .font(Theme.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .font(Theme.caption).foregroundStyle(.secondary).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }

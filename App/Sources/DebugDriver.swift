@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import LoomCore
 import LoomKit
 import MissionKit
 import QuartzCore
