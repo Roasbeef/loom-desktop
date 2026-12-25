@@ -279,6 +279,7 @@ struct ProjectDetailsSheet: View {
             Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
                 .help("Close. What is typed and not saved stays here.")
             Button(profile.isSaving ? "Saving\u{2026}" : "Save Details") { model.tellCabinet(ofProject: project, .save(project: project)) }
+                .buttonStyle(.filled)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!profile.canSave)
         }

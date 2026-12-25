@@ -39,13 +39,14 @@ def open_inspector(c, title):
 
 
 @scenario()
-def a_daemon_with_the_flag_gives_the_session_panel_an_insights_tab_it_opens_on(c):
-    """With the flag on, the panel's first read ends loaded, its first tab is Insights, and it carries the Trial label."""
+def a_daemon_with_the_flag_gives_the_session_panel_an_insights_tab(c):
+    """With the flag on, the panel's first read ends, it offers Insights, and that tab carries the Trial label. The panel keeps the tab a person last chose, so which one a new panel opens on is held by the unit tests."""
     open_inspector(c, "Panel insights tab")
     if inspector(c) == "off":
-        raise Unproven("this cluster's daemon has Insights off, so the panel has no Insights tab to open on")
+        raise Unproven("this cluster's daemon has Insights off, so the panel has no Insights tab")
     check(has_segment(c, "Insights"), "the panel's picker has no Insights segment")
-    check(any(t.startswith("Trial") for t in c.app.texts()), "the Insights tab does not carry the Trial label")
+    c.app.press("Insights")
+    wait_for(lambda: any(t.startswith("Trial") for t in c.app.texts()), 5, "the Insights tab's Trial label")
 
 
 @scenario()
