@@ -51,6 +51,39 @@ public enum ProjectTalkRule {
         }
     }
 
+    /// What a request that waits says, with how long it has waited. The router reads one message
+    /// at a time and says nothing of what it is doing, so the time is all there is to tell.
+    public static func waitingWords(since: Int?, now: Int) -> String {
+        guard let since, now >= since else { return "Waiting for the router" }
+        let seconds = (now - since) / 1000
+        let length = switch seconds {
+        case ..<60: "\(seconds)s"
+        case ..<3600: "\(seconds / 60)m \(seconds % 60)s"
+        default: "\(seconds / 3600)h \(seconds % 3600 / 60)m"
+        }
+        return "Waiting for the router \u{00B7} \(length)"
+    }
+
+    /// What a thread that changed says under its title.
+    public static func changeWords(_ stage: ProjectStage) -> String {
+        guard case .ended(let outcome) = stage else {
+            let words = ProjectRule.gloss(stage)
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
+        switch outcome {
+        case "merged": return "Merged"
+        case "closed": return "Closed"
+        case "abandoned": return "Abandoned"
+        case "stopped": return "Stopped"
+        default: return outcome
+        }
+    }
+
+    /// The letter that names the answer at `index`.
+    public static func letter(_ index: Int) -> String {
+        UnicodeScalar(UInt8(ascii: "A") + UInt8(clamping: min(max(index, 0), 25))).description
+    }
+
     /// Who a message of the router's is from, and whether it waits for the person.
     public static func heading(_ want: ProjectTalkMessage.Want) -> String {
         switch want {

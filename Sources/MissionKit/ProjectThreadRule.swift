@@ -34,6 +34,11 @@ public enum ProjectThreadRule {
         return .chat(session: session)
     }
 
+    /// The controls that act on the ticket itself. An answer goes through the reply box.
+    public static func controls(_ ticket: ProjectTicket) -> [TicketControl] {
+        ProjectRule.controls(ticket).filter { if case .answer = $0 { false } else { true } }
+    }
+
     /// Whether the ticket's own card stands over the reply box. It does while the ticket waits
     /// for a person for something other than an answer, which the question's card asks for.
     public static func showsCard(_ ticket: ProjectTicket) -> Bool {
@@ -53,6 +58,35 @@ public enum ProjectThreadRule {
     public static func changeWords(_ review: ReviewRead?) -> String? {
         guard let review, review.stat.files > 0 else { return nil }
         return review.stat.files == 1 ? "1 file" : "\(review.stat.files) files"
+    }
+
+    // MARK: The dock
+
+    /// What a thread asks of the owner that can be settled without opening it.
+    public enum Ask: Sendable, Equatable {
+        case question(ProjectQuestion)
+        /// The worker waits on an approval, which its session holds.
+        case approval(session: String)
+    }
+
+    public struct Docked: Sendable, Equatable {
+        public let ticket: ProjectTicket
+        public let ask: Ask
+        /// How many more threads ask something.
+        public let more: Int
+    }
+
+    /// The ask that is drawn over the project's composer: the first in the board's order. The
+    /// thread that is open draws its own, so it is not drawn twice. `needing` is the sessions
+    /// the inbox board lists as waiting.
+    public static func docked(_ page: ProjectPage?, needing: Set<String>, open: String?) -> Docked? {
+        let asks = ProjectRule.ordered(page?.tickets ?? []).compactMap { ticket -> (ProjectTicket, Ask)? in
+            guard ticket.id != open else { return nil }
+            if ticket.offers(.answer), let question = ticket.question { return (ticket, .question(question)) }
+            if let session = ticket.session, needing.contains(session) { return (ticket, .approval(session: session)) }
+            return nil
+        }
+        return asks.first.map { Docked(ticket: $0.0, ask: $0.1, more: asks.count - 1) }
     }
 
     // MARK: Documents

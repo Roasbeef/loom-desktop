@@ -57,6 +57,23 @@ final class ProjectThreadRuleTests: XCTestCase {
         XCTAssertTrue(ProjectThreadRule.cardWords(ticket("person/blocked")).hasPrefix("Waiting for you"))
     }
 
+    func testTheFirstAskOfAnotherThreadIsDocked() {
+        func row(_ id: String, _ stage: String, session: String, asks: Bool = false) -> JSONValue {
+            var fields: [String: JSONValue] = ["id": .string(id), "stage": .string(stage), "session": .string(session)]
+            if asks { fields["question"] = ["seq": 1, "text": "Which?", "options": ["a"]]; fields["actions"] = ["answer"] }
+            return .object(fields)
+        }
+        let page = ProjectPage(["project": "p", "revision": 1, "total": 3, "tickets": [
+            row("run", "working", session: "w1"), row("ask", "person/answer", session: "w2", asks: true), row("read", "person/review", session: "w3"),
+        ]])
+        let first = ProjectThreadRule.docked(page, needing: ["w1"], open: nil)
+        XCTAssertEqual(first?.ticket.id, "ask")
+        XCTAssertEqual(first?.more, 1)
+        XCTAssertEqual(ProjectThreadRule.docked(page, needing: ["w1"], open: "ask")?.ask, .approval(session: "w1"), "an open thread draws its own")
+        XCTAssertNil(ProjectThreadRule.docked(page, needing: [], open: "ask"), "work to read asks nothing that can be settled here")
+        XCTAssertNil(ProjectThreadRule.docked(nil, needing: ["w1"], open: nil))
+    }
+
     func testANewMarkdownFileIsADocument() throws {
         let read = review([
             file("docs/plan.md", lines: ["# Plan", "", "Ship it."]), file("src/a.swift", lines: ["let a = 1"]),

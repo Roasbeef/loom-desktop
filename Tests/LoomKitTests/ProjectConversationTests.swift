@@ -27,6 +27,15 @@ final class ProjectConversationTests: XCTestCase {
         ])
     }
 
+    func testAWaitingRequestSaysHowLong() {
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: 1_000, now: 14_900), "Waiting for the router \u{00B7} 13s")
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: 0, now: 125_000), "Waiting for the router \u{00B7} 2m 5s")
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: 0, now: 3_720_000), "Waiting for the router \u{00B7} 1h 2m")
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: 9_000, now: 1_000), "Waiting for the router", "the clocks disagree")
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: nil, now: 1), "Waiting for the router")
+        XCTAssertEqual((0..<4).map(ProjectTalkRule.letter), ["A", "B", "C", "D"])
+    }
+
     private func message(asks: Bool, open: Bool, options: [JSONValue]) throws -> ProjectTalkMessage {
         let entry = try XCTUnwrap(ProjectTalkEntry([
             "kind": "message", "seq": 93, "at_ms": 5, "id": "say-93", "ticket": .null, "title": .null,

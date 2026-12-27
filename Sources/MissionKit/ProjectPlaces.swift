@@ -14,9 +14,8 @@ import LoomKit
 //   protocol-change/138) marks each session it holds in a project, and a session in the
 //   project's folder that is not marked is not in the project. A daemon from before that
 //   records nothing, so there a session counts by the folder it works in.
-// - Work is grouped by whose move it is, in the inbox's order, so a person reads one
-//   vocabulary: what needs you, what is ready to read, what is running, and what is quiet.
-//   A ticket keeps the daemon's own stage word in its detail line.
+// - Work is grouped by whose move it is, in the inbox's order: what waits on the owner, what
+//   is ready to read, what is running, and what is quiet.
 //
 // ## Flow
 //
@@ -30,12 +29,12 @@ public enum ProjectWorkGroup: Int, Sendable, CaseIterable, Comparable {
 
     public var title: String {
         switch self {
-        case .needsYou: return "Needs you"
-        case .toReview: return "To review"
+        case .needsYou: return "Waiting on you"
+        case .toReview: return "Ready for review"
         case .working: return "Working"
         case .idle: return "Idle"
         case .saved: return "Saved"
-        case .ended: return "Ended"
+        case .ended: return "Resolved"
         }
     }
 
@@ -222,16 +221,19 @@ public enum ProjectPlaces {
             }
         }
 
-        // The daemon's word leads, and a ticket with nothing of its own to say is explained.
-        let explained: String? = group == .ended ? nil : ProjectRule.gloss(ticket.stage)
-        let said = ticket.question?.text ?? ticket.failure ?? explained
-        let detail = [ticket.stage.word, isWorkerWaiting ? "the worker waits for you" : said.map(InboxRule.oneLine)]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
         return ProjectWorkItem(
-            id: "ticket/\(ticket.id)", title: ProjectRule.titleWords(ticket), detail: detail, group: group,
+            id: "ticket/\(ticket.id)", title: ProjectRule.titleWords(ticket),
+            detail: isWorkerWaiting ? "The worker waits for you" : status(ticket), group: group,
             target: .ticket(ticket.id),
             atMs: latest([ticket.session.flatMap { activity[$0] }?.lastMessageAt, ticket.openedMs]), pullRequest: ticket.pullRequest
         )
+    }
+
+    /// What a ticket says under its title: its own words when it has any, and otherwise what its
+    /// stage means. The daemon's stage word is in the thread's record, for a person who runs one.
+    static func status(_ ticket: ProjectTicket) -> String {
+        if let said = ticket.question?.text ?? ticket.failure { return InboxRule.oneLine(said) }
+        return ProjectTalkRule.changeWords(ticket.stage)
     }
 
     private static func sessionItem(_ record: SessionRecord, activity: SessionActivity?, isNeeding: Bool) -> ProjectWorkItem {
