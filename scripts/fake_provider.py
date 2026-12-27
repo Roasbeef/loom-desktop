@@ -546,7 +546,7 @@ def router_script(messages, tools):
         yield call(0, "reply", {"subject": found[0], "purpose": "answer", "text": "**Two** tickets are open. See [the site](javascript:alert)."})
         yield chunk({}, "tool_calls")
         return
-    if found and "ask me" in offered and "reply" not in called(messages):
+    if found and "ask me" in offered and "One thing is yours" not in json.dumps(messages):
         if "say" in tools:
             yield call(0, "say", {"purpose": "question", "text": "Which database should the retry log use?",
                                   "options": ["SQLite, in the project's folder", "The Postgres you already run"]})
