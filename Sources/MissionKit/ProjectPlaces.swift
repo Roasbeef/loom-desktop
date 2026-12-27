@@ -117,9 +117,8 @@ public struct ProjectCard: Sendable, Equatable, Identifiable {
     }
 }
 
-/// What the middle of a project's page draws.
+/// What stands for the conversation with a project's router.
 public enum ProjectMiddle: Sendable, Equatable {
-    case ticket(String)
     /// What the owner and the router said to each other.
     case talk
     /// The conversation was asked for, or could not be read, which `problem` says.
@@ -135,12 +134,11 @@ public enum ProjectMiddle: Sendable, Equatable {
 public enum ProjectPlaces {
     // MARK: The page
 
-    /// What the page draws in the middle. `hasWords` is whether a lane to the router has
+    /// What the page draws for the conversation. `hasWords` is whether a lane to the router has
     /// brought any of its transcript, which counts only while there is no conversation to read.
     public static func middle(
-        selection: ProjectSelection?, talk: ProjectTalkRule.Reading, router: SessionRecord?, hasWords: Bool
+        talk: ProjectTalkRule.Reading, router: SessionRecord?, hasWords: Bool
     ) -> ProjectMiddle {
-        if case .ticket(_, let ticket)? = selection { return .ticket(ticket) }
         switch talk {
         case .entries: return .talk
         case .unread(let problem): return .reading(problem: problem)
@@ -207,11 +205,11 @@ public enum ProjectPlaces {
     private static func ticketItem(
         _ ticket: ProjectTicket, activity: [String: SessionActivity], needing: Set<String>
     ) -> ProjectWorkItem {
-        // A worker can wait on an approval while its ticket reads as working. The ticket's
-        // pane cannot decide an approval, so the row then opens the worker's session.
-        let waitingWorker = ticket.session.flatMap { needing.contains($0) && !ticket.stage.needsPerson ? $0 : nil }
+        // A worker can wait on an approval while its ticket reads as working. Its thread draws
+        // the approval over the worker's chat.
+        let isWorkerWaiting = !ticket.stage.needsPerson && ticket.session.map(needing.contains) == true
         let group: ProjectWorkGroup
-        if waitingWorker != nil {
+        if isWorkerWaiting {
             group = .needsYou
         } else {
             switch ticket.stage {
@@ -227,11 +225,11 @@ public enum ProjectPlaces {
         // The daemon's word leads, and a ticket with nothing of its own to say is explained.
         let explained: String? = group == .ended ? nil : ProjectRule.gloss(ticket.stage)
         let said = ticket.question?.text ?? ticket.failure ?? explained
-        let detail = [ticket.stage.word, waitingWorker == nil ? said.map(InboxRule.oneLine) : "the worker waits for you"]
+        let detail = [ticket.stage.word, isWorkerWaiting ? "the worker waits for you" : said.map(InboxRule.oneLine)]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
         return ProjectWorkItem(
             id: "ticket/\(ticket.id)", title: ProjectRule.titleWords(ticket), detail: detail, group: group,
-            target: waitingWorker.map { .session($0) } ?? .ticket(ticket.id),
+            target: .ticket(ticket.id),
             atMs: latest([ticket.session.flatMap { activity[$0] }?.lastMessageAt, ticket.openedMs]), pullRequest: ticket.pullRequest
         )
     }
@@ -265,7 +263,7 @@ public enum ProjectPlaces {
         func items(_ group: ProjectWorkGroup) -> [ProjectWorkItem] { work.first { $0.group == group }?.items ?? [] }
         let all = work.flatMap(\.items)
 
-        // A ticket is not a session here even when its row opens its worker, nor is the router.
+        // Neither a ticket nor the router is a session here.
         let router = "session/\(project.summary.routerSession ?? "")"
         let listed = all.filter { $0.id.hasPrefix("session/") && $0.id != router }
 

@@ -37,5 +37,6 @@ final class SimBenchTests: XCTestCase {
         if all || which == "courier" { bench("courier", CourierModel(), runs: runs) }
         if all || which == "cabinet" { bench("cabinet", ProjectCabinetModel(), runs: runs) }
         if all || which == "talk" { bench("talk", ProjectTalkModel(), runs: runs) }
+        if all || which == "window" { bench("window", ProjectWindowModel(), runs: runs) }
     }
 }

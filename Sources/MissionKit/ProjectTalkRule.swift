@@ -59,12 +59,10 @@ public enum ProjectTalkRule {
         }
     }
 
-    /// The answers of a question that can be put into the composer over what is typed there. An
-    /// answered question offers none, and nothing the person wrote is replaced: only an empty
-    /// composer, or one that holds another of these answers, takes one.
-    public static func answers(_ message: ProjectTalkMessage, over typed: String) -> [String] {
-        guard message.want == .answer, typed.isEmpty || message.options.contains(typed) else { return [] }
-        return message.options
+    /// The answers a question of the router's offers as buttons. A question that is over offers
+    /// none, because the words would then be a new request and not its answer.
+    public static func answers(_ message: ProjectTalkMessage) -> [String] {
+        message.want == .answer ? message.options : []
     }
 
     /// The first entry that arrived since a person was last here, or nil when none did or all

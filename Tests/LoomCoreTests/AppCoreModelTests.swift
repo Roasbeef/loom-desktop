@@ -156,7 +156,7 @@ struct AppCoreModel: SimSpec {
             }
         case 1: world.facts.projects.removeAll { $0.id == project }
         default:
-            _ = world.core.apply(.selectProject(arg % 6 < 3 ? .project(project) : .ticket(project: project, ticket: "t\(arg)")))
+            _ = world.core.apply(.window(.select(arg % 6 < 3 ? .project(project) : .ticket(project: project, ticket: "t\(arg)"))))
         }
         world.count("projectChurn")
     }
@@ -229,7 +229,11 @@ struct AppCoreModel: SimSpec {
         for effect in effects {
             switch effect {
             case .persist(let key, let value):
-                // P2: only reply digests and the times of visits are persisted.
+                // P2: only reply digests, the times of visits and the pane's place are persisted.
+                if key == ProjectWindow.key {
+                    guard ProjectWindow(stored: [:]).stored == value || world.core.window.stored == value else { throw Sim.Violation("P2", "persisted \(value) as the pane") }
+                    continue
+                }
                 if key == Visits.key {
                     // P1: the times read back as the times the core holds.
                     guard Visits(stored: value).stored == value, Self.isTimes(value) else { throw Sim.Violation("P2", "persisted \(value) as visits") }

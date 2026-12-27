@@ -68,7 +68,8 @@ struct ProjectDeskModel: SimSpec {
         let faulty = { (fault: Fault) in mask.has(fault.rawValue) }
         switch kind {
         case 0, 1: try type(&world, Self.texts[arg % Self.texts.count])
-        case 2, 3: try submit(&world)
+        case 2: try submit(&world)
+        case 3: if arg % 2 == 0 { try submit(&world) } else { try choose(&world, Self.texts[(arg / 2) % Self.texts.count]) }
         case 4: try answer(&world, fault: nil)
         case 5:
             let fault = [Fault.replyLost, .requestLost, .refused, .notSent][arg % 4]
@@ -132,8 +133,16 @@ struct ProjectDeskModel: SimSpec {
     }
 
     private func submit(_ world: inout World) throws(Sim.Violation) {
-        let words = ProjectPost.text(world.typed)
-        let effects = world.desk.apply(.submit)
+        try sent(&world, ProjectPost.text(world.typed), world.desk.apply(.submit))
+    }
+
+    /// One of the answers a question suggests goes out in its own words, over whatever is typed.
+    private func choose(_ world: inout World, _ answer: String) throws(Sim.Violation) {
+        try sent(&world, ProjectPost.text(answer), world.desk.apply(.choose(answer)))
+        world.count("choose")
+    }
+
+    private func sent(_ world: inout World, _ words: String?, _ effects: [ProjectDesk.Effect]) throws(Sim.Violation) {
         guard world.out == nil, let words else {
             guard effects.isEmpty else { throw Sim.Violation("J4", "a press that is not allowed sent \(effects)") }
             return

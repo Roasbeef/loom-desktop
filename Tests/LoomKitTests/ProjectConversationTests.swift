@@ -47,12 +47,10 @@ final class ProjectConversationTests: XCTestCase {
         XCTAssertNil(ProjectTalkEntry(["kind": "message", "seq": 1, "text": "x"]), "a message with no id names nothing")
     }
 
-    func testASuggestedAnswerReplacesNothingThePersonWrote() throws {
-        let asked = try message(asks: true, open: true, options: ["Ship it", "Wait"])
-        XCTAssertEqual(ProjectTalkRule.answers(asked, over: ""), ["Ship it", "Wait"])
-        XCTAssertEqual(ProjectTalkRule.answers(asked, over: "Wait"), ["Ship it", "Wait"])
-        XCTAssertEqual(ProjectTalkRule.answers(asked, over: "Wait, not yet"), [])
-        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: true, open: false, options: ["Yes"]), over: ""), [])
+    func testOnlyAnOpenQuestionOffersItsAnswers() throws {
+        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: true, open: true, options: ["Ship it", "Wait"])), ["Ship it", "Wait"])
+        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: true, open: false, options: ["Yes"])), [])
+        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: false, open: false, options: ["Yes"])), [])
     }
 
     func testTheNewLineSkipsWhatThePersonWrote() throws {

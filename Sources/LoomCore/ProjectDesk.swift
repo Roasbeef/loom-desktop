@@ -57,6 +57,12 @@ public struct ProjectDesk: Sendable, Equatable {
         case mode(Mode)
         case typed(String)
         case submit
+        /// The person picked one of the answers a question of the router's suggests. It goes out
+        /// as a request in those words, and what is half written in the field stays there.
+        case choose(String)
+        /// The person puts a question's card away, or takes it up again. The daemon is not told:
+        /// the question stands there until the next request, whatever that says.
+        case skip(question: String, Bool)
         case answered(id: String, Answer)
         /// Edits to the new-session form, whose rules are `DispatchForm`'s.
         case form([DispatchForm.Edit])
@@ -102,6 +108,9 @@ public struct ProjectDesk: Sendable, Equatable {
     /// Why a declined message was not queued again, by its trigger.
     public private(set) var offerProblems: [String: String] = [:]
 
+    /// The questions of the router's whose card the person put away.
+    public private(set) var skipped: Set<String> = []
+
     /// The request that is out, with the text it was sent with.
     private var out: Sent?
     /// The last request no answer came for.
@@ -132,7 +141,11 @@ public struct ProjectDesk: Sendable, Equatable {
         case .typed(let text):
             self.text = text
         case .submit:
-            return submit()
+            return send(text)
+        case .choose(let answer):
+            return send(answer)
+        case .skip(let question, let isSkipped):
+            if isSkipped { skipped.insert(question) } else { skipped.remove(question) }
         case .answered(let id, let answer):
             return settle(id, answer)
         case .form(let edits):
@@ -170,8 +183,8 @@ public struct ProjectDesk: Sendable, Equatable {
         return []
     }
 
-    private mutating func submit() -> [Effect] {
-        guard canPost, let words = ProjectPost.text(text) else { return [] }
+    private mutating func send(_ typed: String) -> [Effect] {
+        guard out == nil, let words = ProjectPost.text(typed) else { return [] }
         let sent: Sent
         if let unsure, unsure.text == words {
             sent = unsure
