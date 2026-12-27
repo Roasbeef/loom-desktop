@@ -319,7 +319,7 @@ struct AddDaemonSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Connect a daemon").font(.headline)
-            Text("A daemon listens on its own loopback address, so reach it through Tailscale Serve, a TLS proxy or an SSH tunnel.")
+            Text("For your own machine, run loomd pair on it and paste the line it prints into the address. Otherwise enter the daemon's address and credential.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -331,6 +331,12 @@ struct AddDaemonSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(.body, design: .monospaced))
                 .accessibilityLabel("Daemon address")
+                // A pasted `loomd pair` line is split at once, so the credential in it
+                // is not left on screen.
+                .onChange(of: address) {
+                    guard let line = PairingLine(address) else { return }
+                    (address, token) = (line.address, line.token)
+                }
             SecureField("Credential or claim token for that daemon", text: $token)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Credential")
