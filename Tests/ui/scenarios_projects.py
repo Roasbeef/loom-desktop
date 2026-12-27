@@ -627,3 +627,111 @@ def the_routers_question_is_answered_from_its_card(c):
     wait_for(lambda: all(e["want"] != "answer" for e in said("message")), 30, "the question to be over")
     c.app.not_see("Answer B:")
     shoot(c, "project-question-answered")
+
+
+def shelf(c, pid):
+    return next(p["files"] for p in c.app.snap()["projects"]["projects"] if p["id"] == pid)
+
+
+def comments(c, pid):
+    return next(p["comments"] for p in c.app.snap()["projects"]["projects"] if p["id"] == pid)
+
+
+@scenario("PJ-21")
+def a_projects_files_are_added_pinned_and_kept(c):
+    """A file added in the context is listed, read, replaced with its old version kept, and removed."""
+    from loomui import Unproven
+
+    pid = project(c)
+    c.app.cmd(f"projectpick {pid}")
+    c.app.cmd("projectpane context")
+    if wait_for(lambda: (shelf(c, pid)["phase"] != "unread") and shelf(c, pid)["phase"], 15, "the files to be read") == "unsupported":
+        raise Unproven("the daemon keeps no files for a project, which loom's protocol-change/150 added")
+
+    brief = BASE / "brief.md"
+    brief.write_text("# Brief\n\nRetry less.\n")
+    c.app.cmd(f"projectfile add {brief}")
+    wait_for(lambda: any(r["name"] == "brief.md" for r in shelf(c, pid)["rows"]), 15, "the added file to be listed")
+    check(shelf(c, pid)["uploads"] == [], f"nothing waits: {shelf(c, pid)['uploads']}")
+    c.app.see("File brief.md")
+    c.app.see(" used$")
+    fits_the_window(c, "File brief.md", "Threads", "Context")
+
+    c.app.cmd("projectfile pin brief.md")
+    wait_for(lambda: any(r["pinned"] for r in shelf(c, pid)["rows"]), 10, "the pin")
+    shoot(c, "project-files")
+
+    # The page a file is read on, which follows what is saved over it.
+    c.app.press("File brief.md")
+    c.app.see("Retry less", 10)
+    brief.write_text("# Brief\n\nRetry five times.\n")
+    c.app.cmd(f"projectfile add {brief}")
+    c.app.see("Retry five times", 15)
+    c.app.cmd("projectfile versions brief.md")
+    wait_for(lambda: len(shelf(c, pid)["versions"]) == 2, 10, "both versions")
+    shoot(c, "project-file-versions")
+    c.app.press("Restore")
+    c.app.see("Retry less", 15)
+
+    c.app.cmd("projectfile remove brief.md")
+    c.app.see("This file was removed", 10)
+    c.app.press("Back to Conversation")
+
+
+@scenario("PJ-22", "PJ-23")
+def a_threads_document_is_read_and_commented_on(c):
+    """What a thread saves is a card by its thread and in the list, and a comment on a passage of it reaches the thread."""
+    from loomui import Unproven
+
+    pid = project(c)
+    c.app.cmd(f"projectpick {pid}")
+    if wait_for(lambda: (shelf(c, pid)["phase"] != "unread") and shelf(c, pid)["phase"], 15, "the files to be read") == "unsupported":
+        raise Unproven("the daemon keeps no files for a project, which loom's protocol-change/150 added")
+    known = {t["id"] for t in tickets(c, pid)}
+    raw(c, "projects.post", {"project": pid, "request_id": "post-share", "text": "share a plan, commit then wait: plan the retries"})
+    made = wait_for(
+        lambda: next((t for t in tickets(c, pid) if t["id"] not in known and t["stage"] == "person/check"), None),
+        TICKET_WAIT, "a ticket whose check failed",
+    )
+    wait_for(lambda: any(r["name"] == "plans/retry.md" and r["by"] == "worker" for r in shelf(c, pid)["rows"]), 15, "the saved plan")
+
+    # Over the list of threads, and then in the thread.
+    c.app.cmd("projectpane threads")
+    c.app.see("Documents, 1")
+    shoot(c, "project-documents")
+    c.app.cmd(f"projectpick {pid} {made['id']}")
+    c.app.press("Open plans/retry.md, new" if c.app.enabled("Open plans/retry.md, new") else "Open plans/retry.md")
+    c.app.see("Stop after five tries", 10)
+
+    def beside():
+        shown = c.app.snap()["projects"]
+        return shown["middle"], shown["beside"]
+
+    check(made["id"] in beside()[1], f"the thread is beside the document: {beside()}")
+    fits_the_window(c, "Copy file", "Save to This Mac", "Back to Conversation")
+    shoot(c, "project-file")
+
+    # A passage is picked, and what is typed about it stays when something else is selected to copy.
+    check(c.app.cmd("projectcomment pick twice as long") == "ok", "the passage is on the page")
+    wait_for(lambda: comments(c, pid)["quote"] == "twice as long", 5, "the box to quote the passage")
+    c.app.cmd("projectcomment type Cap the wait at ten seconds.")
+    c.app.cmd("projectcomment pick no jitter")
+    check(comments(c, pid)["quote"] == "twice as long", f"the comment keeps its passage: {comments(c, pid)}")
+    fits_the_window(c, "Comment text", "Send Comment", "Close Comment")
+    for look in ("dark", "light"):
+        c.app.appearance(look)
+        shoot(c, f"project-comment-{look}")
+    c.app.press("Close Comment")
+    check(c.app.cmd("projectcomment pick no jitter") == "ok", "the other passage is on the page")
+    check(comments(c, pid)["text"] == "Cap the wait at ten seconds.", f"closing kept the words: {comments(c, pid)}")
+
+    c.app.press("Send Comment")
+    sent = wait_for(lambda: next((r for r in comments(c, pid)["sent"] if r["state"] == "sent"), None), 20, "the comment to arrive")
+    check(sent["to"] == made["title"], f"it went to the thread: {sent}")
+    c.app.see("My comment on", 20)
+    shoot(c, "project-comment-sent")
+    c.app.press("Dismiss Comment")
+    c.app.press("Back to Conversation")
+    c.app.cmd(f"projectpick {pid} {made['id']}")
+    control(c, "Stop")
+    c.app.press("Confirm Stop")

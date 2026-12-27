@@ -137,6 +137,94 @@ final class ProjectContractTests: XCTestCase {
         await control.close()
     }
 
+    /// protocol-change/150. What `FakeShelf` assumes of the commands, and what the two HTTP
+    /// routes make of names and contents that are awkward in a URL or are not text.
+    func testAProjectsFilesAreSavedReadAndKept() async throws {
+        let running = try ContractDaemon.launch(port: 17762)
+        defer { running.stop() }
+        let (host, control) = try await running.connect()
+        defer { Task { await host.stop() } }
+        try running.makeRepository()
+
+        let made = try await control.createProject(workspace: running.workspace.path, name: "loom")
+        let empty: ProjectFilePage
+        do {
+            empty = try await control.projectFiles(made.project)
+        } catch let error as LoomError where error.isUnknownCommand {
+            throw XCTSkip("this loomd does not serve projects.files")
+        }
+        XCTAssertEqual(empty.files, [])
+        XCTAssertNil(empty.next)
+        XCTAssertGreaterThan(empty.usage.fileLimit, 0)
+
+        let routes = ProjectFileRoutes(endpoint: try DaemonDiscovery.discover(root: running.state))
+        func save(_ name: String, _ contents: Data) async throws {
+            let file = running.root.appendingPathComponent("up-\(UUID().uuidString)")
+            try contents.write(to: file)
+            try await routes.upload(file, project: made.project, name: name)
+        }
+
+        // A name with everything that means something else in a query, and contents that are not text.
+        let name = "plans/a+b & c=d %20 \u{e9}.md"
+        let bytes = Data([0, 255, 10, 13, 128])
+        try await save(name, Data("one".utf8))
+        try await save("z.bin", bytes)
+        let two = try await control.projectFiles(made.project)
+        XCTAssertEqual(Set(two.files.map(\.name)), [name, "z.bin"])
+        XCTAssertGreaterThan(two.revision, empty.revision)
+        let first = try XCTUnwrap(two.files.first { $0.name == name })
+        XCTAssertEqual(first.version.author.part, .owner)
+        XCTAssertEqual(first.version.size, 3)
+        let held = try await routes.contents(project: made.project, version: try XCTUnwrap(two.files.first { $0.name == "z.bin" }).version.id)
+        XCTAssertEqual(held, bytes)
+
+        // The same contents make no version. Others do, and the old one is still served.
+        try await save(name, Data("one".utf8))
+        let same = try await control.projectFiles(made.project)
+        XCTAssertEqual(same.files.first { $0.name == name }?.version, first.version)
+        try await save(name, Data("three".utf8))
+        let kept = try await control.projectFileVersions(made.project, name: name)
+        XCTAssertEqual(kept.count, 2)
+        XCTAssertEqual(kept.last?.id, first.version.id, "the newest comes first")
+        XCTAssertNotNil(kept.last?.endedMs)
+        let place = running.root.appendingPathComponent("down.md")
+        try await routes.download(project: made.project, version: first.version.id, to: place)
+        XCTAssertEqual(try String(contentsOf: place, encoding: .utf8), "one")
+
+        try await control.actOnProjectFile(.pin(true), project: made.project, name: name)
+        try await control.actOnProjectFile(.restore(version: first.version.id), project: made.project, name: name)
+        let back = try await control.projectFiles(made.project)
+        let restored = try XCTUnwrap(back.files.first { $0.name == name })
+        XCTAssertEqual(restored.version.digest, first.version.digest)
+        XCTAssertTrue(restored.isPinned)
+
+        try await control.clearProjectFileHistory(made.project)
+        let left = try await control.projectFileVersions(made.project, name: name)
+        XCTAssertEqual(left.count, 1)
+        try await control.actOnProjectFile(.remove, project: made.project, name: "z.bin")
+        await refused("not_found") { try await control.actOnProjectFile(.pin(true), project: made.project, name: "z.bin") }
+        await refused("not_found") { _ = try await control.projectFiles("p-none") }
+        await refused("bad_request") { try await save("../x", Data("x".utf8)) }
+
+        // A list of more than one page, in order of name with none twice.
+        for index in 0..<130 { try await save("many/\(1000 + index)", Data("\(index)".utf8)) }
+        var names: [String] = []
+        var after = ""
+        while true {
+            let page = try await control.projectFiles(made.project, after: after)
+            names += page.files.map(\.name)
+            guard let next = page.next else { break }
+            XCTAssertGreaterThan(next, after)
+            after = next
+        }
+        XCTAssertEqual(names.count, 131)
+        XCTAssertEqual(Set(names).count, 131)
+
+        _ = try await control.archiveProject(made.project)
+        await refused("conflict") { try await save("late", Data("x".utf8)) }
+        await control.close()
+    }
+
     private func refused(_ wanted: String, line: UInt = #line, _ act: () async throws -> Void) async {
         do {
             try await act()
