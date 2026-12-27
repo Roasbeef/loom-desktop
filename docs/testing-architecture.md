@@ -38,7 +38,7 @@ The upper box is what ships. The lower box runs the same core values with the sh
 | Layer | Command | What it proves | Bugs it can catch | What it cannot see |
 | --- | --- | --- | --- | --- |
 | Pure rules (`Tests/LoomKitTests`) | `make test` | Parsing, projection, turn folding, the composer's grammar, panel boards, sidebar rows, markdown, diffs, merge rules, each as a plain function. | A wrong result for a chosen input. | Any ordering or timing, and any input nobody wrote down. |
-| Core simulation (`*ModelTests`) | `make test` (short), `make sim` (long) | Nine models (lane, session, daemon, dispatch, app core, readers, insights feed, session insights tab, form) hold their rules after every step of seeded schedules of frames, ticks, faults and user intents. Liveness holds after a heal. A seed gives the same final state twice. | Races between a reply, a tick and a push; a lost reply; a duplicated or reordered push; a restart; a rule broken only by one order of events. | Anything in the shell or views. A rule nobody wrote an invariant for. Frames the fake daemon does not produce. |
+| Core simulation (`*ModelTests`) | `make test` (short), `make sim` (long) | The models of `core.md`'s table hold their rules after every step of seeded schedules of frames, ticks, faults and user intents. Liveness holds after a heal. A seed gives the same final state twice. | Races between a reply, a tick and a push; a lost reply; a duplicated or reordered push; a restart; a rule broken only by one order of events. | Anything in the shell or views. A rule nobody wrote an invariant for. Frames the fake daemon does not produce. |
 | Host tests (`LoomAppTests`, `DaemonHostTests`, `ReadHostTests`, `InsightsHostTests`) | `make test` | The real `DaemonHost`, `ReadHost` and `InsightsHost`, over a fake control socket and a `HostClock` that a test replaces with a virtual clock, report to and obey the core. `SessionController` reports a closed lane exactly once, and `DaemonConnection` keeps a lane when a stop is refused. | Hung or stale callers, holders and tasks, a timer armed wrongly, a call after `stop`, a report about an old lane ending the new one. | Real sockets. Layout and focus. |
 | Recorded traces (`TraceReplayTests`) | `make test` | Frames recorded from a real `loomd` (seven traces) replay through the production `Lane` and `Conversation`, clean and under three push faults (duplicated, swapped, dropped stream deltas), and end with the durable chain and nothing drawn as live. | A frame shape the fake daemon never produces; a decoder that rejects what the real daemon sends. | Behaviors the scripted model did not exercise. A turn that fails before its entry lands is not in the traces. |
 | Conformance vectors | `make test` reads them; `make conformance` regenerates | For each trace, the core draws the same user and assistant text, in the same order, as Loom's own `session_view`. | The two clients disagreeing on what was said. | Tool calls and reasoning, which the two clients draw differently by design and the comparison skips. |
@@ -292,6 +292,10 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | K5 | The archive and the forms end up as the daemon is, with no reload, when nobody else wrote, and after one reload whoever wrote. | `ProjectCabinetModelTests` |
 | K6 | A restored project takes the window once, and only from a person who is still where they restored it. | `ProjectCabinetModelTests` |
 | K7 | An act that did not succeed is said, one that did is not, and a session that was moved is where the person put it. | `ProjectCabinetModelTests` |
+| E1 | A project's open thread is drawn once, in the pane or in the middle, until the person leaves it or covers it. | `ProjectWindowModelTests` |
+| E2 | What a daemon reports never opens, closes or turns a project's pane. | `ProjectWindowModelTests` |
+| E3 | What is over a project's page belongs to the open thread, and ends with it. | `ProjectWindowModelTests` |
+| E4 | A search of a project's threads stays with that project. | `ProjectWindowModelTests` |
 | Q1 | A conversation's entries are in the ledger's order and none is shown twice. | `ProjectTalkModelTests` |
 | Q2 | One read of a conversation is out at a time, and none begins while its page is hidden. | `ProjectTalkModelTests` |
 | Q3 | A read that fails takes nothing away, and is said until a read succeeds. | `ProjectTalkModelTests` |
@@ -457,7 +461,7 @@ Times for `make test` are the figures PR #23 measured (debug build). The simulat
 | `make sim-replay MODEL=<class> SEED=<hex>` | One seed, step by step. | not timed |
 | `SIM_BENCH=1 swift test --filter SimBenchTests` | Schedules per second per model. | about 15 s of runs, by the throughput figures |
 | `make coverage` | Line coverage of the core under the simulations alone (PR #23: 93.1% of lines over `Sources/LoomCore` and `ControlLane.swift`). | a few minutes, not timed |
-| `make recall WT=<scratch worktree>` | Blind recall over the 83 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
+| `make recall WT=<scratch worktree>` | Blind recall over the 89 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
 | `make record LOOMD_BIN=<loomd>` | Record traces from a real `loomd` it starts itself (port 17741, never 7440 or `~/.loom`). | not timed |
 | `make conformance LOOM_CHECKOUT=<loom>` | Regenerate `Traces/conformance.json` from Loom's `session_view`. | needs a Gleam build, not timed |
 | `make contract LOOMD_BIN=<loomd>` | The shell's real sockets against a real `loomd` (port 17743, scratch state directory). Skipped without `LOOMD_BIN`. | not timed |

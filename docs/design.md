@@ -125,11 +125,15 @@ The app targets macOS 26 and later. References, and what each contributed:
 Rules the views follow:
 
 - **Leave the chrome to the system.** The sidebar, toolbar, sheets and menus get
-  Liquid Glass by being left unpainted. Custom glass is only what floats over content:
-  the composer, the approval's backing, the palette and the "Latest" pill.
-- **Colour follows the plant-display palette** measured for the web redesign (Loom's
-  `docs/design-notes/web-ui-redesign.md`, section 9). Normal is grey, amber means a
-  decision is waiting, red means failed or down, and green appears only in diffs.
+  Liquid Glass by being left unpainted. The composer and the cards over it are one solid
+  surface with a hairline, and custom glass is left to the palette, the docks and the
+  "Latest" pill.
+- **The page is a neutral grey**, so a colour on it means something. Amber means a decision
+  is waiting, red means failed or down, clay fills the one button a surface leads with, and
+  green appears only in diffs.
+- **A conversation is read, not scanned.** Its text is larger than the rest, the person's
+  words are in a bubble and the agent's are not, and a time is said beside a message while the
+  pointer is over it, not in a column.
 - **State has a shape as well as a colour.** A diamond needs you, a filled dot is
   working, and a ring is at rest.
 - **Monospaced type marks identifiers.** Prose stays in the system face.
@@ -155,10 +159,12 @@ Four screens, plus a palette:
   - One composer under the list reaches every project. It says where each message will go
     before it is sent, and each message has a receipt that never says more than is known.
   - When no daemon answers, the list stays, says since when, and takes no decisions.
-- **A project's page** is its conversation: the router's transcript over one composer that
-  asks the project for work or starts a session in it, with a line above what is new. The
-  pane beside it lists the project's work by whose move it is, and its context. A ticket
-  opens in the middle and the work stays beside it. The sidebar lists the projects, each
+- **A project's page** is its conversation: what its router read and said, over one composer
+  that asks the project for work or starts a session in it, with a line above what is new. The
+  pane beside it lists the project's threads by whose move each is, and its context. A thread
+  opens in the pane as its worker's chat, so the conversation it came from stays. It can take
+  the page, as can its changes and its documents, with the thread beside them. What a thread
+  asks is over the project's composer too. The sidebar lists the projects, each
   with a glyph for its state and its sessions folded under it.
 - **Session** shows the transcript, approvals above the composer, steer and stop while
   busy, and an inspector with the worktree's changes, every agent, and usage.
