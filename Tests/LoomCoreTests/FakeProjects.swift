@@ -25,6 +25,8 @@ struct FakeProjects: Equatable {
     static let commands: Set<String> = [
         "projects.list", "projects.get", "projects.update", "projects.archive", "projects.restore",
         "projects.add_session", "projects.remove_session", "projects.conversation",
+        "projects.files", "projects.file_versions", "projects.pin_file", "projects.remove_file", "projects.restore_file",
+        "projects.clear_file_history",
     ]
 
     var projects: [Project] = []
@@ -32,6 +34,8 @@ struct FakeProjects: Equatable {
     var members: [String: String] = [:]
     /// The project `p`'s conversation, or nil for a daemon that does not know the command.
     var talk: FakeTalk? = FakeTalk()
+    /// The project `p`'s shared files, or nil for a daemon that does not know the commands.
+    var shelf: FakeShelf? = FakeShelf()
     /// How many reads of the conversation fail before one succeeds.
     var talkFailures = 0
     /// Whether the daemon keeps a routing note. An older one refuses the field.
@@ -54,6 +58,9 @@ struct FakeProjects: Equatable {
                 return .failure(Refusal(code: "unavailable"))
             }
             return .success(talk.page(before: body["before"]?.natural))
+        case "projects.files", "projects.file_versions", "projects.pin_file", "projects.remove_file", "projects.restore_file",
+             "projects.clear_file_history":
+            return files(command, body: body, isArchived: projects[index].isArchived)
         case "projects.update":
             guard body["revision"]?.natural == projects[index].revision else {
                 return .failure(Refusal(code: "conflict", message: "the project changed since you read it; read it again"))
@@ -85,6 +92,25 @@ struct FakeProjects: Equatable {
             break
         }
         return .success(record(projects[index]))
+    }
+
+    /// The files are read of an archived project and not changed.
+    private mutating func files(_ command: String, body: JSONValue, isArchived: Bool) -> Result<JSONValue, Refusal> {
+        guard shelf != nil else { return .failure(Refusal(code: "bad_request", message: "unsupported control command")) }
+        let name = body["name"]?.string ?? ""
+        let act: ProjectFileAct
+        switch command {
+        case "projects.files": return .success(shelf!.page(after: body["after"]?.string ?? ""))
+        case "projects.file_versions": return shelf!.history(name).map { .success($0) } ?? .failure(Refusal(code: "not_found", message: "no such file"))
+        case "projects.pin_file": act = .pin(body["pinned"]?.bool ?? false)
+        case "projects.remove_file": act = .remove
+        case "projects.restore_file": act = .restore(version: body["version"]?.natural ?? 0)
+        default:
+            shelf!.clear()
+            return .success(["project": "p", "usage": shelf!.usage])
+        }
+        guard !isArchived else { return .failure(Refusal(code: "conflict", message: "the project is archived; restore it to change its files")) }
+        return shelf!.act(act, on: name) ? .success(["project": "p", "name": .string(name)]) : .failure(Refusal(code: "not_found", message: "no such file"))
     }
 
     private static func accepts(_ words: ProjectWords) -> Bool {

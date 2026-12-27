@@ -1,0 +1,12 @@
+# test: ProjectShelfModelTests
+--- a/Sources/LoomCore/ProjectShelf.swift
++++ b/Sources/LoomCore/ProjectShelf.swift
+@@ -334,7 +334,7 @@ public struct ProjectShelf: Sendable, Equatable {
+         guard let index = uploads.firstIndex(where: { $0.id == id && $0.state == .sending }) else { return [] }
+         switch outcome {
+         case .done: uploads.remove(at: index)
+-        case .failed(let words): uploads[index].state = .failed(words)
++        case .failed: uploads[index].state = .waiting
+         }
+         return changed() + advance()
+     }

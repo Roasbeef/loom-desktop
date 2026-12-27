@@ -1,0 +1,12 @@
+# test: ProjectShelfModelTests
+--- a/Sources/LoomCore/ProjectShelf.swift
++++ b/Sources/LoomCore/ProjectShelf.swift
+@@ -387,7 +387,7 @@ public struct ProjectShelf: Sendable, Equatable {
+ 
+         // Any change may be one to this file: an old version is forgotten, or a file is saved
+         // and removed again, and its row in the list looks the same.
+-        guard shown.versions == nil || shown.problem != nil || shown.readFor != revision else { return [] }
++        guard shown.versions == nil || shown.problem != nil || shown.versions?.first?.id != file(shown.name)?.version.id else { return [] }
+         history?.isOut = true
+         history?.readFor = revision
+         return [.versions(file: shown.name)]

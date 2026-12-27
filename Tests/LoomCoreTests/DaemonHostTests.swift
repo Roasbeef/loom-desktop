@@ -24,6 +24,8 @@ final class FakeControlSocket: ControlTransport, @unchecked Sendable {
 
     /// Runs `change` on the simulated daemon's state.
     func mutate(_ change: (inout FakeControl) -> Void) { lock.withLock { change(&daemon) } }
+    /// The daemon as it is now, for a test to look at.
+    var state: FakeControl { lock.withLock { daemon } }
 
     /// A connection begins, and nothing of the one before it is left.
     func greet() {
