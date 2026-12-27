@@ -118,7 +118,7 @@ private struct ProjectConversation: View {
                 .frame(maxWidth: Theme.contentWidth)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
-                .frame(maxWidth: .infinity)
+                .barWidthFloor()
         }
     }
 

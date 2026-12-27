@@ -922,7 +922,7 @@ private struct ComposerStack<Shelf: View, Foot: View>: View {
         .padding(.horizontal, place == .page ? 28 : 12)
         .padding(.bottom, 14)
         .padding(.top, 4)
-        .frame(maxWidth: .infinity)
+        .barWidthFloor()
         .animation(.smooth(duration: 0.2), value: controller.escalations)
         .animation(.smooth(duration: 0.2), value: asks)
     }
