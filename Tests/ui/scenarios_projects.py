@@ -65,6 +65,20 @@ def open_ticket_thread(c, project_id, ticket):
     c.app.see(r"The worker asks|The check|Why it waits", 15)
 
 
+def fits_the_window(c, *names):
+    """Checks that the page is no larger than the window and that each element named is inside it.
+
+    A press by label works on a control no screen shows, so nothing else here notices a page
+    drawn past the window's edges.
+    """
+    def fits():
+        window = c.app.snap()["windowFrame"]
+        split = next((n["frame"] for n in c.app.tree() if n["role"] == "AXSplitGroup"), None)
+        return split is not None and split[2] <= window[2] and split[3] <= window[3] and all(c.app.fully_on_screen(name) for name in names)
+
+    wait_for(fits, 5, f"the page to fit the window with {', '.join(names)} inside it")
+
+
 def control(c, name):
     """Presses one of a thread's controls, which its card holds while it waits on a person and the header's button always does."""
     if not c.app.enabled(name):
@@ -521,6 +535,7 @@ def a_thread_is_read_and_answered_beside_the_conversation(c):
     c.app.cmd(f"projectpick {pid}")
     c.app.cmd("projectpane threads")
     c.app.see("The worker asks", 15)
+    fits_the_window(c, "View Thread", "Request text", "Threads", "Context")
     shoot(c, "project-dock")
 
     # A click on the row opens the thread in the pane, and the conversation stays.
@@ -528,12 +543,28 @@ def a_thread_is_read_and_answered_beside_the_conversation(c):
     wait_for(lambda: made["id"] in window()[1], 5, "the thread beside the conversation")
     check(window()[0] == "conversation", f"the conversation stays: {window()}")
     c.app.see("Answer in your own words|Answer text")
+    c.app.see("Changes, ", 30)
+
+    # What is pressed by label has also to be where a person can see it, at the usual size and a small one.
+    for width, height, suffix in ((880, 700, "-880"), (1400, 900, "")):
+        c.app.resize(width, height)
+        fits_the_window(c, "Answer text", "Answer", "Back to Threads", "Expand Thread", "Request text")
+        shoot(c, f"project-thread{suffix}")
+        c.app.press("Expand Thread")
+        check(window() == (f'thread("{made["id"]}")', "threads"), f"the thread has the page, beside the list: {window()}")
+        fits_the_window(c, "Answer text", "Answer", "Threads", "Context")
+        shoot(c, f"project-thread-wide{suffix}")
+        c.app.press("Collapse Thread")
+
+    # The same page in the other appearance.
+    for look in ("dark", "light"):
+        c.app.appearance(look)
+        fits_the_window(c, "Answer text", "Answer")
+        shoot(c, f"project-thread-{look}")
+    c.app.appearance("light")
+    c.app.resize(1280, 820)
+
     c.app.see("Document retry-plan.md", 30)
-    shoot(c, "project-thread")
-    c.app.press("Expand Thread")
-    check(window() == (f'thread("{made["id"]}")', "threads"), f"the thread has the page, beside the list: {window()}")
-    shoot(c, "project-thread-wide")
-    c.app.press("Collapse Thread")
 
     # A document it wrote is a page to read, with the thread beside it and the next one a press away.
     c.app.press("Document retry-plan.md")
