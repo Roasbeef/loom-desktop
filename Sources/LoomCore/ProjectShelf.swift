@@ -297,15 +297,14 @@ public struct ProjectShelf: Sendable, Equatable {
             // came after it still hold each name once.
             gathered += page.files
             gatheredAt = gatheredAt ?? page.revision
-            if let next = page.next, next > after, isShown {
+            if let next = page.next, Self.comes(next, after: after) {
+                // A page that was hidden half way down holds the start of a list and no list.
+                guard isShown else {
+                    isStale = true
+                    return []
+                }
                 out = next
                 return [.read(after: next)]
-            }
-
-            // A page that was hidden half way down holds the start of a list and no list.
-            guard page.next == nil || page.next! <= after else {
-                isStale = true
-                return []
             }
             phase = .held
             files = gathered
@@ -325,6 +324,9 @@ public struct ProjectShelf: Sendable, Equatable {
         }
         return []
     }
+
+    /// The daemon orders names by their bytes, where Swift reads two spellings of an accent as one.
+    private static func comes(_ name: String, after: String) -> Bool { after.utf8.lexicographicallyPrecedes(name.utf8) }
 
     // MARK: Adding
 

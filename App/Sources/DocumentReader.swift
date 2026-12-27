@@ -30,7 +30,7 @@ struct DocumentReader: View {
     @State private var picked: (part: Int, spot: CGRect)?
 
     private var remarks: ProjectRemarks { model.projectRemarks.remarks(project.id) }
-    private var isWriting: Bool { remarks.open == subject.name }
+    private var isWriting: Bool { remarks.open == subject.place }
 
     private static let space: CGFloat = 40
 
@@ -62,10 +62,11 @@ struct DocumentReader: View {
             .frame(maxWidth: Theme.contentWidth + 2 * Self.space, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .safeAreaBar(edge: .bottom, spacing: 0) { SentComments(project: project, name: subject.name) }
+        .safeAreaBar(edge: .bottom, spacing: 0) { SentComments(project: project, subject: subject) }
         .onChange(of: text, initial: true) {
+            // A box that is open stays where it is, although its passage may be gone now.
             parts = DocumentPart.parts(of: text, isMarkdown: isMarkdown)
-            picked = nil
+            if !isWriting { picked = nil }
         }
         .onChange(of: isWriting) { if !isWriting { picked = nil } }
         .onDisappear { if isWriting { model.tellRemarks(project.id, .close) } }
@@ -199,7 +200,10 @@ private struct ReadingText: NSViewRepresentable {
             coordinator.height = nil
             coordinator.quietly { view.textStorage?.setAttributedString(text) }
         }
-        if !holdsSelection, view.selectedRange().length > 0 { coordinator.quietly { view.setSelectedRange(NSRange(location: 0, length: 0)) } }
+
+        // Only when the passage goes to another part. What is selected later is a copy in the making.
+        if coordinator.heldSelection, !holdsSelection { coordinator.quietly { view.setSelectedRange(NSRange(location: 0, length: 0)) } }
+        coordinator.heldSelection = holdsSelection
         guard let wanted, wanted != coordinator.sought else {
             if wanted == nil { coordinator.sought = nil }
             return
@@ -224,6 +228,7 @@ private struct ReadingText: NSViewRepresentable {
         var picked: (String, CGRect) -> Void = { _, _ in }
         var open: (URL) -> Void = { _ in }
         var sought: String?
+        var heldSelection = true
         var height: (width: CGFloat, height: CGFloat)?
         private var isQuiet = false
 
@@ -402,10 +407,10 @@ private struct CommentBox: View {
 private struct SentComments: View {
     @Environment(AppModel.self) private var model
     let project: ProjectState
-    let name: String
+    let subject: RemarkSubject
 
     var body: some View {
-        let listed = model.projectRemarks.remarks(project.id).listed(on: name)
+        let listed = model.projectRemarks.remarks(project.id).listed(on: subject)
         if !listed.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(listed.suffix(4)) { row($0) }

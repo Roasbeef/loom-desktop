@@ -404,9 +404,9 @@ struct ProjectFilePage: View {
                     Button("View Thread") { model.open(.ticket(ticket), in: project.id) }.buttonStyle(.textLink)
                 }
             }
-            if document?.isGone == true { Text("This file was removed from the project.").foregroundStyle(Theme.attention) }
+            if document?.isGone == true { Text("This file was removed from the project.").foregroundStyle(Theme.attention).lineLimit(1) }
             if let problem = shelf.actProblems[name] ?? (document?.contents == nil ? nil : document?.problem) {
-                Text(verbatim: problem).foregroundStyle(Theme.failure)
+                Text(verbatim: problem).foregroundStyle(Theme.failure).lineLimit(2).help(problem)
             }
             Spacer(minLength: 0)
         }
@@ -426,7 +426,7 @@ struct ProjectFilePage: View {
                         name: name, ticket: document.version?.author.part == .worker ? document.version?.author.ticket : nil,
                         version: document.version?.id
                     ),
-                    text: ProjectText.safe(text, limit: ProjectShelf.readableBytes), isMarkdown: ProjectFileRule.isMarkdown(name)
+                    text: text, isMarkdown: ProjectFileRule.isMarkdown(name)
                 )
                 .id(name)
             case .binary:

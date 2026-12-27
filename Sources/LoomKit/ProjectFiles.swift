@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import CoreServices
+#endif
 
 // A project's shared files (loom's protocol-change/150). The commands list them, pin them and
 // bring back an old version. Contents are too large for a control message, so they go over
@@ -191,6 +194,8 @@ public struct ProjectFileRoutes: ProjectFileTransfer {
     public init(endpoint: DaemonEndpoint) { self.endpoint = endpoint }
 
     public func upload(_ file: URL, project: String, name: String) async throws {
+        // A folder or a file that moved fails inside the connection, where it reads as a lost one.
+        guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw CocoaError(.fileReadUnknown) }
         var request = try self.request("/v2/projects/\(project)/files", query: [URLQueryItem(name: "name", value: name)])
         request.httpMethod = "PUT"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
@@ -215,6 +220,18 @@ public struct ProjectFileRoutes: ProjectFileTransfer {
         // The save panel asked before naming a file that exists.
         if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
         try FileManager.default.moveItem(at: file, to: destination)
+        Self.quarantine(destination)
+    }
+
+    /// Marks a file as a browser's download is, so that macOS asks before it opens one that can
+    /// run something. A thread wrote it, and the thread may have read a stranger's words.
+    private static func quarantine(_ file: URL) {
+        #if os(macOS)
+        var file = file
+        var values = URLResourceValues()
+        values.quarantineProperties = [kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String, kLSQuarantineAgentNameKey as String: "Loom"]
+        try? file.setResourceValues(values)
+        #endif
     }
 
     private func request(_ path: String, query: [URLQueryItem] = []) throws -> URLRequest {

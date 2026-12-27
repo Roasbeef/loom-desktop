@@ -3,7 +3,7 @@ import XCTest
 import MissionKit
 @testable import LoomCore
 
-/// The simulation of a person who comments on two documents while the connection fails.
+/// The simulation of a person who comments on four documents while the connection fails.
 ///
 /// The daemon's half keeps what `projects.post` and a worker's session would: a post by its id,
 /// which a repeat does not change, and every message a session was sent, since those have no id.
@@ -16,6 +16,9 @@ struct ProjectRemarksModel: SimSpec {
     static let maxSteps = 48
     static let subjects = [
         RemarkSubject(name: "plan.md", ticket: "t1", version: 3), RemarkSubject(name: "notes.md", ticket: nil, version: nil),
+        // The same path in two threads, and the first file again as another thread saved it.
+        RemarkSubject(name: "plan.md", ticket: "t1", version: nil), RemarkSubject(name: "plan.md", ticket: "t2", version: nil),
+        RemarkSubject(name: "plan.md", ticket: "t2", version: 4),
     ]
 
     struct Sent {
@@ -45,11 +48,11 @@ struct ProjectRemarksModel: SimSpec {
     func makeWorld(mode: Int, faults: Sim.FaultMask, rng: inout SimRandom) -> World { World(faults: faults) }
 
     func step(_ world: inout World, kind: Int, arg: Int, rng: inout SimRandom) throws(Sim.Violation) {
-        let subject = Self.subjects[arg % 2]
+        let subject = Self.subjects[arg % Self.subjects.count]
         switch kind {
         case 0, 1:
-            let kept = world.remarks.open == subject.name && !(world.typed[subject.name] ?? "").isEmpty ? world.remarks.draft : nil
-            world.tally(kept != nil ? "selectedWhileWriting" : world.typed[subject.name] != nil ? "anotherPassage" : "passage")
+            let kept = world.remarks.open == subject.place && !(world.typed[subject.place] ?? "").isEmpty ? world.remarks.draft : nil
+            world.tally(kept != nil ? "selectedWhileWriting" : world.typed[subject.place] != nil ? "anotherPassage" : "passage")
             let passage = arg % 7 == 0 ? " \n " : "passage \(arg)"
             try tell(&world, .select(subject, passage: passage))
             if let kept {
@@ -130,7 +133,7 @@ struct ProjectRemarksModel: SimSpec {
         guard world.pressed[remark.id] == nil else { throw Sim.Violation("N3", "\(remark.id) names two comments") }
         world.pressed[remark.id] = (1, meant)
         world.owed[remark.id] = draft.text
-        world.typed[draft.subject.name] = nil
+        world.typed[draft.subject.place] = nil
         world.tally(recipient == .project("p") ? "toProject" : "toThread")
         try note(&world, effects)
     }
@@ -187,8 +190,8 @@ struct ProjectRemarksModel: SimSpec {
             // What is typed is seen by selecting in the document again.
             var again = world.remarks
             _ = again.apply(.select(subject, passage: "p"))
-            guard again.draft?.text ?? "" == world.typed[subject.name] ?? "" else {
-                throw Sim.Violation(again.draft?.text.isEmpty == false ? "N5" : "N2", "\(subject.name) holds '\(again.draft?.text ?? "")' and '\(world.typed[subject.name] ?? "")' was typed")
+            guard again.draft?.text ?? "" == world.typed[subject.place] ?? "" else {
+                throw Sim.Violation(again.draft?.text.isEmpty == false ? "N5" : "N2", "\(subject.place) holds '\(again.draft?.text ?? "")' and '\(world.typed[subject.place] ?? "")' was typed")
             }
         }
         for remark in world.remarks.remarks {

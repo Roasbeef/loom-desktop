@@ -1,0 +1,12 @@
+# test: ProjectShelfModelTests
+--- a/Sources/LoomCore/ProjectShelf.swift
++++ b/Sources/LoomCore/ProjectShelf.swift
+@@ -326,7 +326,7 @@ public struct ProjectShelf: Sendable, Equatable {
+     }
+ 
+     /// The daemon orders names by their bytes, where Swift reads two spellings of an accent as one.
+-    private static func comes(_ name: String, after: String) -> Bool { after.utf8.lexicographicallyPrecedes(name.utf8) }
++    private static func comes(_ name: String, after: String) -> Bool { name > after }
+ 
+     // MARK: Adding
+ 

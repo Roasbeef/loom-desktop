@@ -1,7 +1,7 @@
 # test: ProjectShelfModelTests
 --- a/Sources/LoomCore/ProjectShelf.swift
 +++ b/Sources/LoomCore/ProjectShelf.swift
-@@ -401,7 +401,7 @@ public struct ProjectShelf: Sendable, Equatable {
+@@ -403,7 +403,7 @@ public struct ProjectShelf: Sendable, Equatable {
  
          // Any change may be one to this file: an old version is forgotten, or a file is saved
          // and removed again, and its row in the list looks the same.

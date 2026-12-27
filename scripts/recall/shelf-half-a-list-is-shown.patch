@@ -1,10 +1,10 @@
 # test: ProjectShelfModelTests
 --- a/Sources/LoomCore/ProjectShelf.swift
 +++ b/Sources/LoomCore/ProjectShelf.swift
-@@ -298,6 +298,7 @@ public struct ProjectShelf: Sendable, Equatable {
-             gathered += page.files
-             gatheredAt = gatheredAt ?? page.revision
-             if let next = page.next, next > after, isShown {
+@@ -303,6 +303,7 @@ public struct ProjectShelf: Sendable, Equatable {
+                     isStale = true
+                     return []
+                 }
 +                files = gathered
                  out = next
                  return [.read(after: next)]

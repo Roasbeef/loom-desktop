@@ -12,6 +12,10 @@ public struct RemarkSubject: Sendable, Equatable, Hashable {
     /// The version that was read, for a shared file.
     public let version: Int?
 
+    /// What tells the document from every other. A shared file is one by its name, whoever saved
+    /// it last, and two threads can each have a document at the same path.
+    public var place: String { version == nil ? "\(ticket ?? "")/\(name)" : "shared/\(name)" }
+
     public init(name: String, ticket: String?, version: Int?) {
         self.name = name
         self.ticket = ticket

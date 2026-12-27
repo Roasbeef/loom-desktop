@@ -715,14 +715,14 @@ def a_threads_document_is_read_and_commented_on(c):
     check(c.app.cmd("projectcomment pick twice as long") == "ok", "the passage is on the page")
     wait_for(lambda: comments(c, pid)["quote"] == "twice as long", 5, "the box to quote the passage")
     c.app.cmd("projectcomment type Cap the wait at ten seconds.")
-    c.app.cmd("projectcomment pick no jitter")
+    check(c.app.cmd("projectcomment pick no jitter") == "ok", "the passage to copy is on the page")
     check(comments(c, pid)["quote"] == "twice as long", f"the comment keeps its passage: {comments(c, pid)}")
     fits_the_window(c, "Comment text", "Send Comment", "Close Comment")
     for look in ("dark", "light"):
         c.app.appearance(look)
         shoot(c, f"project-comment-{look}")
     c.app.press("Close Comment")
-    check(c.app.cmd("projectcomment pick no jitter") == "ok", "the other passage is on the page")
+    check(c.app.cmd("projectcomment pick Start at 200") == "ok", "the other passage is on the page")
     check(comments(c, pid)["text"] == "Cap the wait at ten seconds.", f"closing kept the words: {comments(c, pid)}")
 
     c.app.press("Send Comment")

@@ -558,7 +558,7 @@ struct ThreadDocumentPage: View {
                     Text(verbatim: path).font(Theme.meta).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     if documents[index].missing > 0 {
                         Text("The daemon sends the start of a long file. \(documents[index].missing) more lines are not shown here.")
-                            .font(Theme.caption)
+                            .font(Theme.caption).lineLimit(2)
                     }
                 }
                 .foregroundStyle(.secondary)

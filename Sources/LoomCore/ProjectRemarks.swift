@@ -81,7 +81,7 @@ public struct ProjectRemarks: Sendable, Equatable {
     /// The most comments kept that arrived.
     public static let kept = 40
 
-    /// The document whose box is open.
+    /// The document whose box is open, by its `place`.
     public private(set) var open: String?
     private var drafts: [String: Draft] = [:]
     /// Oldest first.
@@ -106,8 +106,8 @@ public struct ProjectRemarks: Sendable, Equatable {
 
     /// The comments a document's page lists: every one that is not settled, and the last that
     /// arrived, whose place is a word to the person who just sent it.
-    public func listed(on name: String) -> [Remark] {
-        let found = remarks.filter { $0.subject.name == name }
+    public func listed(on subject: RemarkSubject) -> [Remark] {
+        let found = remarks.filter { $0.subject.place == subject.place }
         let last = found.last { $0.state == .sent }?.id
         return found.filter { $0.state != .sent || $0.id == last }
     }
@@ -119,14 +119,14 @@ public struct ProjectRemarks: Sendable, Equatable {
         case .select(let subject, let passage):
             guard let quote = ProjectRemarkRule.quote(passage) else {
                 // A press beside the passage puts away a box that nothing was written in.
-                return open == subject.name && Self.isEmpty(draft?.text ?? "") ? apply(.close) : []
+                return open == subject.place && Self.isEmpty(draft?.text ?? "") ? apply(.close) : []
             }
-            if open == subject.name, let draft, !Self.isEmpty(draft.text) { return [] }
-            var draft = drafts[subject.name] ?? Draft(subject: subject, quote: quote)
+            if open == subject.place, let draft, !Self.isEmpty(draft.text) { return [] }
+            var draft = drafts[subject.place] ?? Draft(subject: subject, quote: quote)
             draft.subject = subject
             draft.quote = quote
-            drafts[subject.name] = draft
-            open = subject.name
+            drafts[subject.place] = draft
+            open = subject.place
         case .typed(let text):
             guard let open else { return [] }
             drafts[open]?.text = text

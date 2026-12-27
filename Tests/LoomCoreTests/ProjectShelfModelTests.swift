@@ -24,7 +24,7 @@ struct FakeShelf: Equatable {
     private var last = 0
     var pins: Set<String> = []
 
-    var current: [Version] { versions.filter { $0.ended == nil }.sorted { $0.name < $1.name } }
+    var current: [Version] { versions.filter { $0.ended == nil }.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) } }
 
     mutating func save(_ name: String, _ text: String, by author: String = "owner") {
         if let index = versions.firstIndex(where: { $0.name == name && $0.ended == nil }) {
@@ -60,7 +60,7 @@ struct FakeShelf: Equatable {
     }
 
     func page(after: String) -> JSONValue {
-        let rest = current.filter { $0.name > after }
+        let rest = current.filter { after.utf8.lexicographicallyPrecedes($0.name.utf8) }
         let page = Array(rest.prefix(Self.pageSize))
         return [
             "project": "p", "revision": .int(Int64(revision)), "files": .array(page.map(row)),
@@ -112,7 +112,8 @@ struct FakeShelf: Equatable {
 struct ProjectShelfModel: SimSpec {
     static let modes = 1
     static let maxSteps = 64
-    static let names = ["a.md", "b.md", "c/plan.md", "d.png", "e.txt", "f.md", "g.md"]
+    /// One is spelt as macOS spells an accent, which Swift and the daemon put in different places.
+    static let names = ["a.md", "b.md", "e\u{301}.md", "f.md", "g.md", "h.md", "i/plan.md"]
 
     /// Something that is out, and its answer once the daemon has made one.
     struct Sent {
@@ -327,7 +328,7 @@ struct ProjectShelfModel: SimSpec {
 
     private func invariants(_ world: World) throws(Sim.Violation) {
         let names = world.shelf.files.map(\.name)
-        guard names == Array(Set(names)).sorted() else { throw Sim.Violation("F3", "the files are out of order or shown twice: \(names)") }
+        guard names == Array(Set(names)).sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) else { throw Sim.Violation("F3", "the files are out of order or shown twice: \(names)") }
         let isReading = world.out.contains { if case .read = $0.effect { true } else { false } }
         if world.isShown, !isReading, world.shelf.phase == .held, world.shelf.problem == nil {
             guard (world.shelf.revision ?? 0) >= world.changedAt else { throw Sim.Violation("F3", "the list does not show what this app changed") }
