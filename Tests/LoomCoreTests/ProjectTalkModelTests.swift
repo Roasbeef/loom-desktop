@@ -9,6 +9,8 @@ struct FakeTalk: Equatable {
         let seq: Int
         let trigger: String
         var outcome: String
+        /// The router's question rather than a post, and whether it waits for an answer.
+        var isOpen: Bool?
     }
 
     static let pageSize = 3
@@ -17,12 +19,24 @@ struct FakeTalk: Equatable {
 
     mutating func post(_ count: Int) {
         revision += 1
+        close()
         for index in 0..<count { entries.append(Entry(seq: revision, trigger: "t\(revision).\(index)", outcome: "waiting")) }
+    }
+
+    /// The router asks the owner something, which takes the place of what it asked before.
+    mutating func ask() {
+        revision += 1
+        close()
+        entries.append(Entry(seq: revision, trigger: "say-\(revision)", outcome: "", isOpen: true))
+    }
+
+    private mutating func close() {
+        for index in entries.indices where entries[index].isOpen == true { entries[index].isOpen = false }
     }
 
     /// The router decides a post, however old it is.
     mutating func decide(_ index: Int) {
-        guard !entries.isEmpty else { return }
+        guard !entries.isEmpty, entries[index % entries.count].isOpen == nil else { return }
         revision += 1
         entries[index % entries.count].outcome = "answered@\(revision)"
     }
@@ -52,11 +66,18 @@ struct FakeTalk: Equatable {
     }
 
     static func json(_ entry: Entry) -> JSONValue {
-        ["kind": "post", "seq": .int(Int64(entry.seq)), "at_ms": 1, "trigger": .string(entry.trigger), "text": "x", "outcome": .string(entry.outcome)]
+        if let isOpen = entry.isOpen {
+            return [
+                "kind": "message", "seq": .int(Int64(entry.seq)), "at_ms": 1, "id": .string(entry.trigger), "text": "x",
+                "asks": .bool(true), "open": .bool(isOpen), "options": ["Yes", "No"],
+            ]
+        }
+        return ["kind": "post", "seq": .int(Int64(entry.seq)), "at_ms": 1, "trigger": .string(entry.trigger), "text": "x", "outcome": .string(entry.outcome)]
     }
 }
 
 /// The simulation of reading a conversation while it grows, is decided, and loses old entries.
+/// The router asks things in it, and the next post or question closes the last one.
 ///
 /// The production `ProjectTalk` runs against `FakeTalk`, whose pages the production decoder
 /// reads. The ledger moves while a page is on its way. Faults, one bit each: 0 a read fails,
@@ -91,7 +112,8 @@ struct ProjectTalkModel: SimSpec {
     func step(_ world: inout World, kind: Int, arg: Int, rng: inout SimRandom) throws(Sim.Violation) {
         switch kind {
         case 0, 1, 2: world.daemon.post(1 + arg % 3 / 2)
-        case 3, 4: world.daemon.decide(arg)
+        case 3: world.daemon.decide(arg)
+        case 4: if arg % 3 == 0 { world.daemon.ask() } else { world.daemon.decide(arg) }
         case 5:
             guard arg % 2 == 0 else { return }
             world.daemon.forget(arg)
@@ -197,7 +219,11 @@ struct ProjectTalkModel: SimSpec {
     }
 
     private static func trigger(_ entry: ProjectTalkEntry) -> String {
-        if case .post(let trigger, _, _, _, _) = entry.kind { trigger } else { "" }
+        switch entry.kind {
+        case .post(let trigger, _, _, _, _): trigger
+        case .message(let message): message.id
+        case .answer, .ticket: ""
+        }
     }
 
     private func agree(_ world: World) throws(Sim.Violation) {

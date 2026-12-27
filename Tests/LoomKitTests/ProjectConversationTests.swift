@@ -27,6 +27,34 @@ final class ProjectConversationTests: XCTestCase {
         ])
     }
 
+    private func message(asks: Bool, open: Bool, options: [JSONValue]) throws -> ProjectTalkMessage {
+        let entry = try XCTUnwrap(ProjectTalkEntry([
+            "kind": "message", "seq": 93, "at_ms": 5, "id": "say-93", "ticket": .null, "title": .null,
+            "asks": .bool(asks), "open": .bool(open), "options": .array(options), "text": "Ship it?", "truncated": .bool(false),
+        ]))
+        XCTAssertEqual(entry.id, "93/message/say-93")
+        guard case .message(let message) = entry.kind else { throw LoomError.protocolViolation("the entry is no message") }
+        return message
+    }
+
+    func testAMessageOfTheRoutersSaysWhetherItWaits() throws {
+        let asked = try message(asks: true, open: true, options: ["Ship it", 7, "Wait"])
+        XCTAssertEqual(asked.want, .answer)
+        XCTAssertEqual(asked.options, ["Ship it", "Wait"])
+        XCTAssertNil(asked.ticket)
+        XCTAssertEqual(try message(asks: true, open: false, options: ["Yes"]).want, .noLonger)
+        XCTAssertEqual(try message(asks: false, open: false, options: []).want, .nothing)
+        XCTAssertNil(ProjectTalkEntry(["kind": "message", "seq": 1, "text": "x"]), "a message with no id names nothing")
+    }
+
+    func testASuggestedAnswerReplacesNothingThePersonWrote() throws {
+        let asked = try message(asks: true, open: true, options: ["Ship it", "Wait"])
+        XCTAssertEqual(ProjectTalkRule.answers(asked, over: ""), ["Ship it", "Wait"])
+        XCTAssertEqual(ProjectTalkRule.answers(asked, over: "Wait"), ["Ship it", "Wait"])
+        XCTAssertEqual(ProjectTalkRule.answers(asked, over: "Wait, not yet"), [])
+        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: true, open: false, options: ["Yes"]), over: ""), [])
+    }
+
     func testTheNewLineSkipsWhatThePersonWrote() throws {
         let entries = try XCTUnwrap(ProjectTalkPage(page)).entries
         XCTAssertEqual(ProjectTalkRule.firstNew(in: entries, since: 1_767_311_000_000), "43/answer/r-7")
