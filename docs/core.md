@@ -28,7 +28,9 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `ProjectDesk` | `LoomCore/ProjectDesk.swift` | a project page's composer: when a request is posted and under which id, what is said of it, what stays typed, whether a session it started takes the window, which answer of a question goes out and which question's card is put away, and that a declined message is queued once | `LoomShell/ProjectDeskHost`, one desk per project |
 | `ProjectCabinet`, with a `ProjectProfile` for each project | `LoomCore/ProjectCabinet.swift`, `ProjectProfile.swift` | what a person does to a daemon's projects: what a save of a project's words sends and at which revision, what a conflict or a lost reply means, what stays typed when someone else writes, archive and restore, which project a session is in, when a read already out is made again, and when a restored project takes the window | `LoomShell/ProjectCabinetHost`, one cabinet per daemon |
 | `ProjectTalk` | `LoomCore/ProjectTalk.swift` | the conversation with a project's router: which pages are read, when everything held is read again, what a failed read keeps, and what an older daemon means | `LoomShell/ProjectTalkHost`, one for each project |
-| `ProjectWindow` | `LoomCore/ProjectWindow.swift` | what a project's page shows and where: the open thread, whether it is beside the conversation or in its place, its changes or a document over the page, the pane's tab and the search | `AppCore` holds it, `AppModel.arrange` sends it events, `ProjectPage` draws it |
+| `ProjectShelf` | `LoomCore/ProjectShelf.swift` | a project's shared files: when the list is read and what a failed read keeps, the turn of each file that is added, what was asked of a file and what went wrong, which text the open document shows, and which versions its history does | `LoomShell/ProjectShelfHost`, one for each project; the contents go through `LoomKit/ProjectFileRoutes` |
+| `ProjectRemarks` | `LoomCore/ProjectRemarks.swift` | the comments on a project's documents: which passage a comment quotes, what stays typed, where it goes, and what became of it | `LoomShell/ProjectRemarksHost`, one for each project, through the composer's `CourierHost.Door`; `DocumentReader` draws it |
+| `ProjectWindow` | `LoomCore/ProjectWindow.swift` | what a project's page shows and where: the open thread, whether it is beside the conversation or in its place, its changes, a document or a shared file over the page, the pane's tab and the search | `AppCore` holds it, `AppModel.arrange` sends it events, `ProjectPage` draws it |
 
 A core value has no `async`, no clock, no timer and no OS call. `scripts/core-purity.sh` fails
 `make test` if anything under `Sources/LoomCore` (and `LoomKit/ControlLane.swift`) names one, as
@@ -45,7 +47,7 @@ daemon has pushed a frame to the lane and 5 s after (section 8, "Timeouts").
 
 | Component | In a simulation |
 | --- | --- |
-| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk`, `ProjectWindow`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
+| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk`, `ProjectShelf`, `ProjectRemarks`, `ProjectWindow`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
 | a socket | a FIFO of frames with faults at both ends |
 | the daemon | `FakeDaemon` (session half), `FakeControl` (control half), strict where the real one is |
 | the clock | virtual: moves only on a generated tick or a jump to `nextDue` |
@@ -85,6 +87,8 @@ and clearing fault bits while the same rule keeps failing.
 | `CourierModel` | the reply lost after the message arrived, the message lost, refused, no daemon connected, a ticket gone between two keystrokes, a stop that fails |
 | `ProjectCabinetModel` | reply lost after apply, command lost, refused, no daemon connected, another writer, `unavailable` of an archive or a save that then finishes, a failed read; an answer may pass another's, and `FakeProjects` replies in the wire's JSON |
 | `ProjectTalkModel` | a failed read, a daemon replaced by one that does not know the command, a board line that no page reaches; the ledger grows, decides old requests, opens and closes questions of the router's, and forgets entries while a page is on its way |
+| `ProjectShelfModel` | a failed read, an answer lost after the daemon did what was asked, a request that never arrives, a daemon replaced by one that keeps no files; `FakeShelf` replies in the wire's JSON, and threads save over the files that are listed and open |
+| `ProjectRemarksModel` | refused, the reply lost after the comment arrived, the comment lost, no daemon connected |
 | `ProjectWindowModel` | a ticket leaves its board, a project is gone, a board does not read, the app is quit and started again from what it stored |
 
 ## Rules
@@ -137,9 +141,18 @@ The rest are this app's:
   (Q1), one read is out at a time and none begins while the page is hidden (Q2), a failed read takes nothing away
   and is said until a read succeeds (Q3), the page ends up holding what the daemon holds, outcomes included, with
   no gap (Q4), and going up reaches the start (Q5).
+- F1 to F7 (`ProjectShelfModelTests`): one read of the list is out at a time and none begins while the page is
+  hidden (F1), a failed read takes nothing away (F2), the page holds one whole list, with what this app changed
+  (F3), an added file goes up in its turn and once for each time it was asked (F4), an open document's text is the
+  text of the version it names and in the end of the current one (F5), an act goes out once and its failure is
+  said against its file (F6), and the versions shown end up the daemon's (F7).
+- N1 to N5 (`ProjectRemarksModelTests`): a comment goes once for each press, to the reader the press named, with
+  its passage (N1), what was typed is kept until the daemon has it (N2), an id names one text and one reader (N3),
+  what is said of a comment is true (N4), and one document's draft never becomes another's (N5).
 - E1 to E4 (`ProjectWindowModelTests`): an open thread is drawn once, in the pane or in the middle, until the
   person leaves it, looks at the context or closes the pane (E1), what a daemon reports never opens, closes or
-  turns the pane (E2), what is over the page belongs to the open thread and ends with it (E3), and a search
+  turns the pane (E2), what is over the page belongs to
+  the open thread and ends with it, but for a shared file, which belongs to the project (E3), and a search
   stays with its project (E4).
 - S1 to S3 (`InsightsFeedModelTests`): a card's records are read once for each time it is opened, never while the
   page is closed and never for a card nobody opened (S1); a read of records shares the daemon's one place in
