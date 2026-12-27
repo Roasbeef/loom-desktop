@@ -74,6 +74,7 @@ struct ProjectCabinetModel: SimSpec {
     func makeWorld(mode: Int, faults: Sim.FaultMask, rng: inout SimRandom) -> World {
         var world = World(faults: faults)
         world.daemon.projects = Self.ids.map { .init(id: $0, words: ProjectWords(name: $0)) }
+        world.daemon.keepsNote = rng.next() % 4 != 0
         return world
     }
 
@@ -85,7 +86,7 @@ struct ProjectCabinetModel: SimSpec {
             // A person who gets no answer often goes back to the very field they saved.
             let doubted = ProjectField.allCases.first { world.doubted[project]?[$0] != nil }
             let field = arg % 3 == 0 ? doubted : nil
-            try type(&world, project, field ?? ProjectField.allCases[(arg / 2) % 3], blank: arg % 5 == 4, rng: &rng)
+            try type(&world, project, field ?? ProjectField.allCases[(arg / 2) % 4], blank: arg % 5 == 4, rng: &rng)
         case 3: try save(&world, project)
         case 4:
             guard arg < 4 else { return try save(&world, project) }
@@ -210,6 +211,12 @@ struct ProjectCabinetModel: SimSpec {
     // MARK: The person
 
     private func type(_ world: inout World, _ project: String, _ field: ProjectField, blank: Bool, rng: inout SimRandom) throws(Sim.Violation) {
+        if let record = world.cabinet.profile(project).record, !record.fields.contains(field) {
+            let before = world.cabinet
+            try tell(&world, .typed(project: project, field, "nowhere"))
+            guard world.cabinet == before else { throw Sim.Violation("K1", "\(field) took a keystroke and the daemon does not keep it") }
+            return
+        }
         guard let held = world.cabinet.profile(project).record?.words[field] else {
             try tell(&world, .typed(project: project, field, "early"))
             guard world.cabinet.profile(project) == ProjectProfile() else { throw Sim.Violation("K1", "a project nobody read took a keystroke") }
@@ -268,7 +275,7 @@ struct ProjectCabinetModel: SimSpec {
         let index = world.daemon.projects.firstIndex { $0.id == project }!
         switch arg / 2 % 5 {
         case 0, 1, 2:
-            world.daemon.projects[index].words[ProjectField.allCases[arg / 2 % 3]] = "other\(world.writes)"
+            world.daemon.projects[index].words[ProjectField.allCases[(arg / 2 % 5) + (world.daemon.keepsNote && arg % 3 == 0 ? 1 : 0)]] = "other\(world.writes)"
             world.daemon.projects[index].revision += 1
         case 3: world.daemon.projects[index].isArchived.toggle()
         default: world.daemon.members["s0"] = project

@@ -65,6 +65,13 @@ sessions are in it, over loom's protocol-change/138. The app shows none of it fo
 daemon that does not send `session_count`. The new-project sheet offers to restore a folder's archived
 project only when the daemon's reply says so.
 
+PJ-16 is the conversation with a project's router (loom's protocol-change/139). `ProjectTalk` decides
+what is read and `ProjectTalkView` draws it. The project page opens no lane to the router any more,
+except on a daemon that does not know `projects.conversation`, whose router's transcript stands in.
+
+The details form also edits a project's routing note, and says from `decision_service` where the note
+goes. A daemon whose record has no `decision_service` keeps no note, so its form has no such field.
+
 ### The attention inbox port
 
 The web view's attention inbox (Loom #1316) is ported in two PRs:

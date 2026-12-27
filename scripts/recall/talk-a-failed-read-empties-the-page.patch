@@ -1,0 +1,11 @@
+# test: ProjectTalkModelTests
+--- a/Sources/LoomCore/ProjectTalk.swift
++++ b/Sources/LoomCore/ProjectTalk.swift
+@@ -149,6 +149,7 @@ public struct ProjectTalk: Sendable, Equatable {
+             walk = nil
+             isReadingOlder = false
+             problem = words
++            entries = []
+         }
+         return []
+     }

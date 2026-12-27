@@ -1,0 +1,12 @@
+# test: ProjectTalkModelTests
+--- a/Sources/LoomCore/ProjectTalk.swift
++++ b/Sources/LoomCore/ProjectTalk.swift
+@@ -175,7 +175,7 @@ public struct ProjectTalk: Sendable, Equatable {
+ 
+         // The walk goes on while there is something held under this page.
+         if walk.revision == nil { walk.revision = page.revision }
+-        if let line = page.next, let floor, line > floor {
++        if let line = page.next, let floor, line > floor, above.isEmpty {
+             walk.before = line
+             self.walk = isShown ? walk : nil
+             return isShown ? [.read(before: line)] : []
