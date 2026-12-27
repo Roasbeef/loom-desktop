@@ -11,7 +11,7 @@ import MissionKit
 /// person last asked to see. Faults, one bit each: 0 a ticket leaves its board, 1 a project is
 /// gone, 2 a board does not read, 3 the app is quit and started again from what it stored.
 ///
-/// Rules: Q1 to Q4, as `ProjectWindow` lists them, B5, and P1 for what is stored.
+/// Rules: E1 to E4, as `ProjectWindow` lists them, B5, and P1 for what is stored.
 struct ProjectWindowModel: SimSpec {
     static let modes = 1
     static let maxSteps = 48
@@ -186,28 +186,28 @@ struct ProjectWindowModel: SimSpec {
         let window = world.core.window
         let wish = world.wish
         guard window.selection?.project == wish.project, window.ticket == wish.ticket else {
-            throw Sim.Violation("Q2", "the page is at \(String(describing: window.selection)) and the person is at \(wish)")
+            throw Sim.Violation("E2", "the page is at \(String(describing: window.selection)) and the person is at \(wish)")
         }
         guard window.isPaneOpen == wish.isPaneOpen, window.tab == wish.tab else {
-            throw Sim.Violation(world.census["restart"] == nil ? "Q2" : "P1", "the pane is \(window.isPaneOpen) at \(window.tab), and the person left it \(wish.isPaneOpen) at \(wish.tab)")
+            throw Sim.Violation(world.census["restart"] == nil ? "E2" : "P1", "the pane is \(window.isPaneOpen) at \(window.tab), and the person left it \(wish.isPaneOpen) at \(wish.tab)")
         }
-        guard window.wide == wish.wide else { throw Sim.Violation("Q3", "\(String(describing: window.wide)) is wide and the person asked for \(String(describing: wish.wide))") }
-        guard window.query == wish.query else { throw Sim.Violation("Q4", "the search is '\(window.query)' and the person typed '\(wish.query)'") }
+        guard window.wide == wish.wide else { throw Sim.Violation("E3", "\(String(describing: window.wide)) is wide and the person asked for \(String(describing: wish.wide))") }
+        guard window.query == wish.query else { throw Sim.Violation("E4", "the search is '\(window.query)' and the person typed '\(wish.query)'") }
 
-        // Q1, from what is drawn: the thread is in one place, unless the person covered it.
+        // E1, from what is drawn: the thread is in one place, unless the person covered it.
         let inMiddle = wish.ticket.map { window.middle == .thread($0) } ?? false
         let inPane = wish.ticket.map { window.pane == .thread($0) } ?? false
-        guard !(inMiddle && inPane) else { throw Sim.Violation("Q1", "the thread is drawn twice") }
+        guard !(inMiddle && inPane) else { throw Sim.Violation("E1", "the thread is drawn twice") }
         if wish.ticket != nil, wish.isPaneOpen, wish.tab == .threads {
-            guard inMiddle || inPane else { throw Sim.Violation("Q1", "the thread is open and drawn nowhere") }
+            guard inMiddle || inPane else { throw Sim.Violation("E1", "the thread is open and drawn nowhere") }
         }
         if wish.ticket == nil {
-            guard window.middle == .conversation else { throw Sim.Violation("Q3", "\(window.middle) is drawn with no thread open") }
+            guard window.middle == .conversation else { throw Sim.Violation("E3", "\(window.middle) is drawn with no thread open") }
         }
 
         // The list is beside a thread that took the middle, so another can be opened from it.
         if inMiddle, window.pane != .closed, window.pane != .context, window.pane != .threads {
-            throw Sim.Violation("Q1", "\(window.pane) is beside the wide thread")
+            throw Sim.Violation("E1", "\(window.pane) is beside the wide thread")
         }
     }
 }

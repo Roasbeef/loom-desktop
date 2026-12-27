@@ -1,0 +1,12 @@
+# test: ProjectWindowModelTests
+--- a/Sources/LoomCore/ProjectWindow.swift
++++ b/Sources/LoomCore/ProjectWindow.swift
+@@ -128,7 +128,7 @@
+ 
+     private mutating func choose(_ chosen: ProjectSelection?) {
+         // Another thread's changes are not what the person asked to see.
+-        if chosen != selection, wide != .thread { wide = nil }
++        if chosen == nil { wide = nil }
+         put(chosen)
+         if ticket != nil, wide == nil { showThreads() }
+     }

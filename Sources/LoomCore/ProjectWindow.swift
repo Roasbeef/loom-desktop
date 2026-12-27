@@ -17,12 +17,12 @@ import MissionKit
 ///
 /// `AppCoreModelTests` checks them after every step:
 ///
-/// - Q1 a thread that a person opened is drawn once, in the pane or in the middle, until they
+/// - E1 a thread that a person opened is drawn once, in the pane or in the middle, until they
 ///   leave it, look at the context instead or close the pane.
-/// - Q2 what a daemon reports never opens, closes or turns the pane. It ends a thread only
+/// - E2 what a daemon reports never opens, closes or turns the pane. It ends a thread only
 ///   when its ticket or its project is gone.
-/// - Q3 what is widened belongs to the open thread, and ends with it.
-/// - Q4 a search is of one project's threads, and does not follow the person to another.
+/// - E3 what is widened belongs to the open thread, and ends with it.
+/// - E4 a search is of one project's threads, and does not follow the person to another.
 public struct ProjectWindow: Sendable, Equatable {
     public enum Tab: String, Sendable, Equatable, CaseIterable {
         case threads, context
