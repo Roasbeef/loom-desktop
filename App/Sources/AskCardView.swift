@@ -60,7 +60,7 @@ struct AskCardView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: Theme.radiusFloating))
+        .surface(fill: Theme.raised, radius: Theme.radiusFloating)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Ask from \(StrandName.display(card.strand))")
 

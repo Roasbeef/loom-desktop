@@ -6,8 +6,8 @@ import SwiftUI
 // A project ticket's pane: why it exists, the thread on its opening message, the
 // worker's question and an answer box, the check's output with its cause, the
 // assignments of its workers, and a control for every action the daemon lists.
-// The inbox draws it for a ticket that waits on a person, and the Projects
-// destination draws it for any ticket.
+// The inbox draws it for a ticket that waits on a person. A project's page draws a ticket as
+// a thread instead (`ProjectThread.swift`), from the parts at the end of this file.
 //
 // Every string in it is external text. A title, an input and a check's output can
 // come from a message anyone could write, and the decoders have already made them
@@ -145,16 +145,9 @@ struct TicketPane: View {
     @Environment(AppModel.self) private var model
     let project: String
     let ticket: String
-    /// Where the reading column sits when the pane is wider than it is. The inbox reads from
-    /// the left, beside its list, and a project's page has the pane to itself.
-    var alignment = Alignment.leading
     @State private var reader = TicketReader()
 
     private var state: ProjectState? { model.projectStates.first { $0.id == project } }
-    private var daemon: DaemonConnection? { model.daemon(holdingProject: project) }
-    /// Nothing is decided on a board no daemon stands behind.
-    private var isConnected: Bool { daemon?.state == .connected }
-    private var key: ProjectSelection { .ticket(project: project, ticket: ticket) }
 
     /// The answer being written, kept on the model by ticket so it survives a move
     /// down the list and so a test can write it without a key window.
@@ -181,17 +174,7 @@ struct TicketPane: View {
                 )
             }
         }
-        // The ticket is read again whenever the project's ledger moves, so a stage
-        // the board has since changed is never acted on from an older read.
-        .task(id: "\(project)/\(ticket)/\(state?.page?.revision ?? -1)") {
-            await reader.read(control: daemon?.control, project: project, ticket: ticket)
-        }
-        // The tree is read when the ticket is opened, and again when the owner asks or the
-        // worker's session changes. A read spends the credential's allowance for workspace
-        // reads, which the whole app shares, so a ledger that moves does not read it again.
-        .task(id: "changes/\(project)/\(ticket)/\(current?.session ?? "")") {
-            if let current { await readChanges(current) }
-        }
+        .modifier(TicketReading(project: project, ticket: ticket, reader: reader))
         .accessibilityIdentifier("ticket-pane/\(project)/\(ticket)")
     }
 
@@ -201,16 +184,16 @@ struct TicketPane: View {
                 header(ticket)
                 if let question = ticket.question { questionSection(ticket, question) }
                 if let failure = ticket.failure { sentence("The worker could not start", failure) }
-                if let check = ticket.check { checkSection(check) }
+                if let check = ticket.check { PaneSection("The check") { TicketCheck(check: check) } }
                 if let review = ticket.review { sentence("Why it waits for you", review) }
                 if let url = ticket.pullRequest { pullRequest(url) }
                 if let detail = reader.detail { threadSection(detail) }
-                changesSection(ticket)
-                controls(ticket)
+                PaneSection("Changes") { TicketChanges(ticket: ticket, reader: reader) }
+                TicketControls(project: project, ticket: ticket, reader: reader, controls: ProjectRule.controls(ticket))
             }
             .padding(24)
             .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: alignment)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -279,10 +262,135 @@ struct TicketPane: View {
         }
     }
 
-    // MARK: Check
+    // MARK: Thread
 
-    private func checkSection(_ check: ProjectCheck) -> some View {
-        PaneSection("The check") {
+    private func threadSection(_ detail: ProjectDetail) -> some View {
+        PaneSection("Thread") {
+            ForEach(Array(detail.inputs.enumerated()), id: \.offset) { _, input in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: Self.inputLabel(input)).font(Theme.caption).foregroundStyle(.secondary)
+                    if let text = input.text {
+                        Text(verbatim: text).font(Theme.body).textSelection(.enabled)
+                    }
+                }
+            }
+            if detail.inputs.isEmpty {
+                Text("The ledger holds no text for this thread.").font(Theme.caption).foregroundStyle(.secondary)
+            }
+            ForEach(Array(detail.assignments.enumerated()), id: \.offset) { _, assignment in
+                Text(verbatim: "Worker \(assignment.seq): \(assignment.status)").font(Theme.meta).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    static func inputLabel(_ input: ProjectInput) -> String {
+        let who = [input.actor, input.source.map { "via \($0)" }].compactMap { $0 }.joined(separator: " ")
+        return "Untrusted text from " + (who.isEmpty ? "an unknown author" : who) + " \u{00B7} " + input.delivery
+    }
+}
+
+// MARK: Parts a ticket's thread draws too
+
+/// Reads an open ticket, and its worker's changes, while a view of it is on screen.
+struct TicketReading: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let project: String
+    let ticket: String?
+    let reader: TicketReader?
+
+    private var state: ProjectState? { model.projectStates.first { $0.id == project } }
+
+    private var current: ProjectTicket? {
+        reader?.detail?.ticket ?? state?.page?.tickets.first { $0.id == ticket }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            // The ticket is read again whenever the project's ledger moves, so a stage
+            // the board has since changed is never acted on from an older read.
+            .task(id: "\(project)/\(ticket ?? "")/\(state?.page?.revision ?? -1)") {
+                guard let ticket, let reader else { return }
+                await reader.read(control: model.daemon(holdingProject: project)?.control, project: project, ticket: ticket)
+            }
+            // The tree is read when the ticket is opened, and again when the owner asks or the
+            // worker's session changes. A read spends the credential's allowance for workspace
+            // reads, which the whole app shares, so a ledger that moves does not read it again.
+            .task(id: "changes/\(project)/\(ticket ?? "")/\(current?.session ?? "")") {
+                if let current, let reader { await model.readChanges(of: current, into: reader) }
+            }
+    }
+}
+
+extension AppModel {
+    /// The state of the session a ticket's worker runs in, or nil when no daemon lists it.
+    func workerState(_ ticket: ProjectTicket) -> SessionState? {
+        ticket.session.flatMap { id in sessions.first { $0.id == id }?.state }
+    }
+
+    func readChanges(of ticket: ProjectTicket, into reader: TicketReader) async {
+        guard let session = ticket.session,
+              ProjectRule.changesPrecondition(session: session, state: workerState(ticket)) == nil else { return }
+        await reader.readChanges(control: daemon(holding: session)?.control, session: session)
+    }
+
+    /// Presses one of a ticket's controls and keeps what it came to. An act the daemon took
+    /// settles the ticket in the inbox.
+    func press(_ control: TicketControl, of ticket: ProjectTicket, in project: String, reader: TicketReader, answer: String? = nil) {
+        let key = ProjectSelection.ticket(project: project, ticket: ticket.id)
+        reader.press(
+            control, ticket: ticket, daemon: daemon(holdingProject: project), project: project, answer: answer ?? ticketDrafts[key] ?? ""
+        ) { [weak self] in
+            // An answer that was picked leaves the one being written.
+            if answer == nil { self?.ticketDrafts[key] = "" }
+        } record: { [weak self] result in
+            self?.ticketResults[key] = result
+            if result?.isRefusal == false { self?.settled(.ticket(project: project, ticket: ticket.id)) }
+        }
+    }
+}
+
+/// The worker's changes in the app's own diff view, red for what it removed and
+/// green for what it added, read-only: a ticket's changes are judged here and
+/// acted on with the controls, so there is no verdict, comment or find to stage.
+struct TicketChanges: View {
+    @Environment(AppModel.self) private var model
+    let ticket: ProjectTicket
+    let reader: TicketReader
+
+    var body: some View {
+        if let words = ProjectRule.changesPrecondition(session: ticket.session, state: model.workerState(ticket)) {
+            Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
+        } else {
+            ReviewThread(
+                review: reader.review, words: reader.reviewWords, commandWords: nil, finds: [], reads: [:], acting: false,
+                outbox: .constant(ReviewOutbox()),
+                readAgain: { Task { await model.readChanges(of: ticket, into: reader) } }
+            ) { EmptyView() }
+            if let review = reader.review, let words = ProjectRule.cleanTreeWords(review) {
+                Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
+            }
+
+            // After a good read a failed one would otherwise be invisible, since the thread
+            // draws the held review and keeps its own words for a first read only.
+            if reader.review != nil, let words = reader.reviewWords {
+                Text(verbatim: "The last read failed: \(words)").font(Theme.caption).foregroundStyle(Theme.failure)
+            }
+            HStack(spacing: 10) {
+                if reader.review != nil {
+                    Button("Read Changes Again") { Task { await model.readChanges(of: ticket, into: reader) } }.buttonStyle(.quiet).fixedSize()
+                }
+                Text(verbatim: ProjectRule.changesCaption).font(Theme.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// What the project's check made of the work, with what it printed.
+struct TicketCheck: View {
+    let check: ProjectCheck
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: checkLine(check)).font(Theme.body).textSelection(.enabled)
             if let note = check.note { Text(verbatim: note).font(Theme.caption).foregroundStyle(.secondary) }
             if let command = check.command {
@@ -314,111 +422,45 @@ struct TicketPane: View {
         let commit = check.commit.isEmpty ? "" : " at \(check.commit.prefix(10))"
         return outcome + cause + handling + commit
     }
+}
 
-    // MARK: Thread
+/// A button for each of `controls`, the question one of them asks before it acts, and what the
+/// last act came to.
+struct TicketControls: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    let ticket: ProjectTicket
+    let reader: TicketReader
+    let controls: [TicketControl]
 
-    private func threadSection(_ detail: ProjectDetail) -> some View {
-        PaneSection("Thread") {
-            ForEach(Array(detail.inputs.enumerated()), id: \.offset) { _, input in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: inputLabel(input)).font(Theme.caption).foregroundStyle(.secondary)
-                    if let text = input.text {
-                        Text(verbatim: text).font(Theme.body).textSelection(.enabled)
-                    }
-                }
-            }
-            if detail.inputs.isEmpty {
-                Text("The ledger holds no text for this thread.").font(Theme.caption).foregroundStyle(.secondary)
-            }
-            ForEach(Array(detail.assignments.enumerated()), id: \.offset) { _, assignment in
-                Text(verbatim: "Worker \(assignment.seq): \(assignment.status)").font(Theme.meta).foregroundStyle(.secondary)
-            }
-        }
-    }
+    private var key: ProjectSelection { .ticket(project: project, ticket: ticket.id) }
 
-    private func inputLabel(_ input: ProjectInput) -> String {
-        let who = [input.actor, input.source.map { "via \($0)" }].compactMap { $0 }.joined(separator: " ")
-        return "Untrusted text from " + (who.isEmpty ? "an unknown author" : who) + " \u{00B7} " + input.delivery
-    }
+    /// Nothing is decided on a board no daemon stands behind.
+    private var isConnected: Bool { model.daemon(holdingProject: project)?.state == .connected }
 
-    // MARK: Changes
-
-    private var sessionState: SessionState? {
-        guard let id = current?.session else { return nil }
-        return model.sessions.first { $0.id == id }?.state
-    }
-
-    /// The worker's changes in the app's own diff view, red for what it removed and
-    /// green for what it added, read-only: a ticket's changes are judged here and
-    /// acted on with the controls, so there is no verdict, comment or find to stage.
-    private func changesSection(_ ticket: ProjectTicket) -> some View {
-        PaneSection("Changes") {
-            if let words = ProjectRule.changesPrecondition(session: ticket.session, state: sessionState) {
-                Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
-            } else {
-                ReviewThread(
-                    review: reader.review, words: reader.reviewWords, commandWords: nil, finds: [], reads: [:], acting: false,
-                    outbox: .constant(ReviewOutbox()),
-                    readAgain: { Task { await readChanges(ticket) } }
-                ) { EmptyView() }
-                if let review = reader.review, let words = ProjectRule.cleanTreeWords(review) {
-                    Text(verbatim: words).font(Theme.caption).foregroundStyle(.secondary)
-                }
-
-                // After a good read a failed one would otherwise be invisible, since the thread
-                // draws the held review and keeps its own words for a first read only.
-                if reader.review != nil, let words = reader.reviewWords {
-                    Text(verbatim: "The last read failed: \(words)").font(Theme.caption).foregroundStyle(Theme.failure)
-                }
-                HStack(spacing: 10) {
-                    if reader.review != nil {
-                        Button("Read Changes Again") { Task { await readChanges(ticket) } }.buttonStyle(.quiet).fixedSize()
-                    }
-                    Text(verbatim: ProjectRule.changesCaption).font(Theme.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private func readChanges(_ ticket: ProjectTicket) async {
-        guard let session = ticket.session, ProjectRule.changesPrecondition(session: session, state: sessionState) == nil else { return }
-        await reader.readChanges(control: model.daemon(holding: session)?.control, session: session)
-    }
-
-    // MARK: Controls
-
-    @ViewBuilder
-    private func controls(_ ticket: ProjectTicket) -> some View {
-        let all = ProjectRule.controls(ticket)
+    var body: some View {
+        let asking = reader.confirming.flatMap { controls.contains($0) ? $0 : nil }
         VStack(alignment: .leading, spacing: 10) {
-            if let asking = reader.confirming {
+            if let asking {
                 Text(verbatim: asking.consequence).font(Theme.caption).foregroundStyle(.secondary)
             }
             HStack {
-                ForEach(all, id: \.self) { control in
-                    Button(control.title) {
-                        reader.press(control, ticket: ticket, daemon: daemon, project: project, answer: draft.wrappedValue) {
-                            draft.wrappedValue = ""
-                        } record: { note($0) }
-                    }
-                    .buttonStyle(.quiet)
+                ForEach(controls, id: \.self) { control in
+                    Button(control.title) { model.press(control, of: ticket, in: project, reader: reader) }
+                        .buttonStyle(.quiet)
 
-                    // The control that is being asked about is off until the question is
-                    // answered, so a double click on it cannot ask and confirm in one gesture.
-                    .disabled(reader.sending || !isConnected || isEmptyAnswer(control) || reader.confirming == control)
+                        // The control that is being asked about is off until the question is
+                        // answered, so a double click on it cannot ask and confirm in one gesture.
+                        .disabled(reader.sending || !isConnected || isEmptyAnswer(control) || asking == control)
                 }
-                if let asking = reader.confirming {
-                    Button("Confirm \(asking.title)") {
-                        reader.press(asking, ticket: ticket, daemon: daemon, project: project, answer: draft.wrappedValue) {
-                            draft.wrappedValue = ""
-                        } record: { note($0) }
-                    }
-                    .buttonStyle(.filled)
-                    .disabled(reader.sending || !isConnected)
+                if let asking {
+                    Button("Confirm \(asking.title)") { model.press(asking, of: ticket, in: project, reader: reader) }
+                        .buttonStyle(.filled)
+                        .disabled(reader.sending || !isConnected)
                     Button("Keep") { reader.cancel() }.buttonStyle(.borderless)
                 }
             }
-            .onChange(of: all) { _, now in reader.reconcile(now) }
+            .onChange(of: ProjectRule.controls(ticket)) { _, now in reader.reconcile(now) }
             if let result = model.ticketResults[key] {
                 Text(verbatim: result.words).font(Theme.caption)
                     .foregroundStyle(result.isRefusal ? Theme.failure : .secondary)
@@ -427,14 +469,8 @@ struct TicketPane: View {
         }
     }
 
-    /// Keeps what an act came to. One the daemon took settles the ticket.
-    private func note(_ result: TicketResult?) {
-        model.ticketResults[key] = result
-        if result?.isRefusal == false { model.settled(.ticket(project: project, ticket: ticket)) }
-    }
-
     private func isEmptyAnswer(_ control: TicketControl) -> Bool {
-        if case .answer = control { return draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if case .answer = control { return (model.ticketDrafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         return false
     }
 }

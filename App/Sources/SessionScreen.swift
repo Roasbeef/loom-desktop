@@ -135,25 +135,9 @@ private struct LiveSession: View {
                 StreamHead(controller: controller, rail: rail)
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                ComposerStack(controller: controller, rail: rail)
+                ComposerStack(controller: controller, rail: rail) { EmptyView() } foot: { Composer(controller: controller, askCards: $0) }
             }
-            // The rail reads the session's feed row and the approval evidence about
-            // every five seconds while the page is open, and approval evidence only
-            // while an approval waits, since the daemon caches neither.
-            .task(id: record.id) {
-                let id = record.id
-                await model.reads.hold([
-                    ReadHost.Entry(.init(name: "rail", session: id, periodMs: RailModel.refreshMs, budget: .unbudgeted)) {
-                        if controller.isLive {
-                            await rail.refresh(
-                                control: model.daemon(holding: id)?.control,
-                                hasApprovals: !controller.escalations.isEmpty
-                            )
-                        }
-                        return .read
-                    }
-                ])
-            }
+            .modifier(RailReading(session: record.id, controller: controller, rail: rail))
             .navigationTitle(record.title)
             .navigationSubtitle(subtitle)
             .onChange(of: model.activity[record.id]?.lastMessage, initial: true) {
@@ -203,6 +187,91 @@ private struct LiveSession: View {
                     .help("Show the changes, agents and details (⌥⌘I)")
                 }
             }
+    }
+}
+
+/// Keeps a page's rail read while the page is on screen.
+///
+/// The rail reads the session's feed row and the approval evidence about every five seconds,
+/// and approval evidence only while an approval waits, since the daemon caches neither.
+private struct RailReading: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let session: String
+    let controller: SessionController
+    let rail: RailModel
+
+    func body(content: Content) -> some View {
+        content.task(id: session) {
+            await model.reads.hold([
+                ReadHost.Entry(.init(name: "rail", session: session, periodMs: RailModel.refreshMs, budget: .unbudgeted)) {
+                    if controller.isLive {
+                        await rail.refresh(
+                            control: model.daemon(holding: session)?.control, hasApprovals: !controller.escalations.isEmpty
+                        )
+                    }
+                    return .read
+                }
+            ])
+        }
+    }
+}
+
+/// A running session's conversation on a page that is not the session's own: its transcript
+/// over its approvals, its asks and a reply box. `shelf` is drawn over the reply box, and
+/// `reply` in its place when the words a person writes go somewhere other than the session.
+struct SessionChat<Shelf: View, Reply: View>: View {
+    @Environment(AppModel.self) private var model
+    let session: String
+    let controller: SessionController
+    let takesReplies: Bool
+    let shelf: Shelf
+    let reply: Reply
+    @State private var rail: RailModel
+
+    init(
+        session: String, controller: SessionController, takesReplies: Bool,
+        @ViewBuilder shelf: () -> Shelf, @ViewBuilder reply: () -> Reply
+    ) {
+        self.session = session
+        self.controller = controller
+        self.takesReplies = takesReplies
+        self.shelf = shelf()
+        self.reply = reply()
+        _rail = State(initialValue: RailModel(sessionID: session))
+    }
+
+    var body: some View {
+        TranscriptView(controller: controller, query: "")
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                ComposerStack(controller: controller, rail: rail) { shelf } foot: { cards in
+                    if takesReplies { Composer(controller: controller, askCards: cards) } else { reply }
+                }
+            }
+            .modifier(RailReading(session: session, controller: controller, rail: rail))
+            .onChange(of: model.activity[session]?.lastMessage, initial: true) { model.markSeen(session) }
+    }
+}
+
+/// The approval a worker waits on, with its evidence, on a page that is not the worker's.
+struct WorkerApproval: View {
+    let session: String
+    let controller: SessionController
+    @State private var rail: RailModel
+
+    init(session: String, controller: SessionController) {
+        self.session = session
+        self.controller = controller
+        _rail = State(initialValue: RailModel(sessionID: session))
+    }
+
+    var body: some View {
+        Group {
+            if let escalation = controller.escalations.first {
+                ApprovalCard(record: escalation, controller: controller, evidence: rail.evidence[escalation.id])
+                    .surface(fill: Theme.raised, radius: Theme.radiusFloating)
+            }
+        }
+        .modifier(RailReading(session: session, controller: controller, rail: rail))
     }
 }
 
@@ -271,6 +340,7 @@ private struct TranscriptView: View {
     @State private var sweep = SweepNotes()
     #endif
     @State private var width: CGFloat = 0
+    @Environment(\.conversationPlace) private var place
 
     // Whether the reader is within reach of the top, or what is loaded does not
     // yet fill the window. It is read from the scroll geometry and not from the
@@ -391,7 +461,7 @@ private struct TranscriptView: View {
                         case .block(let block):
                             BlockView(block: block, controller: controller)
                         case .answerPart(let id, let part, let text, let isFirst):
-                            GutterRow(at: isFirst ? Self.time(of: id, in: controller.blocks) : nil) {
+                            TimedRow(at: isFirst ? Self.time(of: id, in: controller.blocks) : nil) {
                                 AskMarked(isMarked: isFirst && asking.contains(id)) {
                                     AnswerPart(part: part, text: text, isFirst: isFirst)
                                 }
@@ -402,7 +472,6 @@ private struct TranscriptView: View {
                 }
                 if query.isEmpty {
                     LiveTail(controller: controller)
-                        .padding(.leading, GutterRow<EmptyView>.width)
                 }
                 if !query.isEmpty, visibleBlocks.isEmpty {
                     Text("No matches in what is loaded.")
@@ -413,9 +482,9 @@ private struct TranscriptView: View {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                 }
             }
-            .frame(maxWidth: Theme.contentWidth + GutterRow<EmptyView>.width, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.top, 28)
+            .frame(maxWidth: Theme.contentWidth, alignment: .leading)
+            .padding(.horizontal, place.inset)
+            .padding(.top, place.inset)
             .padding(.bottom, 14)
             .frame(maxWidth: .infinity)
 
@@ -584,8 +653,7 @@ private struct AnswerPart: View {
             .padding(.top, isFirst ? 0 : -8)
             .overlay(alignment: .topTrailing) {
                 if isFirst {
-                    CopyButton(text: text, label: "Copy reply")
-                        .opacity(isHovering ? 1 : 0)
+                    MessageTools(text: text, label: "Copy reply", isShown: isHovering)
                 }
             }
             .onHover { isHovering = $0 }
@@ -607,14 +675,13 @@ private struct BlockView: View {
     var body: some View {
         switch block {
         case .row(let row):
-            // The gutter says when the daemon recorded the row. The rows a reader
-            // scans by time are the people's messages and the replies; a notice,
-            // a step or a memory line would only add noise to the column.
-            GutterRow(at: Self.showsTime(row) ? row.at : nil) {
+            // The people's messages and the replies say when they were recorded. A notice, a step
+            // or a memory line has no controls to say it beside.
+            TimedRow(at: Self.showsTime(row) ? row.at : nil) {
                 AskMarked(isMarked: asking.contains(row.id)) { RowView(row: row) }
             }
         case .fold(let fold):
-            GutterRow(at: nil) {
+            TimedRow(at: nil) {
                 FoldView(fold: fold, tails: controller.toolTails, summaries: controller.summaries, isAsking: asking.contains(fold.id))
             }
         }
@@ -680,14 +747,14 @@ struct RowView: View {
     let row: TranscriptRow
     @State private var isHovering = false
     @Environment(\.transcriptShowsAuthors) private var showsAuthors
+    @Environment(\.conversationPlace) private var place
 
     var body: some View {
         switch row.kind {
         case .user(let text, let author):
             HStack(alignment: .top, spacing: 6) {
-                Spacer(minLength: 80)
-                CopyButton(text: text, label: "Copy message")
-                    .opacity(isHovering ? 1 : 0)
+                Spacer(minLength: place == .page ? 80 : 24)
+                MessageTools(text: text, label: "Copy message", isShown: isHovering)
                 VStack(alignment: .trailing, spacing: 4) {
                     UserText(text: text)
                     if row.images > 0 {
@@ -708,8 +775,7 @@ struct RowView: View {
         case .assistant(let text):
             MarkdownView(source: text)
                 .overlay(alignment: .topTrailing) {
-                    CopyButton(text: text, label: "Copy reply")
-                        .opacity(isHovering ? 1 : 0)
+                    MessageTools(text: text, label: "Copy reply", isShown: isHovering)
                 }
                 .onHover { isHovering = $0 }
         case .thinking(let text):
@@ -774,13 +840,18 @@ struct RowView: View {
 
 /// Everything that floats over the transcript. It shares one glass container, since
 /// glass cannot sample other glass and nearby pieces must be drawn together.
-private struct ComposerStack: View {
+private struct ComposerStack<Shelf: View, Foot: View>: View {
     let controller: SessionController
     let rail: RailModel
+    /// What the page itself puts over the reply box.
+    @ViewBuilder let shelf: Shelf
+    /// The reply box, given how many ask cards are drawn over it.
+    @ViewBuilder let foot: (Int) -> Foot
+    @Environment(\.conversationPlace) private var place
 
     @Environment(AppModel.self) private var model
 
-    private var shelf: AskShelf { AskCardRule.shelf(feed: rail.feed) }
+    private var asks: AskShelf { AskCardRule.shelf(feed: rail.feed) }
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
@@ -805,27 +876,28 @@ private struct ComposerStack: View {
                 // moves nothing below it and an approval's buttons stay where they
                 // were. It never takes focus from what the person is typing.
                 // At most two, with a line for the rest, so asks cannot outgrow the window.
-                let shelf = self.shelf
-                if let more = shelf.moreWords {
+                let asks = self.asks
+                if let more = asks.moreWords {
                     Button(more) { model.destination = .now }
                         .buttonStyle(.textLink)
                         .font(Theme.caption)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
                 }
-                ForEach(shelf.cards) { card in
+                ForEach(asks.cards) { card in
                     AskCardView(card: card, controller: controller, rail: rail)
                 }
-                // The card is flat, as it is everywhere, on one plain piece of glass
-                // that keeps it legible over the transcript scrolling beneath it.
+                // The card is on one solid surface, which keeps it legible over the
+                // transcript scrolling beneath it.
                 ForEach(controller.escalations) { escalation in
                     ApprovalCard(record: escalation, controller: controller, evidence: rail.evidence[escalation.id])
-                        .glassEffect(.regular, in: .rect(cornerRadius: Theme.radiusFloating))
+                        .surface(fill: Theme.raised, radius: Theme.radiusFloating)
                 }
                 if !controller.remoteChildren.isEmpty {
                     RemoteAgentsStrip(controller: controller)
                 }
                 PanelDock(controller: controller)
+                shelf
                 ComposerStatus(controller: controller)
                 if let error = controller.lastError {
                     Text(error)
@@ -842,17 +914,17 @@ private struct ComposerStack: View {
                         .padding(12)
                         .glassEffect(.regular, in: .rect(cornerRadius: Theme.radiusFloating))
                 } else {
-                    Composer(controller: controller, askCards: shelf.cards.count)
+                    foot(asks.cards.count)
                 }
             }
         }
         .frame(maxWidth: Theme.contentWidth)
-        .padding(.horizontal, 28)
+        .padding(.horizontal, place == .page ? 28 : 12)
         .padding(.bottom, 14)
         .padding(.top, 4)
         .frame(maxWidth: .infinity)
         .animation(.smooth(duration: 0.2), value: controller.escalations)
-        .animation(.smooth(duration: 0.2), value: shelf)
+        .animation(.smooth(duration: 0.2), value: asks)
     }
 }
 

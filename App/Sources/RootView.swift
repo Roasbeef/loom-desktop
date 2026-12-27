@@ -222,6 +222,11 @@ private struct SidebarView: View {
     var body: some View {
         List(selection: selection) {
             Section {
+                // The two rows that act and are not places, so the list never selects them.
+                SidebarAction(title: "New", icon: "plus", key: "\u{2318}N", help: "Dispatch a new agent") { model.isDispatching = true }
+                SidebarAction(title: "Search", icon: "magnifyingglass", key: "\u{2318}K", help: "Go to anything by name") {
+                    model.isPaletteOpen = true
+                }
                 Label("Now", systemImage: "tray")
                     .badge(model.board.needing)
                     .tag(SidebarItem.place(.now))
@@ -318,16 +323,33 @@ private struct SidebarView: View {
             .padding(.bottom, 10)
             .padding(.top, 6)
         }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    model.isDispatching = true
-                } label: {
-                    Label("New Agent", systemImage: "plus")
-                }
-                .help("Dispatch a new agent (⌘N)")
+    }
+}
+
+/// A row of the sidebar that does something in place of going somewhere, with its shortcut
+/// while the pointer is over it.
+private struct SidebarAction: View {
+    let title: String
+    let icon: String
+    let key: String
+    let help: String
+    let act: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: act) {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer(minLength: 0)
+                if isHovering { Text(key).font(Theme.caption).foregroundStyle(.tertiary) }
             }
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .selectionDisabled()
+        .onHover { isHovering = $0 }
+        .help("\(help) (\(key))")
+        .accessibilityLabel(title)
     }
 }
 

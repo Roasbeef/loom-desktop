@@ -15,6 +15,7 @@ struct Composer: View {
     /// How many ask cards are drawn above. A card that leaves while one of its fields
     /// has the caret leaves nothing focused, so the editor takes the caret back.
     var askCards = 0
+    @Environment(\.conversationPlace) private var place
     @FocusState private var isFocused: Bool
     @State private var isChoosingFiles = false
     @State private var isDropTarget = false
@@ -112,7 +113,13 @@ struct Composer: View {
 
             HStack(spacing: 10) {
                 Group {
-                    ComposerFigures(controller: controller)
+                    if place == .page {
+                        ComposerFigures(controller: controller)
+                    } else if let model = controller.strand?.model {
+                        // A pane has room for the model and how full its window is.
+                        Text(model).truncationMode(.middle).accessibilityLabel("Model").accessibilityValue(model)
+                        ContextFigure(controller: controller)
+                    }
 
                     // The owner is the usual case, so only another role is named.
                     if controller.role != "owner", let who = controller.who {
@@ -183,7 +190,7 @@ struct Composer: View {
         .padding(.horizontal, 14)
         .padding(.top, 11)
         .padding(.bottom, 8)
-        .glassEffect(.regular, in: .rect(cornerRadius: Theme.radiusFloating))
+        .surface(fill: Theme.raised, radius: Theme.radiusFloating)
         .overlay {
             if isDropTarget {
                 RoundedRectangle(cornerRadius: Theme.radiusFloating)
@@ -222,7 +229,8 @@ struct Composer: View {
     }
 
     private func placeholder(_ busy: Bool) -> String {
-        busy ? "Queue a message, or steer this run (⌘↩)…" : "Message \(StrandName.display(controller.focusedStrand))…"
+        if place == .pane { return busy ? "Queue a reply, or steer (⌘↩)…" : "Reply in thread" }
+        return busy ? "Queue a message, or steer this run (⌘↩)…" : "Message \(StrandName.display(controller.focusedStrand))…"
     }
 }
 

@@ -26,22 +26,21 @@ struct ProjectTalkView: View {
         let talk = talk
         let firstNew = model.visits.since(project: project.id).flatMap { ProjectTalkRule.firstNew(in: talk.entries, since: $0) }
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 22) {
                 top(talk)
                 ForEach(talk.entries) { entry in
                     // One view for each entry, which lets the lazy stack count them unbuilt.
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 22) {
                         if entry.id == firstNew { NewLine() }
-                        GutterRow(at: entry.atMs) { ProjectTalkRow(project: project, entry: entry) }
+                        TimedRow(at: entry.atMs) { ProjectTalkRow(project: project, entry: entry) }
                     }
                 }
                 if let words = talk.problem {
                     Text(verbatim: words).font(Theme.caption).foregroundStyle(Theme.failure)
-                        .padding(.leading, GutterRow<EmptyView>.width)
                         .accessibilityIdentifier("project-talk-problem")
                 }
             }
-            .frame(maxWidth: Theme.contentWidth + GutterRow<EmptyView>.width, alignment: .leading)
+            .frame(maxWidth: Theme.contentWidth, alignment: .leading)
             .padding(.horizontal, 28)
             .padding(.top, 28)
             .padding(.bottom, 14)
@@ -91,10 +90,10 @@ private struct ProjectTalkRow: View {
     var body: some View {
         switch entry.kind {
         case .post(let trigger, let text, let isCut, let outcome, let ticket):
-            VStack(alignment: .trailing, spacing: 5) {
-                HStack(alignment: .top, spacing: 6) {
-                    Spacer(minLength: 80)
-                    CopyButton(text: text, label: "Copy message").opacity(isHovering ? 1 : 0)
+            VStack(alignment: .trailing, spacing: 6) {
+                HStack(alignment: .bottom, spacing: 6) {
+                    Spacer(minLength: 60)
+                    MessageTools(text: text, label: "Copy message", isShown: isHovering)
                     UserText(text: text)
                 }
                 if isCut { cut }
@@ -104,26 +103,24 @@ private struct ProjectTalkRow: View {
             .onHover { isHovering = $0 }
         case .answer(_, let text, let isCut):
             VStack(alignment: .leading, spacing: 5) {
-                Text("Router").font(Theme.caption.weight(.semibold)).foregroundStyle(.secondary)
                 MarkdownView(source: text)
                 if isCut { cut }
             }
-            .overlay(alignment: .topTrailing) {
-                CopyButton(text: text, label: "Copy reply").opacity(isHovering ? 1 : 0)
-            }
+            .overlay(alignment: .bottomTrailing) { MessageTools(text: text, label: "Copy reply", isShown: isHovering).offset(y: 14) }
             .onHover { isHovering = $0 }
         case .message(let message):
-            VStack(alignment: .leading, spacing: 5) {
-                Text(ProjectTalkRule.heading(message.want)).font(Theme.caption.weight(.semibold))
-                    .foregroundStyle(message.want == .answer ? .primary : .secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                if let ticket = message.ticket {
+                    ThreadLink(project: project, ticket: ticket, tag: message.want == .answer ? "Needs your answer" : nil)
+                }
                 MarkdownView(source: message.text)
                 if message.isCut { cut }
                 asks(message)
             }
-            .overlay(alignment: .topTrailing) {
-                CopyButton(text: message.text, label: "Copy message").opacity(isHovering ? 1 : 0)
-            }
+            .overlay(alignment: .bottomTrailing) { MessageTools(text: message.text, label: "Copy message", isShown: isHovering).offset(y: 14) }
             .onHover { isHovering = $0 }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(ProjectTalkRule.heading(message.want))
         case .ticket(let id, let title, let hasEnded, let stage):
             change(id, title.isEmpty ? "Untitled ticket" : InboxRule.oneLine(title), hasEnded: hasEnded, stage)
         }
@@ -133,27 +130,29 @@ private struct ProjectTalkRow: View {
         Text("The rest is too long to show here.").font(Theme.caption).foregroundStyle(.secondary)
     }
 
-    /// The answers a question suggests, and the ticket it is about. An answer goes into the
-    /// composer and is sent by the person, because the router wrote it and has read strangers.
+    /// The card of a question that is still open. An answer picked on it goes out as the
+    /// person's own message, which is how the router takes any answer.
     @ViewBuilder
     private func asks(_ message: ProjectTalkMessage) -> some View {
-        let answers = ProjectTalkRule.answers(message, over: desk.text)
-        if !answers.isEmpty || message.ticket != nil {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(answers.enumerated()), id: \.offset) { _, answer in
-                    Button {
-                        model.tell(project.summary, .mode(.ask))
-                        model.tell(project.summary, .typed(answer))
-                    } label: { Text(verbatim: answer) }
-                        .buttonStyle(.textLink)
-                        .disabled(desk.isPosting)
-                        .help("Put this answer in the composer")
-                }
-                if let ticket = message.ticket {
-                    Button("Open Ticket") { model.open(.ticket(ticket), in: project.id) }.buttonStyle(.textLink)
+        let answers = ProjectTalkRule.answers(message)
+        if !answers.isEmpty {
+            if desk.skipped.contains(message.id) {
+                Button("Show Suggested Answers") { model.tell(project.summary, .skip(question: message.id, false)) }
+                    .buttonStyle(.textLink).font(Theme.caption)
+            } else {
+                DecisionCard(heading: "Pick an answer, or write your own below", text: nil, options: answers, isSending: desk.isPosting) {
+                    model.tell(project.summary, .choose($0))
+                } foot: {
+                    HStack(spacing: 8) {
+                        if let ticket = message.ticket {
+                            Button("View Thread") { model.open(.ticket(ticket), in: project.id) }
+                        }
+                        Button("Skip") { model.tell(project.summary, .skip(question: message.id, true)) }
+                            .help("Put this card away. The question stays open until you write to the project.")
+                    }
+                    .buttonStyle(.quiet).controlSize(.small)
                 }
             }
-            .font(Theme.caption)
         }
     }
 
@@ -163,12 +162,18 @@ private struct ProjectTalkRow: View {
         HStack(spacing: 8) {
             if let words = desk.offerProblems[trigger] {
                 Text(verbatim: words).foregroundStyle(Theme.failure)
-            } else if let words = ProjectTalkRule.outcomeWords(outcome) {
+            } else if outcome == .waiting {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text(verbatim: ProjectTalkRule.waitingWords(since: entry.atMs, now: Int(context.date.timeIntervalSince1970 * 1000)))
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+            } else if ticket == nil || outcome != .ticket, let words = ProjectTalkRule.outcomeWords(outcome) {
                 Text(verbatim: words).foregroundStyle(.secondary)
             }
-            if let ticket {
-                Button("Open Ticket") { model.open(.ticket(ticket), in: project.id) }.buttonStyle(.textLink)
-            }
+            if let ticket { ThreadLink(project: project, ticket: ticket) }
             if let again = ProjectTalkRule.again(outcome) {
                 Button(again.title) { model.tell(project.summary, .offerAgain(trigger: trigger)) }
                     .buttonStyle(.textLink)
@@ -179,30 +184,63 @@ private struct ProjectTalkRow: View {
         .font(Theme.caption)
     }
 
-    /// A ticket that came to need the person, or ended. The daemon's stage word stays, with what
-    /// it means beside it.
+    /// A ticket that came to need the person, or ended.
     private func change(_ id: String, _ title: String, hasEnded: Bool, _ stage: ProjectStage) -> some View {
         Button { model.open(.ticket(id), in: project.id) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
                 StatusDot(liveness: hasEnded ? .off : .needsYou)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: title).font(Theme.body).lineLimit(1)
-                    Text(verbatim: "\(stage.word) \u{00B7} \(ProjectRule.gloss(stage))")
+                    Text(verbatim: title).font(Theme.body.weight(.medium)).lineLimit(1)
+                    Text(verbatim: ProjectTalkRule.changeWords(stage))
                         .font(Theme.caption).foregroundStyle(.secondary).lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
             .background(isHovering ? Theme.tintStrong : Theme.tint, in: .rect(cornerRadius: Theme.radius))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
         .accessibilityLabel("\(title), \(hasEnded ? "ended" : "needed you"), \(stage.word)")
-        .accessibilityHint("Opens the ticket")
+        .accessibilityHint("Opens the thread")
+    }
+}
+
+/// The line that names the thread some words are about, and opens it.
+struct ThreadLink: View {
+    @Environment(AppModel.self) private var model
+    let project: ProjectState
+    let ticket: String
+    var tag: String?
+
+    /// The board holds one page of tickets, so an old one may have no title here.
+    private var title: String {
+        project.page?.tickets.first { $0.id == ticket }.map(ProjectRule.titleWords) ?? "Thread"
+    }
+
+    var body: some View {
+        Button { model.open(.ticket(ticket), in: project.id) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "bubble.left.and.text.bubble.right").imageScale(.small)
+                Text(verbatim: title).lineLimit(1)
+                if let tag {
+                    Text(tag).foregroundStyle(Theme.attention)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Theme.attentionFill, in: .capsule)
+                }
+            }
+            .font(Theme.caption)
+            .foregroundStyle(.secondary)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Open this thread beside the conversation")
+        .accessibilityLabel("Open thread \(title)")
     }
 }
 

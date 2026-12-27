@@ -205,9 +205,9 @@ enum DebugDriver {
             // Frees every daemon slot, so one scenario cannot starve the next, and
             // closes the inspector, so the next one starts from the default layout.
             model.showsInspector = false
-            model.showsProjectPane = true
-            UserDefaults.standard.removeObject(forKey: "projectPaneTab")
             model.projectSelection = nil
+            model.arrange(.search(""))
+            model.arrange(.tab(.threads))
             for project in model.projectStates { model.tell(project.summary, .mode(.ask)) }
 
             // A scenario that failed with a sheet open must not swallow the next one's
@@ -384,9 +384,20 @@ enum DebugDriver {
                 model.projectFields[parts[1]] = typed
             }
         case "projectpane" where parts.count > 1:
-            // Shows the pane's Work or Context tab, which a person picks from a segmented control.
-            guard let tab = ProjectPaneTab(rawValue: parts[1]) else { reply = "not-found"; break }
-            UserDefaults.standard.set(tab.rawValue, forKey: "projectPaneTab")
+            // Turns the pane as its controls do: `projectpane threads`, `context`, `back`, `wide`,
+            // `changes`, `narrow`, `search words` or `document path`.
+            let words = line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
+            switch parts[1] {
+            case "back": model.arrange(.back)
+            case "wide": model.arrange(.widen(.thread))
+            case "changes": model.arrange(.widen(.changes))
+            case "document": model.arrange(.widen(.document(words)))
+            case "narrow": model.arrange(.narrow)
+            case "search": model.arrange(.search(words))
+            default:
+                guard let tab = ProjectWindow.Tab(rawValue: parts[1].lowercased()) else { reply = "not-found"; break }
+                model.arrange(.tab(tab))
+            }
         case "projectmode" where parts.count > 1:
             // Sets what the open project's composer does: `projectmode ask` or `projectmode session`.
             guard let project = model.projectStates.first(where: { $0.id == model.projectSelection?.project }) else { reply = "not-found"; break }
@@ -1235,7 +1246,7 @@ enum ProjectsSnapshot {
         }
         return [
             "selection": selection, "creating": model.isCreatingProject, "offered": model.offersProjects,
-            "pane": model.showsProjectPane, "sheet": model.projectSheet?.id ?? "",
+            "pane": model.showsProjectPane, "beside": "\(model.projectWindow.pane)", "middle": "\(model.projectWindow.middle)", "sheet": model.projectSheet?.id ?? "",
             "problem": model.cabinetProblem?.problem.words ?? "",
             "archived": model.daemons.flatMap { model.projectCabinets.cabinet($0.id).archive.rows ?? [] }.map(\.id),
             "cards": model.projectCards.map { card -> [String: Any] in

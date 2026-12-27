@@ -203,6 +203,17 @@ private struct ThreadBody: View {
             ) { model.press(.answer(seq: question.seq), of: ticket, in: project.id, reader: reader, answer: $0) }
         }
         ThreadChips(ticket: ticket, reader: reader)
+
+        // The card and the reply box say it themselves. A control in the popover may have closed
+        // with it, and an act that moved the ticket on took the card away.
+        if !ProjectThreadRule.showsCard(ticket), ticket.question == nil,
+           let result = model.ticketResults[.ticket(project: project.id, ticket: ticket.id)] {
+            Text(verbatim: result.words).font(Theme.caption)
+                .foregroundStyle(result.isRefusal ? Theme.failure : .secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
+                .accessibilityIdentifier("ticket-notice")
+        }
     }
 
     @ViewBuilder

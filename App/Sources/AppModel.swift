@@ -699,10 +699,21 @@ final class AppModel {
         didSet { UserDefaults.standard.set(showsInspector, forKey: "showsInspector") }
     }
 
-    /// Whether the pane beside a project's conversation is open. It starts open, because it
-    /// holds the project's work, and it is kept apart from a session's inspector.
-    var showsProjectPane = UserDefaults.standard.object(forKey: "showsProjectPane") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showsProjectPane, forKey: "showsProjectPane") }
+    /// What a project's page shows and where, as the core holds it.
+    private(set) var projectWindow = AppModel.storedWindow
+
+    private static var storedWindow: ProjectWindow {
+        ProjectWindow(stored: UserDefaults.standard.dictionary(forKey: ProjectWindow.key) as? [String: String] ?? [:])
+    }
+
+    /// Hands the core what a person did on a project's page.
+    func arrange(_ event: ProjectWindow.Event) { run(core.apply(.window(event))) }
+
+    /// Whether the pane beside a project's conversation is open, which is apart from a
+    /// session's inspector.
+    var showsProjectPane: Bool {
+        get { projectWindow.isPaneOpen }
+        set { if newValue != projectWindow.isPaneOpen { arrange(.pane(isOpen: newValue)) } }
     }
 
     /// Opens or closes the pane on the right of whatever is in front.
@@ -840,7 +851,7 @@ final class AppModel {
         if work != core.work { work = core.work }
         if visits != core.visits { visits = core.visits }
         if lastKnown != core.lastKnown { lastKnown = core.lastKnown }
-        if projectSelection != core.selection { projectSelection = core.selection }
+        if projectWindow != core.window { projectWindow = core.window }
         for effect in effects {
             switch effect {
             case .persist(Visits.key, let value):
@@ -879,7 +890,8 @@ final class AppModel {
 
     @ObservationIgnored private var core = AppCore(
         seenReplies: UserDefaults.standard.dictionary(forKey: AppCore.repliesKey) as? [String: String] ?? [:],
-        visits: Visits(stored: UserDefaults.standard.string(forKey: Visits.key).flatMap { try? JSONValue.parse(Data($0.utf8)) })
+        visits: Visits(stored: UserDefaults.standard.string(forKey: Visits.key).flatMap { try? JSONValue.parse(Data($0.utf8)) }),
+        window: AppModel.storedWindow
     )
 
     /// The unhealthy machines the inbox lists under its own section.
@@ -1101,10 +1113,20 @@ final class AppModel {
     /// tickets. Only the owner's choice moves it, and a refresh that drops what it
     /// names settles it back to nothing.
     var projectSelection: ProjectSelection? {
-        didSet {
-            // A choice from a view goes to the core, which settles it against the boards.
-            if projectSelection != core.selection { run(core.apply(.selectProject(projectSelection))) }
-        }
+        get { projectWindow.selection }
+        set { arrange(.select(newValue)) }
+    }
+
+    /// What was read of the open thread. The page and the pane beside it draw parts of one
+    /// thread, so they share it, and another thread starts from nothing.
+    @ObservationIgnored private var threadReader: (key: ProjectSelection, reader: TicketReader)?
+
+    func reader(of ticket: String, in project: String) -> TicketReader {
+        let key = ProjectSelection.ticket(project: project, ticket: ticket)
+        if let threadReader, threadReader.key == key { return threadReader.reader }
+        let reader = TicketReader()
+        threadReader = (key, reader)
+        return reader
     }
 
     /// An answer half written to a ticket's question, by ticket.
