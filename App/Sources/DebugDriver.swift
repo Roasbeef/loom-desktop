@@ -398,6 +398,29 @@ enum DebugDriver {
                 guard let tab = ProjectWindow.Tab(rawValue: parts[1].lowercased()) else { reply = "not-found"; break }
                 model.arrange(.tab(tab))
             }
+        case "projectfile" where parts.count > 1:
+            // Does what the file panels and menus do, which the driver cannot open:
+            // `projectfile add <path>`, `open <name>`, `pin <name>` or `versions <name>`.
+            guard let project = model.projectSelection?.project else { reply = "not-found"; break }
+            let words = line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
+            switch parts[1] {
+            case "add": model.addFiles([URL(fileURLWithPath: words)], to: project)
+            case "open": model.arrange(.widen(.file(words)))
+            case "pin": model.tellShelf(project, .press(.pin(true), file: words))
+            case "versions": model.tellShelf(project, .history(file: words))
+            case "remove": model.tellShelf(project, .press(.remove, file: words))
+            default: reply = "not-found"
+            }
+        case "projectcomment" where parts.count > 1:
+            // Selects a passage of the open document, or writes in the box as typing would:
+            // `projectcomment pick <passage>` or `projectcomment type <words>`.
+            guard let project = model.projectSelection?.project else { reply = "not-found"; break }
+            let words = line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
+            switch parts[1] {
+            case "pick": reply = pickPassage(words) ? "ok" : "not-found"
+            case "type": model.tellRemarks(project, .typed(words))
+            default: reply = "not-found"
+            }
         case "projectmode" where parts.count > 1:
             // Sets what the open project's composer does: `projectmode ask` or `projectmode session`.
             guard let project = model.projectStates.first(where: { $0.id == model.projectSelection?.project }) else { reply = "not-found"; break }
@@ -634,6 +657,18 @@ enum DebugDriver {
             found = node
         }
         return found
+    }
+
+    /// Selects a passage where a page draws it, as a drag over it does.
+    private static func pickPassage(_ words: String) -> Bool {
+        func texts(_ view: NSView) -> [NSTextView] { ((view as? NSTextView).map { [$0] } ?? []) + view.subviews.flatMap(texts) }
+        for text in window?.contentView.map(texts) ?? [] where !text.isEditable {
+            let range = (text.string as NSString).range(of: words)
+            guard range.location != NSNotFound else { continue }
+            text.setSelectedRange(range)
+            return true
+        }
+        return false
     }
 
     /// Where typing and focus go: an open popover first, then the sheet, then the
@@ -1219,6 +1254,23 @@ enum AccessibilityAudit {
 /// its tickets with the daemon's own words, which the list's rows do not put in the
 /// accessibility tree.
 enum ProjectsSnapshot {
+    private static func files(_ shelf: ProjectShelf) -> [String: Any] {
+        [
+            "phase": "\(shelf.phase)", "problem": shelf.problem ?? "",
+            "rows": shelf.files.map { ["name": $0.name, "pinned": $0.isPinned, "version": $0.version.id, "by": "\($0.version.author.part)"] as [String: Any] },
+            "uploads": shelf.uploads.map { ["name": $0.file.name, "state": "\($0.state)"] },
+            "versions": (shelf.history?.versions ?? []).map(\.id),
+            "open": shelf.document?.name ?? "", "problems": shelf.actProblems,
+        ]
+    }
+
+    private static func comments(_ remarks: ProjectRemarks) -> [String: Any] {
+        [
+            "open": remarks.open ?? "", "quote": remarks.draft?.quote ?? "", "text": remarks.draft?.text ?? "",
+            "sent": remarks.remarks.map { ["text": $0.text, "quote": $0.quote, "to": $0.name, "state": "\($0.state)"] },
+        ]
+    }
+
     private static func talk(_ talk: ProjectTalk) -> [String: Any] {
         [
             "reading": "\(talk.reading)", "hasOlder": talk.hasOlder, "problem": talk.problem ?? "",
@@ -1263,6 +1315,8 @@ enum ProjectsSnapshot {
                     "keepsMembers": project.summary.keepsMembers, "about": project.summary.about ?? "",
                     "needing": ProjectRule.needing(project.summary), "read": project.page != nil,
                     "talk": talk(model.projectTalks.talk(project.id)),
+                    "files": files(model.projectShelves.shelf(project.id)),
+                    "comments": comments(model.projectRemarks.remarks(project.id)),
                     "work": model.projectWork(project).map { section -> [String: Any] in
                         ["title": section.group.title, "count": section.items.count, "rows": section.items.map { ["id": $0.id, "title": $0.title, "detail": $0.detail] }]
                     },

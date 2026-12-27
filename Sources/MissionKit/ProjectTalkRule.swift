@@ -51,6 +51,20 @@ public enum ProjectTalkRule {
         }
     }
 
+    /// The last entry that tells of each ticket, by the entry's id. It is where the page shows
+    /// what the ticket's thread made, once and beside its newest news.
+    public static func lastWords(_ entries: [ProjectTalkEntry]) -> [ProjectTalkEntry.ID: String] {
+        var last: [String: ProjectTalkEntry.ID] = [:]
+        for entry in entries {
+            switch entry.kind {
+            case .post(_, _, _, _, let ticket?), .ticket(let ticket, _, _, _): last[ticket] = entry.id
+            case .message(let message): if let ticket = message.ticket { last[ticket] = entry.id }
+            case .post, .answer: break
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: last.map { ($0.value, $0.key) })
+    }
+
     /// What a request that waits says, with how long it has waited. The router reads one message
     /// at a time and says nothing of what it is doing, so the time is all there is to tell.
     public static func waitingWords(since: Int?, now: Int) -> String {

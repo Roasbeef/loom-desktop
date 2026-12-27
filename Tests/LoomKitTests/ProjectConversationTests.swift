@@ -70,6 +70,15 @@ final class ProjectConversationTests: XCTestCase {
         XCTAssertNil(ProjectTalkRule.firstNew(in: Array(entries.dropFirst()), since: 0), "a line above everything says nothing")
     }
 
+    func testWhatAThreadMadeGoesUnderTheLastWordOnIt() throws {
+        let entries = try [
+            ["kind": "post", "seq": 1, "at_ms": 1, "trigger": "r-1", "outcome": "ticket", "ticket": "t1", "text": "a", "truncated": .bool(false)],
+            ["kind": "post", "seq": 2, "at_ms": 2, "trigger": "r-2", "outcome": "ticket", "ticket": "t2", "text": "b", "truncated": .bool(false)],
+            ["kind": "ticket", "seq": 3, "at_ms": 3, "ticket": "t1", "title": "A", "change": "needs_person", "stage": "person/review"],
+        ].map { (value: JSONValue) in try XCTUnwrap(ProjectTalkEntry(value)) }
+        XCTAssertEqual(ProjectTalkRule.lastWords(entries), [entries[1].id: "t2", entries[2].id: "t1"])
+    }
+
     func testOnlyARequestTheDaemonTakesBackIsOfferedAgain() {
         XCTAssertEqual(ProjectTalkRule.again(.answered), .asWork)
         XCTAssertEqual(ProjectTalkRule.again(.ignored), .offer)

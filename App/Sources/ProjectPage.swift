@@ -50,6 +50,8 @@ struct ProjectPage: View {
                 ThreadChangesPage(project: project, ticketID: ticket)
             case .document(let ticket, let path):
                 ThreadDocumentPage(project: project, ticketID: ticket, path: path)
+            case .file(let name):
+                ProjectFilePage(project: project, name: name)
             }
         }
         .modifier(TicketReading(
@@ -58,8 +60,15 @@ struct ProjectPage: View {
         .task(id: lane) {
             if let lane { model.daemon(holding: lane)?.attach(lane) }
         }
-        .onChange(of: model.talkSource(project.id), initial: true) { model.tellTalk(project.id, .show) }
-        .onDisappear { model.tellTalk(project.id, .hide) }
+        .onChange(of: model.talkSource(project.id), initial: true) {
+            model.tellTalk(project.id, .show)
+            model.tellShelf(project.id, .show)
+        }
+        .onChange(of: model.projectWindow.file, initial: true) { _, file in model.tellShelf(project.id, .open(file: file)) }
+        .onDisappear {
+            model.tellTalk(project.id, .hide)
+            model.tellShelf(project.id, .hide)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(project.summary.name)
         .navigationSubtitle(ProjectPlaces.card(project, work: model.projectWork(project)).waiting)
@@ -340,6 +349,7 @@ private struct ProjectThreadList: View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    if query.wrappedValue.isEmpty { ArtifactStrip(project: project) }
                     ForEach(found) { section in
                         heading(section)
                         if !isFolded(section.group) {
@@ -439,7 +449,7 @@ private struct ProjectThreadRow: View {
 
 // MARK: Context
 
-/// What stands behind the project: the instructions its sessions get, its folder, its router
+/// What stands behind the project: the instructions its sessions get, their files, its folder, its router
 /// with what that declined, and the settings.
 private struct ProjectContext: View {
     @Environment(AppModel.self) private var model
@@ -456,6 +466,7 @@ private struct ProjectContext: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if project.summary.keepsMembers { ProjectInstructionsPreview(project: project.summary) }
+                ProjectFilesSection(project: project)
                 folder
                 let unrouted = project.page?.unrouted ?? []
                 if !unrouted.isEmpty { declined(unrouted) }

@@ -638,6 +638,7 @@ final class AppModel {
                     // of the one that is read counts.
                     for project in daemon.projects where self.daemon(holdingProject: project.id) === daemon {
                         if let page = project.page { tellTalk(project.id, .board(revision: page.revision)) }
+                        tellShelf(project.id, .board)
                     }
                 }
             }
@@ -964,14 +965,19 @@ final class AppModel {
 
     /// Gives the composer an event, with what its effects need from the daemons.
     func compose(_ event: Courier.Event) {
-        courier.send(event, through: CourierHost.Door(
+        courier.send(event, through: courierDoor)
+    }
+
+    /// The way to the projects and the workers' sessions, for whatever sends a message to one.
+    var courierDoor: CourierHost.Door {
+        CourierHost.Door(
             control: { [weak self] in self?.daemon(holdingProject: $0)?.control },
             tell: { [weak self] session, text in
                 _ = try await self?.sendMessage(sessionID: session, strand: "main", text: text, choice: .send)
             },
             interrupt: { [weak self] in try await self?.interrupt(sessionID: $0) },
             readBoard: { [weak self] in await self?.daemon(holdingProject: $0)?.readProjectsNow() }
-        ))
+        )
     }
 
     /// Stops the turn a session's main strand is running.
@@ -1148,6 +1154,12 @@ final class AppModel {
 
     /// The conversation with each project's router.
     let projectTalks = ProjectTalkHost()
+
+    /// The files each project's sessions share.
+    let projectShelves = ProjectShelfHost()
+
+    /// The comments on each project's documents. They outlive the page they were written on.
+    let projectRemarks = ProjectRemarksHost()
 
     /// Each daemon's projects as places: their words, their archive and their sessions.
     let projectCabinets = ProjectCabinetHost()

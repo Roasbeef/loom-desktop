@@ -24,6 +24,7 @@ struct ProjectTalkView: View {
 
     var body: some View {
         let talk = talk
+        let lastWords = ProjectTalkRule.lastWords(talk.entries)
         let firstNew = model.visits.since(project: project.id).flatMap { ProjectTalkRule.firstNew(in: talk.entries, since: $0) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
@@ -33,6 +34,9 @@ struct ProjectTalkView: View {
                     VStack(alignment: .leading, spacing: 22) {
                         if entry.id == firstNew { NewLine() }
                         TimedRow(at: entry.atMs) { ProjectTalkRow(project: project, entry: entry) }
+
+                        // What a thread made is under the last thing the conversation says of it.
+                        if let ticket = lastWords[entry.id] { ThreadFiles(project: project, ticket: ticket) }
                     }
                 }
                 if let words = talk.problem {

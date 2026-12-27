@@ -202,6 +202,7 @@ private struct ThreadBody: View {
                 isSending: reader.sending
             ) { model.press(.answer(seq: question.seq), of: ticket, in: project.id, reader: reader, answer: $0) }
         }
+        ThreadFiles(project: project, ticket: ticket.id)
         ThreadChips(ticket: ticket, reader: reader)
 
         // The card and the reply box say it themselves. A control in the popover may have closed
@@ -553,20 +554,21 @@ struct ThreadDocumentPage: View {
             }
             Hairline()
             if let index {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        Text(verbatim: path).font(Theme.meta).foregroundStyle(.secondary).textSelection(.enabled)
-                        MarkdownView(source: documents[index].text)
-                        if documents[index].missing > 0 {
-                            Text("The daemon sends the start of a long file. \(documents[index].missing) more lines are not shown here.")
-                                .font(Theme.caption).foregroundStyle(.secondary)
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: path).font(Theme.meta).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    if documents[index].missing > 0 {
+                        Text("The daemon sends the start of a long file. \(documents[index].missing) more lines are not shown here.")
+                            .font(Theme.caption)
                     }
-                    .padding(.horizontal, 40)
-                    .padding(.vertical, 32)
-                    .frame(maxWidth: Theme.contentWidth + 80, alignment: .leading)
-                    .frame(maxWidth: .infinity)
                 }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                DocumentReader(
+                    project: project, subject: RemarkSubject(name: path, ticket: ticketID, version: nil),
+                    text: documents[index].text, isMarkdown: true
+                )
                 .id(path)
             } else {
                 ContentUnavailableView(
@@ -589,7 +591,7 @@ struct ThreadDocumentPage: View {
     }
 }
 
-private struct CloseWide: View {
+struct CloseWide: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {

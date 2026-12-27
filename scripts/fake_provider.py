@@ -560,10 +560,20 @@ def router_script(messages, tools):
 def worker_script(messages):
     """A worker asks a question and stops, which leaves its ticket at person/answer. A
     post that holds "commit then wait" makes it commit a file and report waiting, and the
-    project's check then rejects the head and the ticket is at person/check."""
+    project's check then rejects the head and the ticket is at person/check. A post that holds
+    "share a plan" too makes it save a document for the whole project first."""
     names = called(messages)
     last = messages[-1] if messages else {}
     if "commit then wait" in json.dumps(messages):
+        if "share a plan" in json.dumps(messages) and "project_file_save" not in names:
+            yield call(0, "project_file_save", {"name": "plans/retry.md", "content": (
+                "# Retry plan\n\nEach failed call waits **twice as long** as the last.\n\n"
+                "- Start at 200 ms\n- Stop after five tries\n\n```toml\nretries = 5\n```\n\n"
+                "## Open points\n\nThe fetch loop has no jitter.\n")})
+            yield chunk({}, "tool_calls")
+            return
+        if last.get("role") == "tool" and names and names[-1] == "project_file_save":
+            last = {}
         if last.get("role") == "tool":
             if names and names[-1] == "bash":
                 yield call(0, "project_report", {"status": "waiting"})
