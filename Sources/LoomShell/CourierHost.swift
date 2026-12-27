@@ -58,12 +58,7 @@ public final class CourierHost {
             }
         case .tell(let id, let session, let text):
             Task {
-                let answer = await Self.answer(isConnected: true, refusal: { _, message in message }) {
-                    // A session's lane ends with `closed` only for a command it never wrote. One
-                    // that was written and not answered is `outcomeUnknown`.
-                    do { try await door.tell(session, text) } catch LoomError.closed { throw UnsentError(words: ProjectPost.notSentWords) }
-                }
-                send(.answered(id: id, answer), through: door)
+                send(.answered(id: id, await Self.told(session, text, through: door)), through: door)
             }
         case .interrupt(let id, let session):
             Task {
@@ -84,9 +79,18 @@ public final class CourierHost {
         }
     }
 
+    /// Sends a message to a worker's session.
+    static func told(_ session: String, _ text: String, through door: Door) async -> Courier.Answer {
+        await answer(isConnected: true, refusal: { _, message in message }) {
+            // A session's lane ends with `closed` only for a command it never wrote. One that
+            // was written and not answered is `outcomeUnknown`.
+            do { try await door.tell(session, text) } catch LoomError.closed { throw UnsentError(words: ProjectPost.notSentWords) }
+        }
+    }
+
     /// A send as the core reads it. A daemon that says no holds nothing. Any other failure
     /// after the message left may have come too late to stop it.
-    private static func answer(
+    static func answer(
         isConnected: Bool, refusal: (_ code: String, _ message: String) -> String, _ send: () async throws -> Void
     ) async -> Courier.Answer {
         guard isConnected else { return .notSent }

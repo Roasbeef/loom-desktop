@@ -1,0 +1,12 @@
+# test: ProjectRemarksModelTests
+--- a/Sources/LoomCore/ProjectRemarks.swift
++++ b/Sources/LoomCore/ProjectRemarks.swift
+@@ -132,7 +132,7 @@
+             drafts[open]?.text = text
+         case .close:
+             guard let open else { return [] }
+-            if Self.isEmpty(drafts[open]?.text ?? "") { drafts[open] = nil }
++            drafts[open] = nil
+             self.open = nil
+         case .send(let recipient, let name):
+             guard let open, let draft, let text = ProjectPost.text(draft.text) else { return [] }
