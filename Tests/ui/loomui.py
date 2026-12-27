@@ -124,6 +124,9 @@ def isolated_app():
     writes its own preferences and never those of the person running the tests. Its
     preferences are emptied once per run, and they survive a relaunch within the run,
     which the scenarios about remembered choices rely on.
+
+    The copy is a background-only app, which macOS never makes active. The driver's own
+    policy comes too late for that, because an ordinary app is active for a moment at launch.
     """
     global _isolated
     if _isolated is None:
@@ -133,6 +136,7 @@ def isolated_app():
         copy.parent.mkdir(parents=True)
         subprocess.run(["ditto", str(ROOT / "build/Loom.app"), str(copy)], check=True)
         subprocess.run(["plutil", "-replace", "CFBundleIdentifier", "-string", identifier, str(copy / "Contents/Info.plist")], check=True)
+        subprocess.run(["plutil", "-replace", "LSBackgroundOnly", "-bool", "true", str(copy / "Contents/Info.plist")], check=True)
         subprocess.run(["codesign", "--force", "--sign", "-", str(copy)], check=True, capture_output=True)
         subprocess.run(["defaults", "delete", identifier], check=False, capture_output=True)
         _isolated = copy / "Contents/MacOS/Loom"
@@ -155,6 +159,7 @@ class App:
         env = dict(os.environ, LOOM_DEBUG_DRIVER=str(self.dir), LOOM_STATE_DIR=str(self.state_root), LOOM_PICKER_ROOTS=str(BASE))
         if self.active:
             env["LOOM_FORCE_ACTIVE"] = "1"
+        self.expected_activations = 0
         self.log = open(self.dir / "app.log", "ab")
         self.proc = subprocess.Popen([str(self.binary)], env=env, stdout=self.log, stderr=self.log)
         wait_for(lambda: self.ready(), 30, "the app to answer")
@@ -318,6 +323,7 @@ class App:
         SwiftUI delivers a focused value only to an active app's key window. This takes
         focus briefly, so a scenario that calls it is marked `foreground`.
         """
+        self.cmd("focusable")
         subprocess.run(["open", "-b", f"com.roasbeef.loom-desktop.uitest{SLOT}"], check=True)
         wait_for(lambda: self.stats()["active"] == "true" and self.stats()["key"] == "true", 8, "the app to be active with a key window")
 
@@ -374,6 +380,17 @@ class App:
         self.cmd(f"stats {name}")
         text = (self.dir / f"{name}.txt").read_text()
         return dict(re.findall(r"(\w+)=(\S+)", text))
+
+    def activations(self):
+        """How many times this launch of the app has become the active app."""
+        return int(self.stats()["activations"])
+
+    def took_focus(self):
+        """Whether the app became active since `expect_no_focus`, or since a later launch."""
+        return self.activations() > self.expected_activations
+
+    def expect_no_focus(self):
+        self.expected_activations = self.activations()
 
     def audit(self):
         """Returns controls the accessibility tree cannot name, minus system chrome."""

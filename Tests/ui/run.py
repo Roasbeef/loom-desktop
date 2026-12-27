@@ -58,6 +58,10 @@ def main():
     print("starting cluster", flush=True)
     cluster.start()
     app = App(BASE, cluster.state).launch()
+    if app.took_focus():
+        app.quit()
+        cluster.stop()
+        sys.exit("The app became the active app at launch, which takes the keyboard from whoever is at this Mac.")
     context = scenarios.Context(app, cluster, OUT, args)
     results = []
     try:
@@ -81,8 +85,11 @@ def main():
             try:
                 # Each scenario starts with every daemon slot free.
                 app.cmd("stopall", timeout=60)
+                app.expect_no_focus()
                 scenario.run(context)
                 error = None
+                if not scenario.foreground and app.took_focus():
+                    error = "The app became the active app, which takes the keyboard from whoever is at this Mac."
             except Unproven as reason:
                 error = f"Not run: {reason}"
             except Exception:

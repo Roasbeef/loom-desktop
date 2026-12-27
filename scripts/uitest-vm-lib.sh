@@ -14,12 +14,20 @@ boot() {
     vm=$1
     shift
     nohup tart run --no-graphics --no-audio --no-clipboard "$@" "$vm" > "$keys/$vm.log" 2>&1 &
+    booted=$!
 }
 
 wait_for_port() {
     n=0
+
+    # macOS runs two guests at once, and tart exits when asked for a third.
     until nc -z -G 2 "$(tart ip "$1" 2>/dev/null || echo 127.0.0.255)" 22 >/dev/null 2>&1; do
         n=$((n + 1))
+        if ! kill -0 "$booted" 2>/dev/null; then
+            echo "$1 did not start:" >&2
+            cat "$keys/$1.log" >&2
+            return 1
+        fi
         if [ "$n" -gt 200 ]; then
             echo "$1 never answered on SSH; see $keys/$1.log" >&2
             return 1

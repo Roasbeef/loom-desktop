@@ -20,6 +20,7 @@ import SwiftUI
 ///     key <name> [mods]    return, escape, up, down, tab, or a letter; cmd,shift,opt
 ///     resize <w> <h>       the main window's size
 ///     onscreen | offscreen    where the windows are; they start off the screen
+///     focusable            lets the app be made active, until the next onscreen or offscreen
 ///     activate | deactivate   take and return focus, for a check of clicks
 ///     menu <title>         invokes a menu item
 ///     menus                every key equivalent the menu bar claims
@@ -43,6 +44,10 @@ enum DebugDriver {
     private static var hitch: HitchMeter?
     private static var reply = "ok"
 
+    /// How many times the app has become the active app, which `stats` reports. The runner fails a
+    /// scenario that did not ask for focus and raised this.
+    private static var activations = 0
+
     /// Gives every menu the update it gets when a person opens it. SwiftUI rebuilds a
     /// menu's items, titles and enabled states then and not before, so a read of the
     /// bar without this one shows what the menu said when it was last opened.
@@ -55,14 +60,24 @@ enum DebugDriver {
         if let main = NSApp.mainMenu { walk(main) }
     }
 
+    /// Counts activations. The app calls it before its first window, because launching is one of the
+    /// moments that can make an app active.
+    static func countActivations() {
+        guard ProcessInfo.processInfo.environment["LOOM_DEBUG_DRIVER"] != nil else { return }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { activations += 1 }
+        }
+    }
+
     static func start(model: AppModel) {
         guard let directory = ProcessInfo.processInfo.environment["LOOM_DEBUG_DRIVER"] else { return }
         let commands = URL(fileURLWithPath: directory).appendingPathComponent("commands")
         // Under the driver the app never takes focus: a test run must not pull the owner's keyboard
-        // or cover their work. It runs as an accessory app, which has no Dock tile and is never made
-        // active by launching, and its windows start off the screen (`onscreen` brings them back for
-        // a scenario that reads pixels or a frame). `LOOM_FORCE_ACTIVE` keeps the older behaviour for
-        // a run that wants the app active.
+        // or cover their work. Its activation policy is `.prohibited`, so nothing can make it active.
+        // An accessory app is not enough, because AppKit activates the app that shows an alert, and
+        // every confirmation here is one. Its windows start off the screen (`onscreen` brings them
+        // back for a scenario that reads pixels or a frame). `LOOM_FORCE_ACTIVE` keeps the older
+        // behaviour for a run that wants the app active.
         //
         // SwiftUI built its accessibility tree only after the app had been active once, which is why
         // the driver used to activate for a moment at launch. The tree is asked for here instead:
@@ -71,7 +86,7 @@ enum DebugDriver {
         // again, `tests/ui/run.py` reports it by name, and the fix belongs here and not in a
         // return to activating.
         if ProcessInfo.processInfo.environment["LOOM_FORCE_ACTIVE"] == nil {
-            NSApp.setActivationPolicy(.accessory)
+            NSApp.setActivationPolicy(.prohibited)
             NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
             NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXManualAccessibility"))
             keepWindowsOffScreen()
@@ -134,6 +149,13 @@ enum DebugDriver {
                 if !isOnScreen { parkWindows() }
             }
         }
+    }
+
+    /// Gives up focus and lets nothing make the app active, unless the whole run asked to be active.
+    private static func refuseFocus() {
+        guard ProcessInfo.processInfo.environment["LOOM_FORCE_ACTIVE"] == nil else { return }
+        if NSApp.isActive { NSApp.deactivate() }
+        NSApp.setActivationPolicy(.prohibited)
     }
 
     private static var window: NSWindow? {
@@ -245,13 +267,17 @@ enum DebugDriver {
         case "onscreen":
             // A scenario that reads pixels or a window's frame needs the window where a screen shows it.
             isOnScreen = true
+            refuseFocus()
             for window in NSApp.windows where isParkable(window) && window.frame.origin.x < -5_000 {
                 window.setFrameOrigin(NSPoint(x: 80, y: 120))
                 window.orderFrontRegardless()
             }
         case "offscreen":
             isOnScreen = false
+            refuseFocus()
             parkWindows()
+        case "focusable":
+            NSApp.setActivationPolicy(.accessory)
         case "activate":
             NSApp.activate()
             window?.makeKeyAndOrderFront(nil)
@@ -681,7 +707,7 @@ enum DebugDriver {
         let cpu = Double(info.ru_utime.tv_sec + info.ru_stime.tv_sec)
             + Double(info.ru_utime.tv_usec + info.ru_stime.tv_usec) / 1_000_000
         let key = NSApp.keyWindow != nil
-        return "cpu_seconds=\(cpu) max_rss_mb=\(info.ru_maxrss / 1_048_576) uptime=\(ProcessInfo.processInfo.systemUptime) active=\(NSApp.isActive) key=\(key)\n"
+        return "cpu_seconds=\(cpu) max_rss_mb=\(info.ru_maxrss / 1_048_576) uptime=\(ProcessInfo.processInfo.systemUptime) active=\(NSApp.isActive) key=\(key) activations=\(activations)\n"
     }
 }
 
