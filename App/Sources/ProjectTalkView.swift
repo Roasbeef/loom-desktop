@@ -112,6 +112,18 @@ private struct ProjectTalkRow: View {
                 CopyButton(text: text, label: "Copy reply").opacity(isHovering ? 1 : 0)
             }
             .onHover { isHovering = $0 }
+        case .message(let message):
+            VStack(alignment: .leading, spacing: 5) {
+                Text(ProjectTalkRule.heading(message.want)).font(Theme.caption.weight(.semibold))
+                    .foregroundStyle(message.want == .answer ? .primary : .secondary)
+                MarkdownView(source: message.text)
+                if message.isCut { cut }
+                asks(message)
+            }
+            .overlay(alignment: .topTrailing) {
+                CopyButton(text: message.text, label: "Copy message").opacity(isHovering ? 1 : 0)
+            }
+            .onHover { isHovering = $0 }
         case .ticket(let id, let title, let hasEnded, let stage):
             change(id, title.isEmpty ? "Untitled ticket" : InboxRule.oneLine(title), hasEnded: hasEnded, stage)
         }
@@ -119,6 +131,30 @@ private struct ProjectTalkRow: View {
 
     private var cut: some View {
         Text("The rest is too long to show here.").font(Theme.caption).foregroundStyle(.secondary)
+    }
+
+    /// The answers a question suggests, and the ticket it is about. An answer goes into the
+    /// composer and is sent by the person, because the router wrote it and has read strangers.
+    @ViewBuilder
+    private func asks(_ message: ProjectTalkMessage) -> some View {
+        let answers = ProjectTalkRule.answers(message, over: desk.text)
+        if !answers.isEmpty || message.ticket != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(answers.enumerated()), id: \.offset) { _, answer in
+                    Button {
+                        model.tell(project.summary, .mode(.ask))
+                        model.tell(project.summary, .typed(answer))
+                    } label: { Text(verbatim: answer) }
+                        .buttonStyle(.textLink)
+                        .disabled(desk.isPosting)
+                        .help("Put this answer in the composer")
+                }
+                if let ticket = message.ticket {
+                    Button("Open Ticket") { model.open(.ticket(ticket), in: project.id) }.buttonStyle(.textLink)
+                }
+            }
+            .font(Theme.caption)
+        }
     }
 
     /// What became of a request, and what can be asked of it now.

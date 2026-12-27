@@ -1,7 +1,7 @@
 import Foundation
 
 // What the owner and a project's router said to each other, with what became of the tickets
-// between (loom's protocol-change/139, `projects.conversation`). It is the owner's alone and a
+// between (loom's protocol-change/139 and 146, `projects.conversation`). It is the owner's alone and a
 // read. A daemon from before it answers the command as unknown.
 //
 // The router has read what strangers wrote, so an answer and a ticket's title are untrusted
@@ -34,6 +34,48 @@ public enum ProjectPostOutcome: Sendable, Equatable {
     }
 }
 
+/// Something the router wrote to the owner without being written to.
+public struct ProjectTalkMessage: Sendable, Equatable {
+    /// What it wants of the owner.
+    public enum Want: Sendable, Equatable {
+        /// It was only told.
+        case nothing
+        /// It is a question that waits for the owner's next request, whatever that says.
+        case answer
+        /// It was a question, and something was sent or asked since.
+        case noLonger
+    }
+
+    /// The most answers a question suggests, and the most characters of one that are shown.
+    static let optionLimit = (count: 4, length: 80)
+
+    public let id: String
+    public let text: String
+    public let isCut: Bool
+    public let want: Want
+    /// The ticket it is about, which it need not have.
+    public let ticket: String?
+    /// Answers the router suggests. They are text: choosing one is the owner writing it.
+    public let options: [String]
+
+    init?(_ value: JSONValue, text: String, isCut: Bool) {
+        guard let id = value["id"]?.string else { return nil }
+        self.id = id
+        self.text = text
+        self.isCut = isCut
+        switch (value["asks"]?.bool ?? false, value["open"]?.bool ?? false) {
+        case (true, true): want = .answer
+        case (true, false): want = .noLonger
+        case (false, _): want = .nothing
+        }
+        ticket = value["ticket"]?.string
+        options = (value["options"]?.array ?? [])
+            .prefix(Self.optionLimit.count)
+            .compactMap { $0.string.map { ProjectText.safe($0, limit: Self.optionLimit.length) } }
+            .filter { !$0.isEmpty }
+    }
+}
+
 /// One entry, at the line of the project's ledger that made it. A line can make several.
 public struct ProjectTalkEntry: Sendable, Equatable, Identifiable {
     public enum Kind: Sendable, Equatable {
@@ -41,6 +83,8 @@ public struct ProjectTalkEntry: Sendable, Equatable, Identifiable {
         case post(trigger: String, text: String, isCut: Bool, outcome: ProjectPostOutcome, ticket: String?)
         /// The router's reply to a request. A request can have more than one.
         case answer(trigger: String, text: String, isCut: Bool)
+        /// What the router wrote first, which is untrusted as an answer is.
+        case message(ProjectTalkMessage)
         /// A ticket came to need a person, or ended.
         case ticket(id: String, title: String, hasEnded: Bool, stage: ProjectStage)
     }
@@ -57,6 +101,7 @@ public struct ProjectTalkEntry: Sendable, Equatable, Identifiable {
         switch kind {
         case .post(let trigger, _, _, _, _): "\(seq)/post/\(trigger)"
         case .answer(let trigger, _, _): "\(seq)/answer/\(trigger)"
+        case .message(let message): "\(seq)/message/\(message.id)"
         case .ticket(let ticket, _, _, _): "\(seq)/ticket/\(ticket)"
         }
     }
@@ -77,6 +122,9 @@ public struct ProjectTalkEntry: Sendable, Equatable, Identifiable {
         case "answer":
             guard let trigger = value["trigger"]?.string else { return nil }
             kind = .answer(trigger: trigger, text: text, isCut: isCut)
+        case "message":
+            guard let message = ProjectTalkMessage(value, text: text, isCut: isCut) else { return nil }
+            kind = .message(message)
         case "ticket":
             guard let ticket = value["ticket"]?.string, let change = value["change"]?.string,
                   ["needs_person", "ended"].contains(change) else { return nil }

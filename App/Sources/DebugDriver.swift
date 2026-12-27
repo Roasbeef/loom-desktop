@@ -1217,6 +1217,8 @@ enum ProjectsSnapshot {
                     return ["kind": "post", "trigger": trigger, "text": text, "outcome": "\(outcome)", "ticket": ticket ?? ""]
                 case .answer(let trigger, let text, _):
                     return ["kind": "answer", "trigger": trigger, "text": text]
+                case .message(let message):
+                    return ["kind": "message", "id": message.id, "text": message.text, "want": "\(message.want)", "options": message.options]
                 case .ticket(let id, let title, _, let stage):
                     return ["kind": "ticket", "ticket": id, "title": title, "stage": stage.word]
                 }
