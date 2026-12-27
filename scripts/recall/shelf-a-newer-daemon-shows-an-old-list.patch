@@ -1,7 +1,7 @@
 # test: ProjectShelfModelTests
 --- a/Sources/LoomCore/ProjectShelf.swift
 +++ b/Sources/LoomCore/ProjectShelf.swift
-@@ -269,7 +269,7 @@ public struct ProjectShelf: Sendable, Equatable {
+@@ -283,7 +283,7 @@ public struct ProjectShelf: Sendable, Equatable {
      /// The daemon's list is not what was read any more, or may not be.
      private mutating func changed() -> [Effect] {
          // A read that is out may find that a newer daemon took the place of one with no files.

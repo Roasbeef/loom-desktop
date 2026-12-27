@@ -116,6 +116,8 @@ public enum ProjectFileRule {
     public static let notSentWords = "The daemon is not connected, so nothing was sent."
     public static let lostWords = "The connection ended before the daemon answered. Sending it again is safe."
     public static let actLostWords = "No reply arrived, so it may have been done. The list says what the project holds."
+    public static let downloadLostWords = "The connection ended before the whole file arrived. Nothing was saved."
+    public static let unwrittenWords = "The file could not be saved there."
     public static let localWords = "The file could not be read on this Mac."
 
     public static func refusal(code: String, message: String) -> String {

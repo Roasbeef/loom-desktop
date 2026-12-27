@@ -1,7 +1,7 @@
 # test: ProjectShelfModelTests
 --- a/Sources/LoomCore/ProjectShelf.swift
 +++ b/Sources/LoomCore/ProjectShelf.swift
-@@ -354,7 +354,7 @@ public struct ProjectShelf: Sendable, Equatable {
+@@ -368,7 +368,7 @@ public struct ProjectShelf: Sendable, Equatable {
              return []
          }
          open.isGone = false

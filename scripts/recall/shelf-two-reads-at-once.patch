@@ -1,7 +1,7 @@
 # test: ProjectShelfModelTests
 --- a/Sources/LoomCore/ProjectShelf.swift
 +++ b/Sources/LoomCore/ProjectShelf.swift
-@@ -258,7 +258,7 @@ public struct ProjectShelf: Sendable, Equatable {
+@@ -272,7 +272,7 @@ public struct ProjectShelf: Sendable, Equatable {
      // MARK: The list
  
      private mutating func settle() -> [Effect] {

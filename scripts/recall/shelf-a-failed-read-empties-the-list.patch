@@ -1,7 +1,7 @@
 # test: ProjectShelfModelTests
 --- a/Sources/LoomCore/ProjectShelf.swift
 +++ b/Sources/LoomCore/ProjectShelf.swift
-@@ -308,6 +308,7 @@ public struct ProjectShelf: Sendable, Equatable {
+@@ -322,6 +322,7 @@ public struct ProjectShelf: Sendable, Equatable {
          case .failed(let words):
              // The next read of the board asks again.
              problem = words

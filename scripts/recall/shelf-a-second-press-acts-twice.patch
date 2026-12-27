@@ -1,7 +1,7 @@
 # test: ProjectShelfModelTests
 --- a/Sources/LoomCore/ProjectShelf.swift
 +++ b/Sources/LoomCore/ProjectShelf.swift
-@@ -219,7 +219,6 @@ public struct ProjectShelf: Sendable, Equatable {
+@@ -225,7 +225,6 @@ public struct ProjectShelf: Sendable, Equatable {
              // One that is on its way is the daemon's to settle.
              uploads.removeAll { $0.id == id && $0.state != .sending }
          case .press(let act, let name):

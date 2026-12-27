@@ -50,6 +50,10 @@ public final class ProjectShelfHost {
             return .acted(file: file, await outcome(reach, lost: ProjectFileRule.actLostWords) {
                 try await $0.control.actOnProjectFile(act, project: project, name: file)
             })
+        case .download(let file, let version, let path):
+            return .downloaded(file: file, await outcome(reach, lost: ProjectFileRule.downloadLostWords, local: ProjectFileRule.unwrittenWords) {
+                try await $0.transfer.download(project: project, version: version, to: URL(fileURLWithPath: path))
+            })
         case .clear:
             return .cleared(await outcome(reach, lost: ProjectFileRule.actLostWords) {
                 try await $0.control.clearProjectFileHistory(project)
@@ -83,7 +87,9 @@ public final class ProjectShelfHost {
         }
     }
 
-    private static func outcome(_ reach: Reach?, lost: String, _ run: (Reach) async throws -> Void) async -> ProjectShelf.Outcome {
+    private static func outcome(
+        _ reach: Reach?, lost: String, local: String = ProjectFileRule.localWords, _ run: (Reach) async throws -> Void
+    ) async -> ProjectShelf.Outcome {
         guard let reach else { return .failed(words: ProjectFileRule.notSentWords) }
         do {
             try await run(reach)
@@ -93,8 +99,8 @@ public final class ProjectShelfHost {
         } catch is LoomError {
             return .failed(words: lost)
         } catch {
-            // Anything else is this Mac's own: the file moved, or it may not be read.
-            return .failed(words: ProjectFileRule.localWords)
+            // Anything else is this Mac's own: the file moved, or its place may not be written.
+            return .failed(words: local)
         }
     }
 

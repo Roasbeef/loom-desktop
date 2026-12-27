@@ -95,6 +95,9 @@ public struct ProjectShelf: Sendable, Equatable {
         case dismiss(upload: Int)
         case press(ProjectFileAct, file: String)
         case acted(file: String, Outcome)
+        /// One version is written to a place on this Mac.
+        case download(file: String, version: Int, to: String)
+        case downloaded(file: String, Outcome)
         /// Old versions are forgotten now.
         case clear
         case cleared(Outcome)
@@ -110,6 +113,7 @@ public struct ProjectShelf: Sendable, Equatable {
         case read(after: String)
         case send(upload: Int, Local)
         case act(ProjectFileAct, file: String)
+        case download(file: String, version: Int, to: String)
         case clear
         case versions(file: String)
         case contents(version: Int)
@@ -161,6 +165,8 @@ public struct ProjectShelf: Sendable, Equatable {
     public private(set) var acting: Set<String> = []
     /// What went wrong with the last act on a file, by name.
     public private(set) var actProblems: [String: String] = [:]
+    /// The files that are on their way to a place on this Mac.
+    public private(set) var downloading: Set<String> = []
     public private(set) var isClearing = false
     public private(set) var clearProblem: String?
     public private(set) var document: Document?
@@ -229,6 +235,14 @@ public struct ProjectShelf: Sendable, Equatable {
 
             // A refusal is news of the file too: it may have been removed meanwhile.
             return changed()
+        case .download(let name, let version, let path):
+            guard !downloading.contains(name) else { return [] }
+            downloading.insert(name)
+            actProblems[name] = nil
+            return [.download(file: name, version: version, to: path)]
+        case .downloaded(let name, let outcome):
+            guard downloading.remove(name) != nil else { return [] }
+            if case .failed(let words) = outcome { actProblems[name] = words }
         case .clear:
             guard !isClearing else { return [] }
             isClearing = true

@@ -178,7 +178,16 @@ struct ProjectShelfModel: SimSpec {
             try tell(&world, .press(acts[arg % 4], file: name))
         case 8: try tell(&world, .open(file: arg % 6 == 0 ? nil : name))
         case 9: try tell(&world, .history(file: arg % 6 == 0 ? nil : name))
-        case 10: if arg % 3 == 0 { try tell(&world, .clear) }
+        case 10:
+            if arg % 3 == 0 { return try tell(&world, .clear) }
+            guard let version = world.shelf.file(name)?.version.id else { return }
+            let wasOut = world.shelf.downloading.contains(name)
+            let place = "place \(arg)"
+            let count = world.out.count
+            try tell(&world, .download(file: name, version: version, to: place))
+            guard world.out.count == count + (wasOut ? 0 : 1) else { throw Sim.Violation("F6", "a press saved \(world.out.count - count) copies of \(name)") }
+            if !wasOut, world.out.last?.effect != .download(file: name, version: version, to: place) { throw Sim.Violation("F6", "another file was saved") }
+            world.count("downloaded")
         case 11: if arg % 4 == 0, world.faults.has(3) { world.isOld.toggle() }
         case 12: serve(&world, at: arg, isFaulty: true)
         case 13: serve(&world, at: arg, isFaulty: false)
@@ -223,7 +232,7 @@ struct ProjectShelfModel: SimSpec {
                 world.count("sent")
             case .act(_, let name):
                 guard !world.out.contains(where: { if case .act(_, name) = $0.effect { true } else { false } }) else { throw Sim.Violation("F6", "two acts on \(name) at once") }
-            case .clear, .versions, .contents:
+            case .clear, .versions, .contents, .download:
                 break
             }
             world.out.append(Sent(effect: effect))
@@ -261,6 +270,8 @@ struct ProjectShelfModel: SimSpec {
             })
         case .act(let act, let name):
             answer = .acted(file: name, outcome { world.daemon.act(act, on: name) })
+        case .download(let name, let id, _):
+            answer = .downloaded(file: name, outcome { world.daemon.versions.contains { $0.id == id } })
         case .clear:
             answer = .cleared(outcome { world.daemon.clear(); return true })
         case .versions(let name):
@@ -295,6 +306,8 @@ struct ProjectShelfModel: SimSpec {
             world.count("unsupported")
         case .sent(let id, .failed(let words)):
             guard world.shelf.uploads.contains(where: { $0.id == id && $0.state == .failed(words) }) else { throw Sim.Violation("F4", "\(id) failed and nothing says so") }
+        case .downloaded(let name, .failed(let words)):
+            guard world.shelf.actProblems[name] == words else { throw Sim.Violation("F6", "\(name) was not saved and nothing says so") }
         case .acted(let name, .failed(let words)):
             guard world.shelf.actProblems[name] == words else { throw Sim.Violation("F6", "an act on \(name) failed and nothing says so") }
             world.count("actFailed")
@@ -336,7 +349,7 @@ struct ProjectShelfModel: SimSpec {
             throw Sim.Violation("F3", "the page holds \(shelf.files.map(\.name)) and the daemon \(held.files.map(\.name))")
         }
         guard !shelf.uploads.contains(where: { $0.state == .waiting || $0.state == .sending }) else { throw Sim.Violation("F4", "a file never went up") }
-        guard shelf.acting.isEmpty, !shelf.isClearing else { throw Sim.Violation("F6", "an act never ended") }
+        guard shelf.acting.isEmpty, shelf.downloading.isEmpty, !shelf.isClearing else { throw Sim.Violation("F6", "an act never ended") }
         if let document = shelf.document {
             let current = world.daemon.current.first { $0.name == document.name }
             guard document.isGone == (current == nil) else { throw Sim.Violation("F5", "\(document.name) is gone and the page does not say so, or the other way round") }
@@ -378,7 +391,7 @@ final class ProjectShelfModelTests: XCTestCase {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
-        for key in ["savedOverOpen", "sent", "retried", "secondPage", "unsupported", "failed", "lost", "neverArrived", "actFailed"] where (seen[key] ?? 0) == 0 {
+        for key in ["savedOverOpen", "sent", "retried", "secondPage", "unsupported", "failed", "lost", "neverArrived", "actFailed", "downloaded"] where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key); reached \(seen.sorted { $0.key < $1.key })")
         }
     }
