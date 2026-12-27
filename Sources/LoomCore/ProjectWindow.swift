@@ -21,18 +21,22 @@ import MissionKit
 ///   leave it, look at the context instead or close the pane.
 /// - E2 what a daemon reports never opens, closes or turns the pane. It ends a thread only
 ///   when its ticket or its project is gone.
-/// - E3 what is widened belongs to the open thread, and ends with it.
+/// - E3 what is widened belongs to the open thread, and ends with it. One of the project's
+///   shared files belongs to the project: it needs no thread, leaves the pane as it is, and
+///   ends when the person goes to another place.
 /// - E4 a search is of one project's threads, and does not follow the person to another.
 public struct ProjectWindow: Sendable, Equatable {
     public enum Tab: String, Sendable, Equatable, CaseIterable {
         case threads, context
     }
 
-    /// What an open thread puts in the middle in place of the conversation.
+    /// What takes the middle in place of the conversation.
     public enum Wide: Sendable, Equatable {
         case thread, changes
         /// One document among the changes, by its path.
         case document(String)
+        /// One of the project's shared files, by its name.
+        case file(String)
     }
 
     public enum Event: Sendable, Equatable {
@@ -54,6 +58,7 @@ public struct ProjectWindow: Sendable, Equatable {
         case thread(String)
         case changes(String)
         case document(ticket: String, path: String)
+        case file(String)
     }
 
     /// What the pane holds.
@@ -79,6 +84,7 @@ public struct ProjectWindow: Sendable, Equatable {
 
     public var middle: Middle {
         switch (ticket, wide) {
+        case (_, .file(let name)?): .file(name)
         case (let ticket?, .thread?): .thread(ticket)
         case (let ticket?, .changes?): .changes(ticket)
         case (let ticket?, .document(let path)?): .document(ticket: ticket, path: path)
@@ -93,6 +99,9 @@ public struct ProjectWindow: Sendable, Equatable {
         return .threads
     }
 
+    /// The shared file that is read, which its reader follows.
+    public var file: String? { if case .file(let name)? = wide { name } else { nil } }
+
     // MARK: Events
 
     public mutating func apply(_ event: Event) {
@@ -106,6 +115,9 @@ public struct ProjectWindow: Sendable, Equatable {
             isPaneOpen = true
         case .pane(let isOpen):
             isPaneOpen = isOpen
+        case .widen(.file(let name)):
+            guard selection != nil else { return }
+            wide = .file(name)
         case .widen(let wide):
             guard ticket != nil else { return }
             self.wide = wide
@@ -114,8 +126,9 @@ public struct ProjectWindow: Sendable, Equatable {
             if wide != .thread { showThreads() }
         case .narrow:
             guard wide != nil else { return }
+            let wasFile = file != nil
             wide = nil
-            showThreads()
+            if !wasFile { showThreads() }
         case .search(let words):
             query = words
         }
@@ -127,8 +140,9 @@ public struct ProjectWindow: Sendable, Equatable {
     }
 
     private mutating func choose(_ chosen: ProjectSelection?) {
-        // Another thread's changes are not what the person asked to see.
-        if chosen != selection, wide != .thread { wide = nil }
+        // Another thread's changes are not what the person asked to see, and neither is a file
+        // when they press the project or the thread that it covers.
+        if file != nil || (chosen != selection && wide != .thread) { wide = nil }
         put(chosen)
         if ticket != nil, wide == nil { showThreads() }
     }
@@ -139,7 +153,7 @@ public struct ProjectWindow: Sendable, Equatable {
             wide = nil
         }
         selection = next
-        if ticket == nil { wide = nil }
+        if ticket == nil, file == nil { wide = nil }
     }
 
     private mutating func showThreads() {

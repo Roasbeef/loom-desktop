@@ -1,7 +1,7 @@
 # test: ProjectWindowModelTests
 --- a/Sources/LoomCore/ProjectWindow.swift
 +++ b/Sources/LoomCore/ProjectWindow.swift
-@@ -135,7 +135,6 @@
+@@ -149,7 +149,6 @@ public struct ProjectWindow: Sendable, Equatable {
  
      private mutating func put(_ next: ProjectSelection?) {
          if next?.project != selection?.project {

@@ -1,0 +1,14 @@
+# test: ProjectWindowModelTests
+--- a/Sources/LoomCore/ProjectWindow.swift
++++ b/Sources/LoomCore/ProjectWindow.swift
+@@ -126,9 +126,8 @@ public struct ProjectWindow: Sendable, Equatable {
+             if wide != .thread { showThreads() }
+         case .narrow:
+             guard wide != nil else { return }
+-            let wasFile = file != nil
+             wide = nil
+-            if !wasFile { showThreads() }
++            showThreads()
+         case .search(let words):
+             query = words
+         }

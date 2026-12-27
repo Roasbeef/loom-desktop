@@ -1,7 +1,7 @@
 # test: ProjectWindowModelTests
 --- a/Sources/LoomCore/ProjectWindow.swift
 +++ b/Sources/LoomCore/ProjectWindow.swift
-@@ -89,7 +89,7 @@
+@@ -95,7 +95,7 @@ public struct ProjectWindow: Sendable, Equatable {
      public var pane: Pane {
          guard isPaneOpen else { return .closed }
          if tab == .context { return .context }

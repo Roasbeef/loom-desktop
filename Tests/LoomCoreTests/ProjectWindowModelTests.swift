@@ -31,6 +31,7 @@ struct ProjectWindowModel: SimSpec {
         var tab = ProjectWindow.Tab.threads
         var isPaneOpen = true
         var query = ""
+        var isFile: Bool { if case .file? = wide { true } else { false } }
     }
 
     struct World {
@@ -62,7 +63,7 @@ struct ProjectWindowModel: SimSpec {
             guard let board = world.boards[project], board?.contains(ticket) != false else { break }
             let isOther = world.wish.ticket != ticket || world.wish.project != project
             if world.wish.project != project { world.wish.query = ""; world.wish.wide = nil }
-            if isOther, world.wish.wide != .thread { world.wish.wide = nil }
+            if world.wish.isFile || (isOther && world.wish.wide != .thread) { world.wish.wide = nil }
             world.wish.project = project
             world.wish.ticket = ticket
             if world.wish.wide == nil { world.wish.tab = .threads; world.wish.isPaneOpen = true }
@@ -88,15 +89,23 @@ struct ProjectWindowModel: SimSpec {
             world.wish.isPaneOpen = arg % 2 == 0
             send(&world, .pane(isOpen: world.wish.isPaneOpen))
         case 7, 8:
-            let wide: ProjectWindow.Wide = [.thread, .changes, .document("plan.md")][arg % 3]
-            if world.wish.ticket != nil {
+            let wide: ProjectWindow.Wide = [.thread, .changes, .document("plan.md"), .file("a.md")][arg % 4]
+            if case .file = wide {
+                if world.wish.project != nil { world.wish.wide = wide; world.count("file") }
+            } else if world.wish.ticket != nil {
                 world.wish.wide = wide
                 if wide != .thread { world.wish.tab = .threads; world.wish.isPaneOpen = true }
                 world.count("wide")
             }
             send(&world, .widen(wide))
         case 9:
-            if world.wish.wide != nil { world.wish.wide = nil; world.wish.tab = .threads; world.wish.isPaneOpen = true }
+            if case .file? = world.wish.wide {
+                world.wish.wide = nil
+            } else if world.wish.wide != nil {
+                world.wish.wide = nil
+                world.wish.tab = .threads
+                world.wish.isPaneOpen = true
+            }
             send(&world, .narrow)
         case 10:
             world.wish.query = arg % 2 == 0 ? "retry" : ""
@@ -165,7 +174,9 @@ struct ProjectWindowModel: SimSpec {
                 world.wish.query = ""
             } else if let ticket = world.wish.ticket, let board = world.boards[project] ?? nil, !board.contains(ticket) {
                 world.wish.ticket = nil
-                world.wish.wide = nil
+
+                // A file is the project's, so it stays when the thread beside it goes.
+                if !world.wish.isFile { world.wish.wide = nil }
             }
         }
         perform(&world, world.core.apply(.facts(facts, now: world.now)))
@@ -201,7 +212,9 @@ struct ProjectWindowModel: SimSpec {
         if wish.ticket != nil, wish.isPaneOpen, wish.tab == .threads {
             guard inMiddle || inPane else { throw Sim.Violation("E1", "the thread is open and drawn nowhere") }
         }
-        if wish.ticket == nil {
+        if wish.isFile {
+            guard window.middle == .file("a.md") else { throw Sim.Violation("E3", "\(window.middle) is drawn over the open file") }
+        } else if wish.ticket == nil {
             guard window.middle == .conversation else { throw Sim.Violation("E3", "\(window.middle) is drawn with no thread open") }
         }
 
@@ -231,7 +244,7 @@ final class ProjectWindowModelTests: XCTestCase {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
-        for key in ["thread", "back", "wide", "ticketGone", "projectGone", "boardUnread", "restart"] where (seen[key] ?? 0) == 0 {
+        for key in ["thread", "back", "wide", "file", "ticketGone", "projectGone", "boardUnread", "restart"] where (seen[key] ?? 0) == 0 {
             XCTFail("no run reached \(key); reached \(seen.sorted { $0.key < $1.key })")
         }
     }

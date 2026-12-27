@@ -1,9 +1,9 @@
 # test: ProjectWindowModelTests
 --- a/Sources/LoomCore/ProjectWindow.swift
 +++ b/Sources/LoomCore/ProjectWindow.swift
-@@ -130,7 +130,6 @@
-         // Another thread's changes are not what the person asked to see.
-         if chosen != selection, wide != .thread { wide = nil }
+@@ -144,7 +144,6 @@ public struct ProjectWindow: Sendable, Equatable {
+         // when they press the project or the thread that it covers.
+         if file != nil || (chosen != selection && wide != .thread) { wide = nil }
          put(chosen)
 -        if ticket != nil, wide == nil { showThreads() }
      }
