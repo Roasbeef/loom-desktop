@@ -6,6 +6,8 @@
 #
 # It runs the build/Loom.app that is there; `make uitest-vm` makes it first. The
 # report, the screenshots and any retaken baselines come back to build/uitest-vm.
+# With LOOM_UITEST_SHOTS naming a directory, the captures the scenarios take for a
+# person to look at are saved there too.
 # The clone is deleted at the end, or kept running with KEEP_VM=1.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
@@ -55,6 +57,11 @@ $copy "$remote" "$installed/server/" "$to:installed/server/"
 # A login over SSH does not unlock the keychain, and the app saves a daemon's credential there.
 args=
 for arg; do args="$args '$arg'"; done
+
+# The scenarios take their extra captures only when told where to put them, which in
+# the guest is beside the report, so that they come back with it.
+shots=
+[ -z "${LOOM_UITEST_SHOTS:-}" ] || shots='export LOOM_UITEST_SHOTS=$HOME/tree/build/uitest/shots'
 status=0
 
 # The run starts from Terminal, in front. macOS lets an app come forward when the app that
@@ -63,6 +70,7 @@ guest "$vm" 'cat > run.command && chmod +x run.command' <<COMMAND
 #!/bin/sh
 export PATH=\$HOME/installed/server/bin:/opt/homebrew/bin:\$PATH LOOM_BIN=\$HOME/installed/client/bin/loom LOOMD_BIN=\$HOME/loom/bin/loomd \
     LOOM_CLUSTER_INSIGHTS=${LOOM_CLUSTER_INSIGHTS:-}
+$shots
 cd ~/tree
 { security unlock-keychain -p admin && python3 -u Tests/ui/run.py --foreground $args; echo "\$?" > ~/run.status; } > ~/run.log 2>&1
 COMMAND
@@ -73,5 +81,10 @@ rm -rf "$out"
 mkdir -p "$out"
 rsync -a -e "$remote" "$to:tree/build/uitest/" "$out/" || true
 rsync -a -e "$remote" "$to:tree/Tests/ui/baselines/" "$out/baselines/" || true
+if [ -n "${LOOM_UITEST_SHOTS:-}" ] && [ -d "$out/shots" ]; then
+    mkdir -p "$LOOM_UITEST_SHOTS"
+    rsync -a "$out/shots/" "$LOOM_UITEST_SHOTS/"
+    echo "captures: $LOOM_UITEST_SHOTS"
+fi
 echo "report: $out/report.html"
 exit "$status"

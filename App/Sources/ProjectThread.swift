@@ -180,7 +180,7 @@ private struct ThreadBody: View {
                         .frame(maxWidth: Theme.contentWidth)
                         .padding(.horizontal, 12)
                         .padding(.bottom, 14)
-                        .frame(maxWidth: .infinity)
+                        .barWidthFloor()
                     }
             }
         }

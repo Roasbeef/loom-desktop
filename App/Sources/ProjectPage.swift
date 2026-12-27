@@ -65,8 +65,9 @@ struct ProjectPage: View {
         .navigationSubtitle(ProjectPlaces.card(project, work: model.projectWork(project)).waiting)
         .inspector(isPresented: $model.showsProjectPane) {
             ProjectSidePane(project: project)
-                // The smallest window has room for no more than this beside the sidebar.
-                .inspectorColumnWidth(min: 280, ideal: 400, max: 900)
+                // The pane does not give up width when the window narrows, so its opening width is
+                // one the smallest window has room for beside the sidebar and the composer.
+                .inspectorColumnWidth(min: 280, ideal: 290, max: 900)
         }
         .toolbar {
             ToolbarItem {
@@ -118,7 +119,7 @@ private struct ProjectConversation: View {
                 .frame(maxWidth: Theme.contentWidth)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
-                .frame(maxWidth: .infinity)
+                .barWidthFloor()
         }
     }
 

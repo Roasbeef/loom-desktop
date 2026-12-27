@@ -58,6 +58,8 @@ enum Theme {
     static let radius: CGFloat = 12
     static let radiusFloating: CGFloat = 16
     static let contentWidth: CGFloat = 740
+    /// The narrowest a bar over a transcript measures itself. See `barWidthFloor`.
+    static let barMinWidth: CGFloat = 200
 
     /// Four sizes of type: a page's title, a heading, what is read, and what is glanced at.
     /// Nothing a person reads is smaller than the last.
@@ -121,6 +123,14 @@ extension View {
     func inked() -> some View {
         foregroundStyle(Theme.ink, Theme.inkSoft, Theme.inkFaint)
             .background(Theme.canvas)
+    }
+
+    /// Stops a bar from being measured narrower than it is ever drawn. A split view finds a
+    /// column's smallest height by offering it no width, and a text in the bar that grows
+    /// downward then asks for a line to every character. The window cannot be that tall, so the
+    /// whole page was drawn past its top and bottom edges.
+    func barWidthFloor() -> some View {
+        frame(minWidth: Theme.barMinWidth, maxWidth: .infinity)
     }
 
     /// Keeps the open pane from changing by itself while a person writes in this field.
