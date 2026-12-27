@@ -475,7 +475,7 @@ def the_session_page_lifts_what_waits_and_dates_its_rows(c):
 
     # The transcript's rows carry the time the daemon recorded for them.
     texts = c.app.texts()
-    check(sum(1 for t in texts if len(t.strip()) == 5 and t.strip()[2] == ":" and t.strip().replace(":", "").isdigit()) >= 2, "rows should carry clock times in the gutter")
+    check(sum(1 for t in texts if len(t.strip()) == 5 and t.strip()[2] == ":" and t.strip().replace(":", "").isdigit()) >= 2, "rows should carry the time they were recorded")
 
     # An observer reads the rail and is offered no button.
     c.app.cmd("asrole observer")

@@ -528,9 +528,10 @@ def called(messages):
     ]
 
 
-def router_script(messages):
+def router_script(messages, tools):
     """The router accepts the first candidate it is offered. A post that holds "answer me" is
-    answered in words the first time, and accepted when it is offered again."""
+    answered in words the first time, and accepted when it is offered again. One that holds "ask
+    me" gets a question with two answers to pick from, on a daemon whose router can write first."""
     if messages and messages[-1].get("role") == "tool":
         yield from text_stream("Routed.")
         return
@@ -543,6 +544,13 @@ def router_script(messages):
     found = re.findall(r'"trigger":\s*"([^"]+)"', offered)
     if found and "answer me" in offered and "reply" not in called(messages):
         yield call(0, "reply", {"subject": found[0], "purpose": "answer", "text": "**Two** tickets are open. See [the site](javascript:alert)."})
+        yield chunk({}, "tool_calls")
+        return
+    if found and "ask me" in offered and "reply" not in called(messages):
+        if "say" in tools:
+            yield call(0, "say", {"purpose": "question", "text": "Which database should the retry log use?",
+                                  "options": ["SQLite, in the project's folder", "The Postgres you already run"]})
+        yield call(1 if "say" in tools else 0, "reply", {"subject": found[0], "purpose": "answer", "text": "One thing is yours to decide."})
         yield chunk({}, "tool_calls")
         return
     yield call(0, "route", {"items": [{"trigger": found[0] if found else "unknown", "action": "accept", "title": "Fix the retry loop"}]})
@@ -575,6 +583,14 @@ def worker_script(messages):
         if not names or names[-1] != "bash":
             yield from text_stream("Waiting for the answer.")
             return
+    elif "document then wait" in json.dumps(messages) and "bash" not in names:
+        # Two new documents, which a thread offers to read as pages.
+        yield call(0, "bash", {"command": (
+            "mkdir -p docs && printf '# Retry plan\\n\\nEach failed call waits **twice as long** as the last.\\n\\n"
+            "- Start at 200 ms\\n- Stop after five tries\\n' > docs/retry-plan.md && "
+            "printf '# Notes\\n\\nThe fetch loop has no jitter.\\n' > docs/retry-notes.md")})
+        yield chunk({}, "tool_calls")
+        return
     elif "edit then wait" in json.dumps(messages) and "bash" not in names:
         # An uncommitted change to a tracked file, so the ticket's Changes section has a
         # worktree diff to draw. The same question as every other worker follows it.
@@ -604,8 +620,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             tools = tool_names(request)
-            chosen = router_script if "route" in tools else worker_script if "project_report" in tools else script
-            for event in chosen(request.get("messages", [])):
+            messages = request.get("messages", [])
+            events = router_script(messages, tools) if "route" in tools else worker_script(messages) if "project_report" in tools else script(messages)
+            for event in events:
                 self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):

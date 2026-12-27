@@ -65,6 +65,14 @@ def open_ticket_thread(c, project_id, ticket):
     c.app.see(r"The worker asks|The check|Why it waits", 15)
 
 
+def control(c, name):
+    """Presses one of a thread's controls, which its card holds while it waits on a person and the header's button always does."""
+    if not c.app.enabled(name):
+        c.app.press("Thread Actions")
+        wait_for(lambda: c.app.enabled(name), 5, f"{name} among the thread's actions")
+    c.app.press(name)
+
+
 @scenario("PJ-01")
 def the_projects_entry_is_in_the_sidebar_before_any_project_exists(c):
     """A person with no project finds Projects in the sidebar, and New Project beside it."""
@@ -92,29 +100,29 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
     asked = wait_ticket(c, pid, "person/answer")
     check("Answer" in asked["actions"], f"the daemon lists answer: {asked}")
 
-    # The project's page lists the ticket by whose move it is and keeps the daemon's own
-    # stage word on the row. The router and what it declined are under Context.
+    # The project's page lists the ticket by whose move it is, with the question under its title.
+    # The router and the folder are under Context.
     c.app.cmd(f"projectpick {pid}")
-    c.app.see("^Needs you, [1-9]", 15)
-    c.app.see("Fix the retry loop, person/answer")
+    c.app.see("^Waiting on you, [1-9]", 15)
+    c.app.see("Fix the retry loop, Which database should")
     shoot(c, "projects-page-work")
     c.app.cmd("projectpane Context")
     c.app.see("Router running|Router saved", 15)
-    c.app.see("Not routed")
+    c.app.see("Folder")
     shoot(c, "projects-page-context")
-    c.app.cmd("projectpane Work")
+    c.app.cmd("projectpane threads")
     shown = c.app.snap()["projects"]
     entry = next(p for p in shown["projects"] if p["id"] == pid)
     check("person/answer" in entry["countWords"], f"the counts read in the daemon's words: {entry['countWords']}")
     check(entry["router"], "the project names its router session")
     work = {section["title"]: [row["id"] for row in section["rows"]] for section in entry["work"]}
-    check(f"ticket/{asked['id']}" in work.get("Needs you", []), f"a ticket that asks is under Needs you: {work}")
+    check(f"ticket/{asked['id']}" in work.get("Waiting on you", []), f"a ticket that asks is under Waiting on you: {work}")
 
     # The project's count and the sidebar's heading count the same thing.
     card = next(each for each in shown["cards"] if each["id"] == pid)
     check(card["needing"] >= 1, f"the card says that something waits: {card}")
     heading = next(s for s in c.app.snap()["sidebar"]["Project"] if s["project"] == pid)
-    waiting = next((section["count"] for section in entry["work"] if section["title"] == "Needs you"), 0)
+    waiting = next((section["count"] for section in entry["work"] if section["title"] == "Waiting on you"), 0)
     check(waiting == card["needing"], f"the page and the card agree: {waiting}, {card['needing']}")
     check(heading["needing"] == card["needing"], f"the heading and the card agree: {heading['needing']}, {card['needing']}")
 
@@ -173,14 +181,18 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
     check(not c.app.enabled("Publish"), "no Publish control is drawn for a ticket whose actions do not list it")
     shoot(c, "inbox-ticket-failed-check")
 
-    # The same pane is on the project's page, where it stays while the ticket's stage
-    # changes under it. Check Again is sent at once. Close asks once on a button that names it.
+    # On the project's page the ticket is a thread beside the conversation, and the failed check
+    # is a card over its reply box. Check Again is sent at once. Close asks once on a button that
+    # names it.
     c.app.cmd(f"projectpick {pid} {failed['id']}")
-    c.app.see("The check")
+    c.app.see(r"The check failed \(test\)")
+    c.app.press("Show the Check")
+    c.app.see(r"2 tests failed")
+    c.app.see("Post Request|What should the project do", 5)
     shoot(c, "projects-ticket-check")
     c.app.press("Check Again")
     c.app.see("Check started")
-    c.app.press("Close Ticket")
+    control(c, "Close Ticket")
     c.app.see("Accepts the work and ends the ticket")
     c.app.press("Confirm Close Ticket")
     wait_for(lambda: any(t["id"] == failed["id"] and t["stage"].startswith("ended/") for t in tickets(c, pid)), 30, "the ticket to end")
@@ -188,7 +200,7 @@ def a_project_is_made_work_is_posted_and_its_ticket_is_acted_on(c):
 
     # Stop ends the first ticket too, so a later scenario starts with nothing waiting.
     c.app.cmd(f"projectpick {pid} {asked['id']}")
-    c.app.press("Stop")
+    control(c, "Stop")
     c.app.press("Confirm Stop")
     wait_for(lambda: any(t["id"] == asked["id"] and t["stage"].startswith("ended/") for t in tickets(c, pid)), 30, "the first ticket to end")
 
@@ -251,10 +263,11 @@ def a_project_is_created_set_up_and_given_work(c):
     # The page's Context reads the settings back with where each value comes from.
     c.app.cmd(f"projectpick {pid}")
     c.app.cmd("projectpane Context")
+    c.app.press("Show Settings")
     c.app.see("set for this project")
     check(not c.app.enabled("Post Request"), "an empty request cannot be posted")
     shoot(c, "project-page-settings")
-    c.app.cmd("projectpane Work")
+    c.app.cmd("projectpane threads")
 
     # The composer posts a request, which the router turns into a ticket.
     c.app.cmd(f"projectfield post/{pid} fix the retry loop")
@@ -294,7 +307,10 @@ def a_tickets_changes_are_drawn_as_a_diff(c):
     edited = fresh("person/answer")
     known.add(edited["id"])
     c.app.cmd(f"projectpick {pid} {edited['id']}")
-    c.app.see("Changes")
+    c.app.see("Changes, 1 file", 30)
+    c.app.press("Changes, 1 file")
+    wait_for(lambda: c.app.snap()["projects"]["middle"].startswith("changes"), 5, "the changes over the page")
+    check(edited["id"] in c.app.snap()["projects"]["beside"], "the thread stays beside its changes")
     c.app.see("review-file/a.gleam|a.gleam", 30)
     c.app.see("Untrusted text from the worker. The daemon reports")
     shoot(c, "projects-ticket-diff")
@@ -303,11 +319,15 @@ def a_tickets_changes_are_drawn_as_a_diff(c):
     raw(c, "projects.post", {"project": pid, "request_id": "post-commit-2", "text": "commit then wait: add a retry log"})
     committed = fresh("person/check")
     c.app.cmd(f"projectpick {pid} {committed['id']}")
+    check(c.app.snap()["projects"]["middle"] == "conversation", "another thread's changes do not stay over the page")
+    c.app.see("Changes, 1 file", 30)
+    c.app.press("Changes, 1 file")
     c.app.see("review-file/retry.log|retry.log", 30)
+    c.app.press("Back to Conversation")
 
     for ticket in (edited, committed):
         c.app.cmd(f"projectpick {pid} {ticket['id']}")
-        c.app.press("Stop")
+        control(c, "Stop")
         c.app.press("Confirm Stop")
         wait_for(lambda: any(t["id"] == ticket["id"] and t["stage"].startswith("ended/") for t in tickets(c, pid)), 30, "the ticket to end")
 
@@ -480,3 +500,99 @@ def the_router_answers_on_the_projects_page_and_an_answered_request_becomes_work
     )
     c.app.see("needed you", 10)
     shoot(c, "project-talk-work")
+
+
+@scenario("PJ-17", "PJ-18")
+def a_thread_is_read_and_answered_beside_the_conversation(c):
+    """A thread opens beside the conversation, takes the page and gives it back, and its documents are read as pages."""
+    pid = project(c)
+    known = {t["id"] for t in tickets(c, pid)}
+    raw(c, "projects.post", {"project": pid, "request_id": "post-document", "text": "document then wait: plan the retries"})
+    made = wait_for(
+        lambda: next((t for t in tickets(c, pid) if t["id"] not in known and t["stage"] == "person/answer"), None),
+        TICKET_WAIT, "a ticket that asks",
+    )
+
+    def window():
+        shown = c.app.snap()["projects"]
+        return shown["middle"], shown["beside"]
+
+    # What the worker asks is over the project's composer before its thread is opened.
+    c.app.cmd(f"projectpick {pid}")
+    c.app.cmd("projectpane threads")
+    c.app.see("The worker asks", 15)
+    shoot(c, "project-dock")
+
+    # A click on the row opens the thread in the pane, and the conversation stays.
+    c.app.press("Fix the retry loop, Which database should the retry log use?")
+    wait_for(lambda: made["id"] in window()[1], 5, "the thread beside the conversation")
+    check(window()[0] == "conversation", f"the conversation stays: {window()}")
+    c.app.see("Answer in your own words|Answer text")
+    c.app.see("Document retry-plan.md", 30)
+    shoot(c, "project-thread")
+    c.app.press("Expand Thread")
+    check(window() == (f'thread("{made["id"]}")', "threads"), f"the thread has the page, beside the list: {window()}")
+    shoot(c, "project-thread-wide")
+    c.app.press("Collapse Thread")
+
+    # A document it wrote is a page to read, with the thread beside it and the next one a press away.
+    c.app.press("Document retry-plan.md")
+    c.app.see("Stop after five tries")
+    c.app.see("^[12] of 2$")
+    check(made["id"] in window()[1], f"the thread is beside its document: {window()}")
+    shoot(c, "project-document")
+    c.app.press("Previous Document" if c.app.enabled("Previous Document") else "Next Document")
+    c.app.see("The fetch loop has no jitter")
+    c.app.press("Back to Conversation")
+    check(window()[0] == "conversation", f"the conversation has the page again: {window()}")
+
+    # The answer goes to the worker's question, and Back returns to the list.
+    c.app.cmd(f"ticketdraft {pid} {made['id']} sqlite")
+    wait_for(lambda: c.app.enabled("Answer"), 5, "the Answer button to arm")
+    c.app.press("Answer")
+    wait_for(
+        lambda: next((t for t in tickets(c, pid) if t["id"] == made["id"] and t["question"] != made["question"]), None),
+        TICKET_WAIT, "the answered question to be replaced",
+    )
+    c.app.press("Back to Threads")
+    check(window() == ("conversation", "threads"), f"the list is back: {window()}")
+    c.app.cmd("projectpane search nothing-like-it")
+    c.app.see("No thread matches")
+    c.app.cmd("projectpane search")
+
+    c.app.cmd(f"projectpick {pid} {made['id']}")
+    control(c, "Stop")
+    c.app.press("Confirm Stop")
+    wait_for(lambda: any(t["id"] == made["id"] and t["stage"].startswith("ended/") for t in tickets(c, pid)), 30, "the ticket to end")
+    c.app.see("This thread was stopped")
+    shoot(c, "project-thread-ended")
+
+
+@scenario("PJ-19")
+def the_routers_question_is_answered_from_its_card(c):
+    """A question of the router's has a card with its answers. Skip puts it away, and a press on an answer sends it."""
+    from loomui import Unproven
+
+    pid = project(c)
+    c.app.cmd(f"projectpick {pid}")
+    raw(c, "projects.post", {"project": pid, "request_id": "post-ask", "text": "ask me: where should the retry log live?"})
+
+    def said(kind):
+        return [e for e in talk(c, pid)["entries"] if e["kind"] == kind]
+
+    wait_for(lambda: any("One thing is yours" in e["text"] for e in said("answer")), TICKET_WAIT, "the router's answer")
+    asked = next((e for e in said("message") if e["options"]), None)
+    if asked is None:
+        raise Unproven("the daemon's router has no say tool, which loom's protocol-change/146 added")
+    check(asked["want"] == "answer", f"the question stands: {asked}")
+    c.app.see("Answer A: SQLite, in the project's folder", 10)
+    shoot(c, "project-question")
+
+    c.app.press("Skip")
+    c.app.see("Show Suggested Answers")
+    c.app.press("Show Suggested Answers")
+    c.app.press("Answer B: The Postgres you already run")
+    wait_for(lambda: any(e["text"] == "The Postgres you already run" for e in said("post")), 30, "the answer as the person's own message")
+    wait_for(lambda: all(e["want"] != "answer" for e in said("message")), 30, "the question to be over")
+    c.app.not_see("Answer B:")
+    shoot(c, "project-question-answered")
