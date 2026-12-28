@@ -3,7 +3,7 @@ import Foundation
 import CoreServices
 #endif
 
-// A project's shared files (loom's protocol-change/150). The commands list them, pin them and
+// A project's shared files (loom's protocol-change/151). The commands list them, pin them and
 // bring back an old version. Contents are too large for a control message, so they go over
 // HTTP with the same credential.
 

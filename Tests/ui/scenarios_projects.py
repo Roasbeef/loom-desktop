@@ -646,7 +646,7 @@ def a_projects_files_are_added_pinned_and_kept(c):
     c.app.cmd(f"projectpick {pid}")
     c.app.cmd("projectpane context")
     if wait_for(lambda: (shelf(c, pid)["phase"] != "unread") and shelf(c, pid)["phase"], 15, "the files to be read") == "unsupported":
-        raise Unproven("the daemon keeps no files for a project, which loom's protocol-change/150 added")
+        raise Unproven("the daemon keeps no files for a project, which loom's protocol-change/151 added")
 
     brief = BASE / "brief.md"
     brief.write_text("# Brief\n\nRetry less.\n")
@@ -686,7 +686,7 @@ def a_threads_document_is_read_and_commented_on(c):
     pid = project(c)
     c.app.cmd(f"projectpick {pid}")
     if wait_for(lambda: (shelf(c, pid)["phase"] != "unread") and shelf(c, pid)["phase"], 15, "the files to be read") == "unsupported":
-        raise Unproven("the daemon keeps no files for a project, which loom's protocol-change/150 added")
+        raise Unproven("the daemon keeps no files for a project, which loom's protocol-change/151 added")
     known = {t["id"] for t in tickets(c, pid)}
     raw(c, "projects.post", {"project": pid, "request_id": "post-share", "text": "share a plan, commit then wait: plan the retries"})
     made = wait_for(

@@ -137,7 +137,7 @@ final class ProjectContractTests: XCTestCase {
         await control.close()
     }
 
-    /// protocol-change/150. What `FakeShelf` assumes of the commands, and what the two HTTP
+    /// protocol-change/151. What `FakeShelf` assumes of the commands, and what the two HTTP
     /// routes make of names and contents that are awkward in a URL or are not text.
     func testAProjectsFilesAreSavedReadAndKept() async throws {
         let running = try ContractDaemon.launch(port: 17762)
