@@ -22,10 +22,17 @@ import MissionKit
 /// What a person types is theirs until the daemon holds it. An accepted request empties the
 /// field only while the field still says what was sent.
 ///
+/// ## Reactions
+///
+/// A press on an emoji adds the person's mark, or takes it back when the entry as read shows
+/// it. The daemon takes a repeat as done, so a lost reply is safe to press again. One press
+/// per message and emoji is out at a time, and what the page shows is what was read, so the
+/// board is read again after a press that may have landed.
+///
 /// ## Flow
 ///
-/// `apply` → `submit` → `settle`, then `launched` for the other half and `offered` for a
-/// declined message that is queued again.
+/// `apply` → `submit` → `settle`, then `launched` for the other half, `offered` for a
+/// declined message that is queued again, and `press` → `reacted` for an emoji.
 public struct ProjectDesk: Sendable, Equatable {
     /// What the composer does with what is typed. Each half keeps its own text, so a change of
     /// mode never sends to one what was written for the other.
@@ -74,6 +81,9 @@ public struct ProjectDesk: Sendable, Equatable {
         /// Queue a message the router declined again.
         case offerAgain(trigger: String)
         case offered(trigger: String, Offer)
+        /// The person pressed an emoji on the entry at `line`, which showed these marks.
+        case press(line: Int, emoji: String, shown: [ProjectReaction])
+        case reacted(line: Int, emoji: String, ReactionAnswer)
     }
 
     /// What came of queueing a declined message again.
@@ -83,7 +93,29 @@ public struct ProjectDesk: Sendable, Equatable {
         case failed(words: String)
     }
 
+    /// What came of a press on an emoji.
+    public enum ReactionAnswer: Sendable, Equatable {
+        case done
+        case refused(code: String, message: String)
+        /// It never left, because no daemon was connected.
+        case notSent
+        /// No answer came, so the daemon may hold it.
+        case lost
+    }
+
+    /// One emoji on one entry, which is what a press is out for.
+    public struct ReactionKey: Sendable, Hashable {
+        public let line: Int
+        public let emoji: String
+
+        public init(line: Int, emoji: String) {
+            self.line = line
+            self.emoji = emoji
+        }
+    }
+
     public enum Effect: Sendable, Equatable {
+        case react(line: Int, emoji: String, ProjectReaction.Change)
         case post(id: String, text: String)
         /// The project's board has something new on it.
         case readBoard
@@ -107,6 +139,11 @@ public struct ProjectDesk: Sendable, Equatable {
     public private(set) var offering: Set<String> = []
     /// Why a declined message was not queued again, by its trigger.
     public private(set) var offerProblems: [String: String] = [:]
+
+    /// The presses on emoji that are out.
+    public private(set) var reacting: Set<ReactionKey> = []
+    /// Why a press on an entry did not take, by its line.
+    public private(set) var reactionProblems: [Int: String] = [:]
 
     /// The questions of the router's whose card the person put away.
     public private(set) var skipped: Set<String> = []
@@ -164,6 +201,13 @@ public struct ProjectDesk: Sendable, Equatable {
             return [.requeue(trigger: trigger)]
         case .offered(let trigger, let offer):
             return offered(trigger, offer)
+        case .press(let line, let emoji, let shown):
+            guard reacting.insert(ReactionKey(line: line, emoji: emoji)).inserted else { return [] }
+            reactionProblems[line] = nil
+            let isMine = shown.contains { $0.emoji == emoji && $0.isMine }
+            return [.react(line: line, emoji: emoji, isMine ? .remove : .add)]
+        case .reacted(let line, let emoji, let answer):
+            return reacted(ReactionKey(line: line, emoji: emoji), answer)
         }
         return []
     }
@@ -179,6 +223,25 @@ public struct ProjectDesk: Sendable, Equatable {
             offerProblems[trigger] = ProjectRule.requeueRefusal(code: code, message: message)
         case .failed(let words):
             offerProblems[trigger] = words
+        }
+        return []
+    }
+
+    private mutating func reacted(_ key: ReactionKey, _ answer: ReactionAnswer) -> [Effect] {
+        guard reacting.remove(key) != nil else { return [] }
+        switch answer {
+        case .done:
+            // The mark reaches the page with the next read of the conversation.
+            return [.readBoard]
+        case .refused(let code, let message):
+            reactionProblems[key.line] = ProjectTalkRule.reactionRefusal(code: code, message: message)
+        case .notSent:
+            reactionProblems[key.line] = ProjectTalkRule.reactionNotSent
+        case .lost:
+            reactionProblems[key.line] = ProjectTalkRule.reactionLost
+
+            // The daemon may hold it, and the conversation is where that shows.
+            return [.readBoard]
         }
         return []
     }

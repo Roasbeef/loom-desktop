@@ -93,6 +93,31 @@ public enum ProjectTalkRule {
         }
     }
 
+    /// The emoji the picker offers. The daemon takes any single one, and an entry shows
+    /// whatever it holds, so this only limits what is one click away.
+    public static let picker = ["👍", "👎", "❤️", "🎉", "😂", "👀", "✅", "🙏"]
+
+    /// Who left a mark, in words: the person as `You`, the router, or the thread's title for
+    /// its worker. A thread the board no longer holds is `a thread`.
+    public static func reactors(_ by: [String], title: (String) -> String?) -> String {
+        by.map { actor in
+            switch actor {
+            case ProjectReaction.owner: "You"
+            case ProjectReaction.router: "Router"
+            default: title(actor) ?? "a thread"
+            }
+        }.joined(separator: ", ")
+    }
+
+    /// Why the daemon did not take a press, in its words when it gave any.
+    public static func reactionRefusal(code: String, message: String) -> String {
+        if code == "unsupported" { return "This daemon does not take reactions yet." }
+        return message.isEmpty ? "The daemon refused the reaction (\(ProjectText.safe(code, limit: 32)))." : ProjectText.safe(message, limit: 600)
+    }
+
+    public static let reactionNotSent = "Not connected to the daemon. The reaction was not sent."
+    public static let reactionLost = "The daemon did not answer. It may hold the reaction."
+
     /// The letter that names the answer at `index`.
     public static func letter(_ index: Int) -> String {
         UnicodeScalar(UInt8(ascii: "A") + UInt8(clamping: min(max(index, 0), 25))).description

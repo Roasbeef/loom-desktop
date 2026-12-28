@@ -137,6 +137,38 @@ final class ProjectContractTests: XCTestCase {
         await control.close()
     }
 
+    /// protocol-change/152. What `FakeProjects` assumes of a reaction: a repeat is taken and
+    /// changes nothing, the entry says who left it, and a line nothing is at is refused.
+    func testAPostTakesAReactionAndGivesItBack() async throws {
+        let running = try ContractDaemon.launch(port: 17764)
+        defer { running.stop() }
+        let (host, control) = try await running.connect()
+        defer { Task { await host.stop() } }
+        try running.makeRepository()
+
+        let made = try await control.createProject(workspace: running.workspace.path, name: "loom")
+        _ = try await control.postToProject(made.project, requestID: "r-1", text: "hello")
+        let posted = try await control.projectConversation(made.project)
+        let line = try XCTUnwrap(posted.entries.first).seq
+        do {
+            try await control.reactInProject(made.project, line: line, emoji: "👍", change: .add)
+        } catch let error as LoomError where error.isUnknownCommand {
+            throw XCTSkip("this loomd does not serve projects.react")
+        }
+        try await control.reactInProject(made.project, line: line, emoji: "👍", change: .add)
+        let marked = try await control.projectConversation(made.project).entries.first { $0.seq == line }
+        XCTAssertEqual(marked?.reactions, [ProjectReaction(emoji: "👍", by: [ProjectReaction.owner])])
+
+        try await control.reactInProject(made.project, line: line, emoji: "👍", change: .remove)
+        try await control.reactInProject(made.project, line: line, emoji: "👍", change: .remove)
+        let cleared = try await control.projectConversation(made.project).entries.first { $0.seq == line }
+        XCTAssertEqual(cleared?.reactions, [])
+
+        await refused("bad_request") { try await control.reactInProject(made.project, line: 999_999, emoji: "👍", change: .add) }
+        await refused("bad_request") { try await control.reactInProject(made.project, line: line, emoji: "ok", change: .add) }
+        await control.close()
+    }
+
     /// protocol-change/151. What `FakeShelf` assumes of the commands, and what the two HTTP
     /// routes make of names and contents that are awkward in a URL or are not text.
     func testAProjectsFilesAreSavedReadAndKept() async throws {

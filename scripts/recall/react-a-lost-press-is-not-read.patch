@@ -1,0 +1,11 @@
+# test: ProjectReactionModelTests
+--- a/Sources/LoomCore/ProjectDesk.swift
++++ b/Sources/LoomCore/ProjectDesk.swift
+@@ -241,7 +241,6 @@
+             reactionProblems[key.line] = ProjectTalkRule.reactionLost
+ 
+             // The daemon may hold it, and the conversation is where that shows.
+-            return [.readBoard]
+         }
+         return []
+     }

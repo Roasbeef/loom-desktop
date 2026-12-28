@@ -69,6 +69,11 @@ public final class ProjectDeskHost {
             }
         case .open(let session):
             door.open(session)
+        case .react(let line, let emoji, let change):
+            Task {
+                let answer = await Self.react(project, line: line, emoji: emoji, change: change, control: door.control)
+                send(.reacted(line: line, emoji: emoji, answer), to: project, through: door)
+            }
         case .requeue(let trigger):
             Task {
                 let offer = await Self.requeue(project, trigger: trigger, control: door.control)
@@ -86,6 +91,20 @@ public final class ProjectDeskHost {
             return .refused(code: code, message: message)
         } catch {
             return .failed(words: error.localizedDescription)
+        }
+    }
+
+    private static func react(
+        _ project: String, line: Int, emoji: String, change: ProjectReaction.Change, control: ControlClient?
+    ) async -> ProjectDesk.ReactionAnswer {
+        guard let control else { return .notSent }
+        do {
+            try await control.reactInProject(project, line: line, emoji: emoji, change: change)
+            return .done
+        } catch LoomError.server(let code, let message, _) {
+            return .refused(code: code, message: message)
+        } catch {
+            return .lost
         }
     }
 

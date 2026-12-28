@@ -174,7 +174,7 @@ What does not:
 
 ## How a run works
 
-A **model** is one simulated subsystem: a `SimSpec` that builds a world around a production core value, executes one scripted step per seed byte, and checks rules after each step. There are fifteen: `LaneModel`, `SessionModel`, `DaemonModel`, `DispatchModel`, `AppCoreModel`, `ReadersModel`, `InsightsFeedModel`, `SessionInsightsModel`, `DispatchFormModel`, `ProjectDeskModel`, `ProjectCabinetModel`, `WorkBoardModel`, `VisitLineModel` and `CourierModel`. `Sim.run` (`Sim.swift:117`) drives any of them.
+A **model** is one simulated subsystem: a `SimSpec` that builds a world around a production core value, executes one scripted step per seed byte, and checks rules after each step. There are sixteen: `LaneModel`, `SessionModel`, `DaemonModel`, `DispatchModel`, `AppCoreModel`, `ReadersModel`, `InsightsFeedModel`, `SessionInsightsModel`, `DispatchFormModel`, `ProjectDeskModel`, `ProjectReactionModel`, `ProjectCabinetModel`, `WorkBoardModel`, `VisitLineModel` and `CourierModel`. `Sim.run` (`Sim.swift:117`) drives any of them.
 
 ### The seed
 
@@ -285,6 +285,10 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | J5 | What the page says of a request is true of the daemon, and a stale answer changes nothing. | `ProjectDeskModelTests` |
 | J6 | A session started on a project's page takes the window only while that page is shown. | `ProjectDeskModelTests` |
 | J7 | A project's page lists every ticket it read once, and its card counts them, past the board's one page too. | `ProjectDeskModelTests` |
+| J8 | One press on an emoji of a line is out at a time. | `ProjectReactionModelTests` |
+| J9 | A press asks for the opposite of what the page shows of the person's own mark, whoever else left the same emoji. | `ProjectReactionModelTests` |
+| J10 | The page says why exactly when a press did not certainly take, and reads again after one that may have. | `ProjectReactionModelTests` |
+| J11 | Once every press is answered and the conversation read, the page shows the marks the daemon holds. | `ProjectReactionModelTests` |
 | K1 | What is typed about a project is the person's until the daemon holds it or they put it back, and a field they did not touch shows what was read. | `ProjectCabinetModelTests` |
 | K2 | A save replaces someone else's change only after the form has said so, and the form says so of nothing else. | `ProjectCabinetModelTests` |
 | K3 | What the form says of a save is true of the daemon. | `ProjectCabinetModelTests` |
@@ -433,6 +437,10 @@ One bit per class, in the order of each model's `Fault` enum. An op whose class 
 | | 2 | promptLost | The first prompt is not acknowledged. |
 | | 3 | refused | The create is refused. |
 | `TraceReplayTests` (not a mask) | n/a | `duplicatePushes`, `swapPushes`, `dropStreams` | Applied to recorded `stream_delta` pushes. A reply is never touched. |
+| `ProjectReactionModel` | 0 | replyLost | The reply to a press is lost after the daemon applied it. |
+| `ProjectReactionModel` | 1 | requestLost | A press is lost before it arrives. |
+| `ProjectReactionModel` | 2 | refused | The daemon refuses a press. |
+| `ProjectReactionModel` | 3 | notSent | No daemon is connected. |
 | `ProjectDeskModel` | 0 | replyLost | The reply to a post is lost after the daemon applied it. |
 | | 1 | requestLost | A post is lost before it arrives. |
 | | 2 | refused | The daemon refuses a post, or a requeue. |
