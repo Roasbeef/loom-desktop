@@ -15,6 +15,10 @@ public enum SlashCommand: Sendable, Equatable {
     /// `/model` alone: list the catalogue.
     case models
     case model(String)
+    /// `/machine <name> <workspace>` lets the session's tools also run on a
+    /// second machine of the owner's, and `/machine off`, which is `nil`, takes it
+    /// away. The daemon refuses it from anyone but the owner.
+    case machine(Machine?)
     case effort(String)
     case profileShow
     /// `nil` is the configuration's default roles, which the person spells `default`.
@@ -44,6 +48,33 @@ public enum SlashCommand: Sendable, Equatable {
     /// A command that cannot be sent, with the sentence that says why. The words
     /// are worded here so the refusal names the number or the word that was wrong.
     case invalid(String)
+
+    /// An executor the daemon is paired with, and a workspace it has registered.
+    public struct Machine: Sendable, Equatable {
+        public var executor: String
+        public var workspace: String
+
+        public init(executor: String, workspace: String) {
+            self.executor = executor
+            self.workspace = workspace
+        }
+    }
+
+    /// The `set_config` body for `/machine`. It names no strand, because the
+    /// attachment belongs to the session, and `null` is how it is detached.
+    public static func machineBody(_ machine: Machine?) -> JSONValue {
+        let value: JSONValue = machine.map { ["executor": .string($0.executor), "workspace": .string($0.workspace)] } ?? .null
+        return ["config": ["machine": value]]
+    }
+
+    /// What the daemon's answer to `/machine` says is now attached.
+    public static func machineWords(_ reply: JSONValue) -> String {
+        let attached = reply["config"]?["machine"]
+        guard let executor = attached?["executor"]?.string, let workspace = attached?["workspace"]?.string else {
+            return "This session no longer works on a second machine."
+        }
+        return "This session can now also work on \(executor), in \(workspace)."
+    }
 
     public enum BtwAction: Sendable, Equatable {
         case read, refresh, clear, cancel
@@ -93,6 +124,7 @@ public enum SlashCommand: Sendable, Equatable {
         }
 
         switch name {
+        case "machine": return machine(rest)
         case "model": return rest.isEmpty ? .models : .model(rest)
         case "models": return .models
         case "effort": return required { .effort($0) }
@@ -113,6 +145,13 @@ public enum SlashCommand: Sendable, Equatable {
         case "clear": return .clear
         default: return .invalid("Unknown command /\(name).")
         }
+    }
+
+    private static func machine(_ rest: String) -> SlashCommand {
+        let words = rest.split(whereSeparator: \.isWhitespace).map(String.init)
+        if words == ["off"] { return .machine(nil) }
+        guard words.count == 2 else { return .invalid("/machine takes a machine and a workspace, or off.") }
+        return .machine(Machine(executor: words[0], workspace: words[1]))
     }
 
     private static func profile(_ rest: String) -> SlashCommand {
@@ -234,6 +273,7 @@ public enum SlashCommand: Sendable, Equatable {
         ("/model", "choose a model", true),
         ("/effort", "set the reasoning level", true),
         ("/profile", "show or switch the model profile", true),
+        ("/machine", "also work on another of your machines", true),
         ("/compact", "compact this conversation", false),
         ("/queue", "run after the current turn", true),
         ("/steer", "redirect the current turn", true),

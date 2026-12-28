@@ -241,6 +241,9 @@ final class ComposerModel {
                 case .model(let model):
                     _ = try await controller.request("set_config", body: ["strand": .string(strand), "config": ["model_name": .string(model)]])
                     say("\(name) now uses \(model).")
+                case .machine(let machine):
+                    let reply = try await controller.request("set_config", body: SlashCommand.machineBody(machine))
+                    say(SlashCommand.machineWords(reply.body))
                 case .effort(let level):
                     _ = try await controller.request("set_config", body: ["strand": .string(strand), "config": ["thinking_level": .string(level)]])
                     say("Reasoning for \(name) is \(level).")

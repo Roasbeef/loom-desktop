@@ -161,6 +161,7 @@ This inventory lists what a person can do or see in Loom's web UI and says what 
 | CO-38 | `/peek <child>`, `/peek close` | sv:command.gleam:547 | `child_history` | code (ComposerModel handles typed /peek and /peek close; the cluster has one orchestrator, so no remote child exists to read) | 2 |
 | CO-39 | `/clear`, clears this client's transcript | sv:command.gleam:560 | local | yes (SessionController.clearTranscript hides rows through the newest sequence; the session keeps them) | 3 |
 | CO-40 | Skill slash command as a prompt | sv:command.gleam:897 | `prompt` | no (the web page loads no skill list and refuses these as unknown, and the app refuses them the same way, so there is nothing to carry over) | 3 |
+| CO-41 | `/machine <name> <workspace>`, `/machine off` | sv:command.gleam:592 | `set_config` `machine` | code (SlashCommand.machine, unit tested; no scenario, because the dev cluster has no executor to attach) | 2 |
 | CM-12 | New line in the draft with Shift-Return or Option-Return; Return alone still sends | wc:composer_rule.gleam:286 | local | yes (ComposerViews.swift inserts the line at the caret in the field's editor; shift_return_adds_a_line_and_return_sends) | 2 |
 
 ## Approvals
