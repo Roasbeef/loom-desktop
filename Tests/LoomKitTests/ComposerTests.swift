@@ -21,6 +21,27 @@ final class SlashCommandTests: XCTestCase {
         XCTAssertEqual(SlashCommand.parse("/frobnicate x"), .invalid("Unknown command /frobnicate."))
     }
 
+    func testMachineTakesANameAndAWorkspaceOrOff() {
+        let mac = SlashCommand.Machine(executor: "mac", workspace: "loom")
+        XCTAssertEqual(SlashCommand.parse("/machine mac  loom"), .machine(mac))
+        XCTAssertEqual(SlashCommand.parse("/machine off"), .machine(nil))
+        let refusal = SlashCommand.invalid("/machine takes a machine and a workspace, or off.")
+        XCTAssertEqual(SlashCommand.parse("/machine"), refusal)
+        XCTAssertEqual(SlashCommand.parse("/machine mac"), refusal)
+        XCTAssertEqual(SlashCommand.parse("/machine mac loom extra"), refusal)
+
+        XCTAssertEqual(SlashCommand.machineBody(mac), ["config": ["machine": ["executor": "mac", "workspace": "loom"]]])
+        XCTAssertEqual(SlashCommand.machineBody(nil), ["config": ["machine": .null]])
+        XCTAssertEqual(
+            SlashCommand.machineWords(["mode": "config", "config": ["machine": ["executor": "mac", "workspace": "loom"]]]),
+            "This session can now also work on mac, in loom."
+        )
+        XCTAssertEqual(
+            SlashCommand.machineWords(["mode": "config", "config": ["machine": .null]]),
+            "This session no longer works on a second machine."
+        )
+    }
+
     func testProfileDefaultIsNil() {
         XCTAssertEqual(SlashCommand.parse("/profile"), .profileShow)
         XCTAssertEqual(SlashCommand.parse("/profile default"), .profileSelect(nil))
