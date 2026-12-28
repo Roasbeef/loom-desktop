@@ -576,6 +576,9 @@ def a_thread_is_read_and_answered_beside_the_conversation(c):
     c.app.see("The fetch loop has no jitter")
     c.app.press("Close Viewer")
     check(viewer(c)["item"] == "" and window()[0] == "conversation" and made["id"] in window()[1], f"the page is as it was: {window()}")
+    c.app.press("Document retry-plan.md")
+    c.app.see("Stop after five tries")
+    escape_closes(c, "a thread's own document")
 
     # The answer goes to the worker's question, and Back returns to the list.
     c.app.cmd(f"ticketdraft {pid} {made['id']} sqlite")
@@ -637,6 +640,12 @@ def viewer(c):
     return c.app.snap()["projects"]["viewer"]
 
 
+def escape_closes(c, what):
+    """Presses Escape, which closes what is read over the window."""
+    c.app.key("escape")
+    wait_for(lambda: viewer(c)["item"] == "", 5, f"Escape to close {what}")
+
+
 def png(width, height):
     """A picture of one colour with a darker band, so that a capture shows which way up it is."""
     import struct
@@ -673,11 +682,35 @@ def a_picture_is_read_over_the_window_with_the_chat_beside_it(c):
         fits_the_window(c, "Zoom In", "Fit Image", "Save to This Mac", "Hide Chat", "Close Viewer", "Request text")
         shoot(c, f"viewer-picture{suffix}")
 
+    for look in ("dark", "light"):
+        c.app.appearance(look)
+        shoot(c, f"viewer-picture-{look}")
+
+    # Escape gives the page back, from a view just opened and from its reply box.
+    escape_closes(c, "a picture")
+    c.app.press("File mock.png")
+    c.app.see("^Image, image/png", 10)
+    c.app.focus("Request text")
+    escape_closes(c, "a picture, from the reply box")
+    c.app.press("File mock.png")
+    c.app.see("^Image, image/png", 10)
+
     c.app.press("Zoom In")
     c.app.press("Zoom In")
     check(viewer(c)["zoom"] == 2, f"two steps closer: {viewer(c)}")
     c.app.press("Hide Chat")
     shoot(c, "viewer-picture-zoomed")
+    escape_closes(c, "a picture with the chat hidden after zooming")
+    c.app.press("File mock.png")
+    c.app.see("^Image, image/png", 10)
+    c.app.focus("Request text")
+    c.app.press("Hide Chat")
+    escape_closes(c, "a picture whose reply box was hidden")
+    c.app.press("File mock.png")
+    c.app.see("^Image, image/png", 10)
+    c.app.press("Zoom In")
+    c.app.press("Zoom In")
+    c.app.press("Hide Chat")
 
     # The next file is a text. It opens without the chat, which the person hid.
     c.app.press("Next File" if c.app.enabled("Next File") else "Previous File")
@@ -731,10 +764,13 @@ def a_projects_files_are_added_pinned_and_kept(c):
     brief.write_text("# Brief\n\nRetry five times.\n")
     c.app.cmd(f"projectfile add {brief}")
     c.app.see("Retry five times", 15)
+    # The versions are on the file's row in the context, which the view covers.
+    c.app.press("Close Viewer")
     c.app.cmd("projectfile versions brief.md")
     wait_for(lambda: len(shelf(c, pid)["versions"]) == 2, 10, "both versions")
     shoot(c, "project-file-versions")
     c.app.press("Restore")
+    c.app.press("File brief.md")
     c.app.see("Retry less", 15)
 
     c.app.cmd("projectfile remove brief.md")
@@ -764,12 +800,22 @@ def a_threads_document_is_read_and_commented_on(c):
     c.app.see("Documents, 1")
     shoot(c, "project-documents")
     c.app.cmd(f"projectpick {pid} {made['id']}")
+    # The conversation and the list of threads have cards of the same name, so the thread takes
+    # the page and the context is beside it, which leaves the thread's own card.
+    c.app.press("Expand Thread")
+    c.app.cmd("projectpane context")
     c.app.press("Open plans/retry.md, new" if c.app.enabled("Open plans/retry.md, new") else "Open plans/retry.md")
     c.app.see("Stop after five tries", 10)
 
     check(made["id"] in viewer(c)["chat"], f"the thread is beside the document: {viewer(c)}")
     fits_the_window(c, "Copy file", "Save to This Mac", "Hide Chat", "Close Viewer")
     shoot(c, "project-file")
+    for width, height, suffix in ((880, 700, "-880"), (1400, 900, "")):
+        c.app.resize(width, height)
+        for look in ("dark", "light"):
+            c.app.appearance(look)
+            shoot(c, f"viewer-document-{look}{suffix}")
+    c.app.resize(1280, 820)
 
     # A passage is picked, and what is typed about it stays when something else is selected to copy.
     check(c.app.cmd("projectcomment pick twice as long") == "ok", "the passage is on the page")
@@ -781,6 +827,12 @@ def a_threads_document_is_read_and_commented_on(c):
     for look in ("dark", "light"):
         c.app.appearance(look)
         shoot(c, f"project-comment-{look}")
+
+    # Escape closes the box first, and keeps what it holds.
+    c.app.key("escape")
+    wait_for(lambda: comments(c, pid)["open"] == "", 5, "Escape to close the comment box")
+    check(viewer(c)["item"] != "", f"the document stays: {viewer(c)}")
+    check(c.app.cmd("projectcomment pick twice as long") == "ok", "the passage is on the page")
     c.app.press("Close Comment")
     check(c.app.cmd("projectcomment pick Start at 200") == "ok", "the other passage is on the page")
     check(comments(c, pid)["text"] == "Cap the wait at ten seconds.", f"closing kept the words: {comments(c, pid)}")
@@ -791,7 +843,7 @@ def a_threads_document_is_read_and_commented_on(c):
     c.app.see("My comment on", 20)
     shoot(c, "project-comment-sent")
     c.app.press("Dismiss Comment")
-    c.app.press("Close Viewer")
+    escape_closes(c, "a shared document")
     c.app.cmd(f"projectpick {pid} {made['id']}")
     control(c, "Stop")
     c.app.press("Confirm Stop")
