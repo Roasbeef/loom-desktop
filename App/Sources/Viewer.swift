@@ -28,6 +28,19 @@ struct ViewerOverlay: View {
     @Environment(AppModel.self) private var model
     let shown: ProjectViewer.Shown
 
+    /// Escape reaches a view through whatever has the keyboard. The page under this one is
+    /// disabled and gives it up, so this takes it, or nothing would hear the key.
+    @FocusState private var hasKeyboard: Bool
+
+    /// The project whose comment box is open over what is read, if one is.
+    private var commenting: String? {
+        let project: String? = switch shown.item {
+        case .file(let project, _), .document(let project, _, _): project
+        case .picture: nil
+        }
+        return project.flatMap { model.projectRemarks.remarks($0).open == nil ? nil : $0 }
+    }
+
     var body: some View {
         GeometryReader { room in
             ZStack {
@@ -52,7 +65,18 @@ struct ViewerOverlay: View {
                 .padding(12)
             }
         }
-        .onExitCommand { model.look(.close) }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($hasKeyboard)
+        .defaultFocus($hasKeyboard, true)
+        .onAppear { hasKeyboard = true }
+        // A reply box or a comment box that goes away takes the keyboard with it.
+        .onChange(of: shown.isChatOpen) { _, isOpen in if !isOpen { hasKeyboard = true } }
+        .onChange(of: commenting) { _, open in if open == nil { hasKeyboard = true } }
+        // A comment box is closed before what it is written about, wherever the keyboard is.
+        .onExitCommand {
+            if let commenting { model.tellRemarks(commenting, .close) } else { model.look(.close) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("viewer")
     }
