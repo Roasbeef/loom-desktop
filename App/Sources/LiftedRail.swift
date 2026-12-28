@@ -377,27 +377,55 @@ struct StreamHead: View {
     }
 }
 
-// MARK: The gutter
+// MARK: The time of a row
 
-/// A row of the transcript with its clock time in the gutter, in the local zone.
-/// The time is worded once from the row's own record time, which the daemon wrote,
-/// and a row that carries none leaves the gutter empty so the text keeps its place.
-struct GutterRow<Content: View>: View {
-    /// The gutter's width, which the reading column adds to its own so the text
-    /// keeps the width it had before there was a gutter.
-    static var width: CGFloat { 44 }
-
+/// A row of a conversation, with the time it was recorded, which the daemon wrote. The time is
+/// not drawn in a column of its own: it is said beside the row's controls while the pointer is
+/// over the row, and always to a screen reader.
+struct TimedRow<Content: View>: View {
     let at: Int?
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(at.map { ClockTime.words($0) } ?? "")
-                .font(Theme.meta)
-                .foregroundStyle(.tertiary)
-                .frame(width: Self.width, alignment: .leading)
-                .accessibilityHidden(at == nil)
-            content
-        }
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.rowTime, at)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(at.map { ClockTime.words($0) } ?? "")
     }
+}
+
+/// What a message offers while the pointer is over it: when it was said, and a copy of it.
+struct MessageTools: View {
+    let text: String
+    let label: String
+    let isShown: Bool
+    @Environment(\.rowTime) private var at
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let at {
+                Text(ClockTime.words(at)).font(Theme.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            CopyButton(text: text, label: label)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Theme.canvas, in: .rect(cornerRadius: Theme.radiusInner))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .fixedSize()
+        .opacity(isShown ? 1 : 0)
+    }
+}
+
+/// Where a conversation is drawn: on a page of its own, or in the pane beside one.
+enum ConversationPlace {
+    case page, pane
+
+    var inset: CGFloat { self == .page ? 28 : 16 }
+}
+
+extension EnvironmentValues {
+    @Entry var rowTime: Int?
+    @Entry var conversationPlace = ConversationPlace.page
 }

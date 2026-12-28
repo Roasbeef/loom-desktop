@@ -1,0 +1,11 @@
+# test: ProjectShelfModelTests
+--- a/Sources/LoomCore/ProjectShelf.swift
++++ b/Sources/LoomCore/ProjectShelf.swift
+@@ -303,6 +303,7 @@ public struct ProjectShelf: Sendable, Equatable {
+                     isStale = true
+                     return []
+                 }
++                files = gathered
+                 out = next
+                 return [.read(after: next)]
+             }

@@ -1,0 +1,12 @@
+# test: ProjectWindowModelTests
+--- a/Sources/LoomCore/ProjectWindow.swift
++++ b/Sources/LoomCore/ProjectWindow.swift
+@@ -153,7 +153,7 @@ public struct ProjectWindow: Sendable, Equatable {
+             wide = nil
+         }
+         selection = next
+-        if ticket == nil, file == nil { wide = nil }
++        if ticket == nil { wide = nil }
+     }
+ 
+     private mutating func showThreads() {

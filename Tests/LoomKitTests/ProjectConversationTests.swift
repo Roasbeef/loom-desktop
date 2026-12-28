@@ -27,6 +27,15 @@ final class ProjectConversationTests: XCTestCase {
         ])
     }
 
+    func testAWaitingRequestSaysHowLong() {
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: 1_000, now: 14_900), "Waiting for the router \u{00B7} 13s")
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: 0, now: 125_000), "Waiting for the router \u{00B7} 2m 5s")
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: 0, now: 3_720_000), "Waiting for the router \u{00B7} 1h 2m")
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: 9_000, now: 1_000), "Waiting for the router", "the clocks disagree")
+        XCTAssertEqual(ProjectTalkRule.waitingWords(since: nil, now: 1), "Waiting for the router")
+        XCTAssertEqual((0..<4).map(ProjectTalkRule.letter), ["A", "B", "C", "D"])
+    }
+
     private func message(asks: Bool, open: Bool, options: [JSONValue]) throws -> ProjectTalkMessage {
         let entry = try XCTUnwrap(ProjectTalkEntry([
             "kind": "message", "seq": 93, "at_ms": 5, "id": "say-93", "ticket": .null, "title": .null,
@@ -47,12 +56,10 @@ final class ProjectConversationTests: XCTestCase {
         XCTAssertNil(ProjectTalkEntry(["kind": "message", "seq": 1, "text": "x"]), "a message with no id names nothing")
     }
 
-    func testASuggestedAnswerReplacesNothingThePersonWrote() throws {
-        let asked = try message(asks: true, open: true, options: ["Ship it", "Wait"])
-        XCTAssertEqual(ProjectTalkRule.answers(asked, over: ""), ["Ship it", "Wait"])
-        XCTAssertEqual(ProjectTalkRule.answers(asked, over: "Wait"), ["Ship it", "Wait"])
-        XCTAssertEqual(ProjectTalkRule.answers(asked, over: "Wait, not yet"), [])
-        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: true, open: false, options: ["Yes"]), over: ""), [])
+    func testOnlyAnOpenQuestionOffersItsAnswers() throws {
+        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: true, open: true, options: ["Ship it", "Wait"])), ["Ship it", "Wait"])
+        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: true, open: false, options: ["Yes"])), [])
+        XCTAssertEqual(ProjectTalkRule.answers(try message(asks: false, open: false, options: ["Yes"])), [])
     }
 
     func testTheNewLineSkipsWhatThePersonWrote() throws {
@@ -61,6 +68,15 @@ final class ProjectConversationTests: XCTestCase {
         XCTAssertEqual(ProjectTalkRule.firstNew(in: entries, since: 1_767_312_009_000), "88/ticket/t-r-5")
         XCTAssertNil(ProjectTalkRule.firstNew(in: entries, since: 1_767_312_600_000))
         XCTAssertNil(ProjectTalkRule.firstNew(in: Array(entries.dropFirst()), since: 0), "a line above everything says nothing")
+    }
+
+    func testWhatAThreadMadeGoesUnderTheLastWordOnIt() throws {
+        let entries = try [
+            ["kind": "post", "seq": 1, "at_ms": 1, "trigger": "r-1", "outcome": "ticket", "ticket": "t1", "text": "a", "truncated": .bool(false)],
+            ["kind": "post", "seq": 2, "at_ms": 2, "trigger": "r-2", "outcome": "ticket", "ticket": "t2", "text": "b", "truncated": .bool(false)],
+            ["kind": "ticket", "seq": 3, "at_ms": 3, "ticket": "t1", "title": "A", "change": "needs_person", "stage": "person/review"],
+        ].map { (value: JSONValue) in try XCTUnwrap(ProjectTalkEntry(value)) }
+        XCTAssertEqual(ProjectTalkRule.lastWords(entries), [entries[1].id: "t2", entries[2].id: "t1"])
     }
 
     func testOnlyARequestTheDaemonTakesBackIsOfferedAgain() {

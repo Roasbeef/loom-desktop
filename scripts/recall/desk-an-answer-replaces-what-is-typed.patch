@@ -1,0 +1,13 @@
+# test: ProjectDeskModelTests
+--- a/Sources/LoomCore/ProjectDesk.swift
++++ b/Sources/LoomCore/ProjectDesk.swift
+@@ -143,7 +143,8 @@
+         case .submit:
+             return send(text)
+         case .choose(let answer):
+-            return send(answer)
++            text = answer
++            return send(text)
+         case .skip(let question, let isSkipped):
+             if isSkipped { skipped.insert(question) } else { skipped.remove(question) }
+         case .answered(let id, let answer):

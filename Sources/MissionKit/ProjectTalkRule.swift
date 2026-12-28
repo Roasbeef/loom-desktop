@@ -51,6 +51,53 @@ public enum ProjectTalkRule {
         }
     }
 
+    /// The last entry that tells of each ticket, by the entry's id. It is where the page shows
+    /// what the ticket's thread made, once and beside its newest news.
+    public static func lastWords(_ entries: [ProjectTalkEntry]) -> [ProjectTalkEntry.ID: String] {
+        var last: [String: ProjectTalkEntry.ID] = [:]
+        for entry in entries {
+            switch entry.kind {
+            case .post(_, _, _, _, let ticket?), .ticket(let ticket, _, _, _): last[ticket] = entry.id
+            case .message(let message): if let ticket = message.ticket { last[ticket] = entry.id }
+            case .post, .answer: break
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: last.map { ($0.value, $0.key) })
+    }
+
+    /// What a request that waits says, with how long it has waited. The router reads one message
+    /// at a time and says nothing of what it is doing, so the time is all there is to tell.
+    public static func waitingWords(since: Int?, now: Int) -> String {
+        guard let since, now >= since else { return "Waiting for the router" }
+        let seconds = (now - since) / 1000
+        let length = switch seconds {
+        case ..<60: "\(seconds)s"
+        case ..<3600: "\(seconds / 60)m \(seconds % 60)s"
+        default: "\(seconds / 3600)h \(seconds % 3600 / 60)m"
+        }
+        return "Waiting for the router \u{00B7} \(length)"
+    }
+
+    /// What a thread that changed says under its title.
+    public static func changeWords(_ stage: ProjectStage) -> String {
+        guard case .ended(let outcome) = stage else {
+            let words = ProjectRule.gloss(stage)
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
+        switch outcome {
+        case "merged": return "Merged"
+        case "closed": return "Closed"
+        case "abandoned": return "Abandoned"
+        case "stopped": return "Stopped"
+        default: return outcome
+        }
+    }
+
+    /// The letter that names the answer at `index`.
+    public static func letter(_ index: Int) -> String {
+        UnicodeScalar(UInt8(ascii: "A") + UInt8(clamping: min(max(index, 0), 25))).description
+    }
+
     /// Who a message of the router's is from, and whether it waits for the person.
     public static func heading(_ want: ProjectTalkMessage.Want) -> String {
         switch want {
@@ -59,12 +106,10 @@ public enum ProjectTalkRule {
         }
     }
 
-    /// The answers of a question that can be put into the composer over what is typed there. An
-    /// answered question offers none, and nothing the person wrote is replaced: only an empty
-    /// composer, or one that holds another of these answers, takes one.
-    public static func answers(_ message: ProjectTalkMessage, over typed: String) -> [String] {
-        guard message.want == .answer, typed.isEmpty || message.options.contains(typed) else { return [] }
-        return message.options
+    /// The answers a question of the router's offers as buttons. A question that is over offers
+    /// none, because the words would then be a new request and not its answer.
+    public static func answers(_ message: ProjectTalkMessage) -> [String] {
+        message.want == .answer ? message.options : []
     }
 
     /// The first entry that arrived since a person was last here, or nil when none did or all

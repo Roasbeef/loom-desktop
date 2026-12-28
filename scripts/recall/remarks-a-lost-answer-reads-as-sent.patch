@@ -1,0 +1,12 @@
+# test: ProjectRemarksModelTests
+--- a/Sources/LoomCore/ProjectRemarks.swift
++++ b/Sources/LoomCore/ProjectRemarks.swift
+@@ -178,7 +178,7 @@
+             remarks[index].state = .sent
+         case .lost:
+             remarks[index].isInDoubt = true
+-            remarks[index].state = .unsure(lost)
++            remarks[index].state = .sent
+         case .refused(let words):
+             remarks[index].state = remarks[index].isInDoubt ? .unsure(lost) : .refused(words)
+         case .notSent:

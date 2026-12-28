@@ -25,7 +25,7 @@ struct ProjectComposer: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 9)
-        .glassEffect(.regular, in: .rect(cornerRadius: Theme.radiusFloating))
+        .surface(fill: Theme.raised, radius: Theme.radiusFloating)
     }
 
     private var modePicker: some View {
@@ -244,7 +244,7 @@ struct ProjectSettingsView: View {
     private var daemon: DaemonConnection? { model.daemon(holdingProject: project) }
 
     var body: some View {
-        PaneSection("Settings") {
+        VStack(alignment: .leading, spacing: 8) {
             if let read {
                 form(read)
             } else {

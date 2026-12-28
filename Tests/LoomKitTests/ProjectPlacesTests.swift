@@ -123,13 +123,13 @@ final class ProjectPlacesTests: XCTestCase {
         XCTAssertEqual(ids[.ended], ["ticket/done"])
     }
 
-    func testAWaitingWorkerOrRouterOpensItsSession() {
+    func testAWaitingWorkerIsReadInItsThreadAndARouterInItsSession() {
         let state = project([ticket("run", "working", session: "w"), ticket("ask", "person/answer", session: "w2")])
         let first = work(state, [], needing: ["w", "w2", "router"]).first
         XCTAssertEqual(first?.group, .needsYou)
         XCTAssertEqual(
-            first.map { Set($0.items.map(\.target)) }, [.session("w"), .ticket("ask"), .session("router")],
-            "an approval is decided in the session, and a ticket's own question in the ticket"
+            first.map { Set($0.items.map(\.target)) }, [.ticket("run"), .ticket("ask"), .session("router")],
+            "a worker's approval is drawn in its thread, and the router has none"
         )
         XCTAssertEqual(work(project(), [], needing: []), [], "a router that waits on nothing is no row")
     }
@@ -156,17 +156,15 @@ final class ProjectPlacesTests: XCTestCase {
 
     // MARK: The page
 
-    func testTheMiddleIsTheTicketThenTheConversationThenTheWelcome() {
+    func testTheMiddleIsTheConversationThenTheWelcome() {
         let running = record("r", extra: ["standing": ["kind": "router", "project": "p1"]])
         let saved = record("r", state: ["state": "saved"], extra: ["standing": ["kind": "router", "project": "p1"]])
-        let page = ProjectSelection.project("p1")
-        XCTAssertEqual(ProjectPlaces.middle(selection: .ticket(project: "p1", ticket: "t"), talk: .entries, router: running, hasWords: true), .ticket("t"))
-        XCTAssertEqual(ProjectPlaces.middle(selection: page, talk: .unserved, router: running, hasWords: true), .transcript)
-        XCTAssertEqual(ProjectPlaces.middle(selection: page, talk: .entries, router: running, hasWords: true), .talk)
-        XCTAssertEqual(ProjectPlaces.middle(selection: page, talk: .empty, router: running, hasWords: true), .welcome(savedRouter: nil))
-        XCTAssertEqual(ProjectPlaces.middle(selection: page, talk: .unread(problem: "no"), router: running, hasWords: false), .reading(problem: "no"))
-        XCTAssertEqual(ProjectPlaces.middle(selection: page, talk: .unserved, router: running, hasWords: false), .welcome(savedRouter: nil))
-        XCTAssertEqual(ProjectPlaces.middle(selection: page, talk: .unserved, router: saved, hasWords: false), .welcome(savedRouter: "r"))
+        XCTAssertEqual(ProjectPlaces.middle(talk: .unserved, router: running, hasWords: true), .transcript)
+        XCTAssertEqual(ProjectPlaces.middle(talk: .entries, router: running, hasWords: true), .talk)
+        XCTAssertEqual(ProjectPlaces.middle(talk: .empty, router: running, hasWords: true), .welcome(savedRouter: nil))
+        XCTAssertEqual(ProjectPlaces.middle(talk: .unread(problem: "no"), router: running, hasWords: false), .reading(problem: "no"))
+        XCTAssertEqual(ProjectPlaces.middle(talk: .unserved, router: running, hasWords: false), .welcome(savedRouter: nil))
+        XCTAssertEqual(ProjectPlaces.middle(talk: .unserved, router: saved, hasWords: false), .welcome(savedRouter: "r"))
         XCTAssertEqual(ProjectPlaces.lane(router: running, talk: .unserved), "r")
         XCTAssertNil(ProjectPlaces.lane(router: running, talk: .entries), "the conversation is read without the router's session")
         XCTAssertNil(ProjectPlaces.lane(router: saved, talk: .unserved), "opening a saved router takes a slot, which is the owner's choice")

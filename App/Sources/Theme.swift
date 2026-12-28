@@ -12,28 +12,32 @@ import SwiftUI
 ///
 /// ## Colour
 ///
-/// Two colours ask for something. Amber means a person owes it a decision, an answer or a
-/// read, and red means it failed or is down. Teal marks an agent at work, which asks for
-/// nothing and so is the calmest of the three. Blue is only what a person can press or did
-/// themselves: a link, the button that sends, the selected row, their own words. Green and
-/// red fills appear only in diffs. A shape or a word always says the same thing as the colour.
+/// The page is a neutral grey, near white or near black, so the only colours on it mean
+/// something. Two of them ask for something: amber means a person owes it a decision, an answer
+/// or a read, and red means it failed or is down. Teal marks an agent at work, which asks for
+/// nothing and so is the calmest of the three. Blue is a link, and a faint blue is behind a
+/// person's own words. Clay fills the one button a surface leads with, and nothing else. Green
+/// and red fills appear only in diffs. A shape or a word always says the same thing as the
+/// colour.
 ///
 /// Every text colour holds a contrast of 4.5 to 1 or more on each surface it is drawn on, in
-/// both appearances. The greys lean blue, so they sit with the blue of the accent.
+/// both appearances.
 enum Theme {
     // Surfaces, from the page up.
-    static let canvas = adaptive(light: 0xFFFFFF, dark: 0x16181D)
+    static let canvas = adaptive(light: 0xFFFFFF, dark: 0x191919)
     /// A card, a quote or a code block on the canvas.
-    static let tint = adaptive(light: 0xF4F6F9, dark: 0x21252D)
+    static let tint = adaptive(light: 0xF6F6F5, dark: 0x212121)
     /// A chip, a tile, or a row under the pointer.
-    static let tintStrong = adaptive(light: 0xE8ECF3, dark: 0x2C313C)
-    static let selection = adaptive(light: 0xDCE4F5, dark: 0x2B3346)
-    static let hairline = adaptive(light: 0xD6DBE3, dark: 0x323844)
+    static let tintStrong = adaptive(light: 0xEBEBE9, dark: 0x2C2C2C)
+    /// What stands over the conversation: the reply box, and a card that asks.
+    static let raised = adaptive(light: 0xFFFFFF, dark: 0x262626)
+    static let selection = adaptive(light: 0xE4E4E1, dark: 0x333333)
+    static let hairline = adaptive(light: 0xDEDEDB, dark: 0x363636)
 
     // Text, in the three steps `inked` hands to `.primary`, `.secondary` and `.tertiary`.
-    static let ink = adaptive(light: 0x171A21, dark: 0xECEEF3)
-    static let inkSoft = adaptive(light: 0x4A5160, dark: 0xB4BAC6)
-    static let inkFaint = adaptive(light: 0x596070, dark: 0x9DA4B3)
+    static let ink = adaptive(light: 0x1A1A19, dark: 0xEFEFEF)
+    static let inkSoft = adaptive(light: 0x4D4D4A, dark: 0xBDBDBB)
+    static let inkFaint = adaptive(light: 0x5F5F5B, dark: 0xA2A2A0)
 
     // What asks for a person, and what is only going on.
     static let attention = adaptive(light: 0x8C4A00, dark: 0xF2AB4E)
@@ -42,26 +46,29 @@ enum Theme {
     static let working = adaptive(light: 0x0A6875, dark: 0x62C0CC)
 
     // What a person presses, and what they said.
-    static let link = adaptive(light: 0x3049A8, dark: 0x9DB4FF)
-    static let accent = adaptive(light: 0x3F5BBF, dark: 0x4361C9)
+    static let link = adaptive(light: 0x2F5FAE, dark: 0x8DB4F2)
+    /// The fill of the button that a surface leads with, under white words.
+    static let accent = adaptive(light: 0xB4532F, dark: 0xB4532F)
     /// The fill of a button that deletes, under white words.
     static let destructive = adaptive(light: 0xB3261E, dark: 0xB83A31)
-    static let mine = adaptive(light: 0xE4EAF9, dark: 0x28314A)
+    static let mine = adaptive(light: 0xE9EEF8, dark: 0x20252D)
 
     /// Three radii: inner blocks, content surfaces, and what floats over content.
     static let radiusInner: CGFloat = 6
-    static let radius: CGFloat = 10
+    static let radius: CGFloat = 12
     static let radiusFloating: CGFloat = 16
     static let contentWidth: CGFloat = 740
+    /// The narrowest a bar over a transcript measures itself. See `barWidthFloor`.
+    static let barMinWidth: CGFloat = 200
 
     /// Four sizes of type: a page's title, a heading, what is read, and what is glanced at.
     /// Nothing a person reads is smaller than the last.
     ///
     /// Monospaced type marks identifiers only: paths, hosts, commands, model ids.
     /// Words a person reads as prose stay in the system face.
-    static let title = Font.system(size: 20, weight: .semibold)
+    static let title = Font.system(size: 22, weight: .semibold)
     static let heading = Font.system(size: 15, weight: .semibold)
-    static let body = Font.system(size: 13)
+    static let body = Font.system(size: 14)
     static let label = Font.system(size: 12, weight: .medium)
     static let caption = Font.system(size: 12)
     static let meta = Font.system(size: 12).monospaced()
@@ -118,6 +125,14 @@ extension View {
             .background(Theme.canvas)
     }
 
+    /// Stops a bar from being measured narrower than it is ever drawn. A split view finds a
+    /// column's smallest height by offering it no width, and a text in the bar that grows
+    /// downward then asks for a line to every character. The window cannot be that tall, so the
+    /// whole page was drawn past its top and bottom edges.
+    func barWidthFloor() -> some View {
+        frame(minWidth: Theme.barMinWidth, maxWidth: .infinity)
+    }
+
     /// Keeps the open pane from changing by itself while a person writes in this field.
     func holdsThePane(while text: String) -> some View {
         modifier(HoldsThePane(text: text))
@@ -169,6 +184,24 @@ struct FilledButtonStyle: ButtonStyle {
     }
 }
 
+/// A button that is only a glyph, in a header or beside a message. It has no fill until the
+/// pointer is over it.
+struct IconButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(isHovered && isEnabled ? Theme.ink : Theme.inkSoft)
+            .frame(width: 28, height: 28)
+            .background(isHovered && isEnabled ? Theme.tintStrong : .clear, in: .rect(cornerRadius: Theme.radiusInner))
+            .contentShape(.rect)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.35)
+            .onHover { isHovered = $0 }
+    }
+}
+
 /// Words that act, inside or beside other words.
 struct TextLinkButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
@@ -216,6 +249,10 @@ extension ButtonStyle where Self == QuietButtonStyle {
 extension ButtonStyle where Self == FilledButtonStyle {
     static var filled: FilledButtonStyle { FilledButtonStyle() }
     static var filledRound: FilledButtonStyle { FilledButtonStyle(isRound: true) }
+}
+
+extension ButtonStyle where Self == IconButtonStyle {
+    static var icon: IconButtonStyle { IconButtonStyle() }
 }
 
 extension ButtonStyle where Self == TextLinkButtonStyle {
@@ -466,7 +503,7 @@ struct MarkdownView: View {
             // One text, so a selection can cross from one paragraph to the next.
             Text(Self.prose(blocks))
                 .font(Theme.body)
-                .lineSpacing(3.5)
+                .lineSpacing(5)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         case .block(let block):
@@ -508,14 +545,14 @@ struct MarkdownView: View {
         switch block {
         case .heading(let level, let text):
             Text(Self.inline(text))
-                .font(level == 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : .system(size: 14, weight: .semibold))
+                .font(level == 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : Theme.heading)
                 .padding(.top, level <= 2 ? 8 : 4)
                 .accessibilityAddTraits(.isHeader)
                 .textSelection(.enabled)
         case .paragraph(let text):
             Text(Self.inline(text))
                 .font(Theme.body)
-                .lineSpacing(3.5)
+                .lineSpacing(5)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         case .list(_, let items):

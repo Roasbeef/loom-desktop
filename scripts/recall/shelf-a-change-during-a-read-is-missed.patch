@@ -1,0 +1,12 @@
+# test: ProjectShelfModelTests
+--- a/Sources/LoomCore/ProjectShelf.swift
++++ b/Sources/LoomCore/ProjectShelf.swift
+@@ -284,7 +284,7 @@ public struct ProjectShelf: Sendable, Equatable {
+     private mutating func changed() -> [Effect] {
+         // A read that is out may find that a newer daemon took the place of one with no files.
+         guard phase != .unsupported || out != nil else { return [] }
+-        isStale = true
++        if out == nil { isStale = true }
+         return settle()
+     }
+ 

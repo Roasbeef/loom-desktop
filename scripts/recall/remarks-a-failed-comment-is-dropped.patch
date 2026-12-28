@@ -1,0 +1,12 @@
+# test: ProjectRemarksModelTests
+--- a/Sources/LoomCore/ProjectRemarks.swift
++++ b/Sources/LoomCore/ProjectRemarks.swift
+@@ -182,7 +182,7 @@
+         case .refused(let words):
+             remarks[index].state = remarks[index].isInDoubt ? .unsure(lost) : .refused(words)
+         case .notSent:
+-            remarks[index].state = remarks[index].isInDoubt ? .unsure(lost) : .refused(ProjectPost.notSentWords)
++            remarks.remove(at: index)
+         }
+ 
+         // One that did not arrive is the only copy of its words, so it is never dropped.

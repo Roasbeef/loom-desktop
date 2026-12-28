@@ -306,14 +306,20 @@ struct ProjectInstructionsPreview: View {
 
     var body: some View {
         PaneSection("Instructions") {
-            if let held {
-                if held.isEmpty {
-                    Text("None. Instructions are given to every session the project starts.").font(Theme.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(verbatim: held).font(Theme.body).lineLimit(8).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 10) {
+                if let held {
+                    if held.isEmpty {
+                        Text("None yet. Instructions are given to every session the project starts.")
+                            .font(Theme.body).foregroundStyle(.secondary)
+                    } else {
+                        Text(verbatim: held).font(Theme.body).lineSpacing(3).lineLimit(8).textSelection(.enabled)
+                    }
                 }
+                Button("Edit Details\u{2026}") { model.projectSheet = .details(project: project.id) }.buttonStyle(.quiet).controlSize(.small)
             }
-            Button("Edit Details\u{2026}") { model.projectSheet = .details(project: project.id) }.buttonStyle(.quiet)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .surface()
         }
         .task(id: project.id) { model.tellCabinet(ofProject: project.id, .show(project: project.id)) }
     }

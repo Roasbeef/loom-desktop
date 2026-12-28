@@ -1,0 +1,12 @@
+# test: ProjectWindowModelTests
+--- a/Sources/LoomCore/ProjectWindow.swift
++++ b/Sources/LoomCore/ProjectWindow.swift
+@@ -95,7 +95,7 @@ public struct ProjectWindow: Sendable, Equatable {
+     public var pane: Pane {
+         guard isPaneOpen else { return .closed }
+         if tab == .context { return .context }
+-        if let ticket, wide != .thread { return .thread(ticket) }
++        if let ticket { return .thread(ticket) }
+         return .threads
+     }
+ 

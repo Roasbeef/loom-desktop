@@ -11,8 +11,9 @@ import MissionKit
 /// them, plans the notices, and names what to persist, so no surface can see a board the
 /// selection has not met.
 ///
-/// Two values it holds have rules and simulations of their own: `WorkBoard`, what Now lists and
-/// has open, and `Visits`, the line between seen and new.
+/// Three values it holds have rules and simulations of their own: `WorkBoard`, what Now lists and
+/// has open, `ProjectWindow`, what a project's page shows and where, and `Visits`, the line
+/// between seen and new.
 ///
 /// ## What the shell still does
 ///
@@ -37,7 +38,8 @@ import MissionKit
 ///   the board.
 /// - B8 while no daemon answers, `lastKnown` is the last moment one did, and nil otherwise.
 /// - P1 every persisted value decodes to the state it came from.
-/// - P2 nothing persisted carries a credential, only reply digests and the times of visits.
+/// - P2 nothing persisted carries a credential, only reply digests, the times of visits and how
+///   the project pane was left.
 public struct AppCore: Sendable, Equatable {
     /// Where the main window is, as far as the core needs to know.
     public enum Place: Sendable, Equatable {
@@ -86,7 +88,8 @@ public struct AppCore: Sendable, Equatable {
         case openInbox(InboxSubject)
         /// What a person did in Now's list or its pane.
         case work(WorkBoard.Event)
-        case selectProject(ProjectSelection?)
+        /// What a person did on a project's page, or the page they went to.
+        case window(ProjectWindow.Event)
         /// The open session shows its latest reply.
         case markSeen(session: String)
         /// The first reply seen from each session counts as read.
@@ -116,7 +119,7 @@ public struct AppCore: Sendable, Equatable {
     public private(set) var board = InboxBoard.empty
     public private(set) var work = WorkBoard()
     public private(set) var visits: Visits
-    public private(set) var selection: ProjectSelection?
+    public private(set) var window: ProjectWindow
     public private(set) var place: Place = .other
     public private(set) var seenReplies: [String: String]
     /// When the daemons were last heard from, while none of them answers and one did before.
@@ -127,10 +130,14 @@ public struct AppCore: Sendable, Equatable {
     private var isFront = false
 
     /// Starts from the digests and the visits the last run stored.
-    public init(seenReplies: [String: String] = [:], visits: Visits = Visits()) {
+    public init(seenReplies: [String: String] = [:], visits: Visits = Visits(), window: ProjectWindow = ProjectWindow()) {
         self.seenReplies = seenReplies
+        self.window = window
         self.visits = visits
     }
+
+    /// The project, or the ticket of one, that is open.
+    public var selection: ProjectSelection? { window.selection }
 
     /// What Now has open.
     public var opening: InboxOpening { work.opening }
@@ -164,9 +171,10 @@ public struct AppCore: Sendable, Equatable {
             work.apply(.open(subject))
             return [.navigate(.inbox)]
 
-        case .selectProject(let chosen):
-            selection = chosen
-            return []
+        case .window(let event):
+            let stored = window.stored
+            window.apply(event)
+            return window.stored == stored ? [] : [.persist(key: ProjectWindow.key, window.stored)]
 
         case .markSeen(let session):
             guard let digest = facts.replies[session], seenReplies[session] != digest else { return [] }
@@ -218,7 +226,7 @@ public struct AppCore: Sendable, Equatable {
 
         // A ticket that has gone from its board never leaves the pane naming it, and a project
         // that is gone has no page to stay on.
-        selection = ProjectSelection.settled(selection, projects: facts.projects)
+        window.settle(facts.projects)
         if case .project(let id) = place, !facts.projects.contains(where: { $0.id == id }) {
             place = .inbox
             isBrought = true

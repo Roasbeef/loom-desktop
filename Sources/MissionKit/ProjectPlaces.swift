@@ -14,9 +14,8 @@ import LoomKit
 //   protocol-change/138) marks each session it holds in a project, and a session in the
 //   project's folder that is not marked is not in the project. A daemon from before that
 //   records nothing, so there a session counts by the folder it works in.
-// - Work is grouped by whose move it is, in the inbox's order, so a person reads one
-//   vocabulary: what needs you, what is ready to read, what is running, and what is quiet.
-//   A ticket keeps the daemon's own stage word in its detail line.
+// - Work is grouped by whose move it is, in the inbox's order: what waits on the owner, what
+//   is ready to read, what is running, and what is quiet.
 //
 // ## Flow
 //
@@ -30,12 +29,12 @@ public enum ProjectWorkGroup: Int, Sendable, CaseIterable, Comparable {
 
     public var title: String {
         switch self {
-        case .needsYou: return "Needs you"
-        case .toReview: return "To review"
+        case .needsYou: return "Waiting on you"
+        case .toReview: return "Ready for review"
         case .working: return "Working"
         case .idle: return "Idle"
         case .saved: return "Saved"
-        case .ended: return "Ended"
+        case .ended: return "Resolved"
         }
     }
 
@@ -117,9 +116,8 @@ public struct ProjectCard: Sendable, Equatable, Identifiable {
     }
 }
 
-/// What the middle of a project's page draws.
+/// What stands for the conversation with a project's router.
 public enum ProjectMiddle: Sendable, Equatable {
-    case ticket(String)
     /// What the owner and the router said to each other.
     case talk
     /// The conversation was asked for, or could not be read, which `problem` says.
@@ -135,12 +133,11 @@ public enum ProjectMiddle: Sendable, Equatable {
 public enum ProjectPlaces {
     // MARK: The page
 
-    /// What the page draws in the middle. `hasWords` is whether a lane to the router has
+    /// What the page draws for the conversation. `hasWords` is whether a lane to the router has
     /// brought any of its transcript, which counts only while there is no conversation to read.
     public static func middle(
-        selection: ProjectSelection?, talk: ProjectTalkRule.Reading, router: SessionRecord?, hasWords: Bool
+        talk: ProjectTalkRule.Reading, router: SessionRecord?, hasWords: Bool
     ) -> ProjectMiddle {
-        if case .ticket(_, let ticket)? = selection { return .ticket(ticket) }
         switch talk {
         case .entries: return .talk
         case .unread(let problem): return .reading(problem: problem)
@@ -207,11 +204,11 @@ public enum ProjectPlaces {
     private static func ticketItem(
         _ ticket: ProjectTicket, activity: [String: SessionActivity], needing: Set<String>
     ) -> ProjectWorkItem {
-        // A worker can wait on an approval while its ticket reads as working. The ticket's
-        // pane cannot decide an approval, so the row then opens the worker's session.
-        let waitingWorker = ticket.session.flatMap { needing.contains($0) && !ticket.stage.needsPerson ? $0 : nil }
+        // A worker can wait on an approval while its ticket reads as working. Its thread draws
+        // the approval over the worker's chat.
+        let isWorkerWaiting = !ticket.stage.needsPerson && ticket.session.map(needing.contains) == true
         let group: ProjectWorkGroup
-        if waitingWorker != nil {
+        if isWorkerWaiting {
             group = .needsYou
         } else {
             switch ticket.stage {
@@ -224,16 +221,19 @@ public enum ProjectPlaces {
             }
         }
 
-        // The daemon's word leads, and a ticket with nothing of its own to say is explained.
-        let explained: String? = group == .ended ? nil : ProjectRule.gloss(ticket.stage)
-        let said = ticket.question?.text ?? ticket.failure ?? explained
-        let detail = [ticket.stage.word, waitingWorker == nil ? said.map(InboxRule.oneLine) : "the worker waits for you"]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
         return ProjectWorkItem(
-            id: "ticket/\(ticket.id)", title: ProjectRule.titleWords(ticket), detail: detail, group: group,
-            target: waitingWorker.map { .session($0) } ?? .ticket(ticket.id),
+            id: "ticket/\(ticket.id)", title: ProjectRule.titleWords(ticket),
+            detail: isWorkerWaiting ? "The worker waits for you" : status(ticket), group: group,
+            target: .ticket(ticket.id),
             atMs: latest([ticket.session.flatMap { activity[$0] }?.lastMessageAt, ticket.openedMs]), pullRequest: ticket.pullRequest
         )
+    }
+
+    /// What a ticket says under its title: its own words when it has any, and otherwise what its
+    /// stage means. The daemon's stage word is in the thread's record, for a person who runs one.
+    static func status(_ ticket: ProjectTicket) -> String {
+        if let said = ticket.question?.text ?? ticket.failure { return InboxRule.oneLine(said) }
+        return ProjectTalkRule.changeWords(ticket.stage)
     }
 
     private static func sessionItem(_ record: SessionRecord, activity: SessionActivity?, isNeeding: Bool) -> ProjectWorkItem {
@@ -265,7 +265,7 @@ public enum ProjectPlaces {
         func items(_ group: ProjectWorkGroup) -> [ProjectWorkItem] { work.first { $0.group == group }?.items ?? [] }
         let all = work.flatMap(\.items)
 
-        // A ticket is not a session here even when its row opens its worker, nor is the router.
+        // Neither a ticket nor the router is a session here.
         let router = "session/\(project.summary.routerSession ?? "")"
         let listed = all.filter { $0.id.hasPrefix("session/") && $0.id != router }
 
