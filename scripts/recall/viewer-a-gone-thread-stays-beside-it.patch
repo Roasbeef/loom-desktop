@@ -1,0 +1,12 @@
+# test: ProjectViewerModelTests
+--- a/Sources/LoomCore/ProjectViewer.swift
++++ b/Sources/LoomCore/ProjectViewer.swift
+@@ -119,7 +119,7 @@
+         case .thread(let id, let ticket)?:
+             switch ProjectSelection.settled(.ticket(project: id, ticket: ticket), projects: projects) {
+             case nil: shown = nil
+-            case .project?: shown?.chat = .project(id)
++            case .project?: break
+             case .ticket?: break
+             }
+         }

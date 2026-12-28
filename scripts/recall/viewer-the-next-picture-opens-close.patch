@@ -1,0 +1,11 @@
+# test: ProjectViewerModelTests
+--- a/Sources/LoomCore/ProjectViewer.swift
++++ b/Sources/LoomCore/ProjectViewer.swift
+@@ -90,7 +90,6 @@
+         case .turn(let item):
+             guard shown != nil, shown?.item != item else { return }
+             shown?.item = item
+-            shown?.zoom = 0
+         case .chat(let isOpen):
+             shown?.isChatOpen = isOpen
+         case .zoom(let zoom):

@@ -11,9 +11,9 @@ import MissionKit
 /// them, plans the notices, and names what to persist, so no surface can see a board the
 /// selection has not met.
 ///
-/// Three values it holds have rules and simulations of their own: `WorkBoard`, what Now lists and
-/// has open, `ProjectWindow`, what a project's page shows and where, and `Visits`, the line
-/// between seen and new.
+/// Four values it holds have rules and simulations of their own: `WorkBoard`, what Now lists and
+/// has open, `ProjectWindow`, what a project's page shows and where, `ProjectViewer`, the file or
+/// picture that is read over the window, and `Visits`, the line between seen and new.
 ///
 /// ## What the shell still does
 ///
@@ -90,6 +90,8 @@ public struct AppCore: Sendable, Equatable {
         case work(WorkBoard.Event)
         /// What a person did on a project's page, or the page they went to.
         case window(ProjectWindow.Event)
+        /// What a person did with the file, document or picture that is read over the window.
+        case viewer(ProjectViewer.Event)
         /// The open session shows its latest reply.
         case markSeen(session: String)
         /// The first reply seen from each session counts as read.
@@ -120,6 +122,7 @@ public struct AppCore: Sendable, Equatable {
     public private(set) var work = WorkBoard()
     public private(set) var visits: Visits
     public private(set) var window: ProjectWindow
+    public private(set) var viewer = ProjectViewer()
     public private(set) var place: Place = .other
     public private(set) var seenReplies: [String: String]
     /// When the daemons were last heard from, while none of them answers and one did before.
@@ -150,6 +153,7 @@ public struct AppCore: Sendable, Equatable {
             return settle(now: now)
 
         case .place(let place, let now):
+            if place != self.place { viewer.apply(.left) }
             self.place = place
             return settle(now: now)
 
@@ -167,6 +171,7 @@ public struct AppCore: Sendable, Equatable {
 
         case .openInbox(let subject):
             place = .inbox
+            viewer.apply(.left)
             work.apply(.arrived)
             work.apply(.open(subject))
             return [.navigate(.inbox)]
@@ -174,7 +179,12 @@ public struct AppCore: Sendable, Equatable {
         case .window(let event):
             let stored = window.stored
             window.apply(event)
+            viewer.apply(.page(event))
             return window.stored == stored ? [] : [.persist(key: ProjectWindow.key, window.stored)]
+
+        case .viewer(let event):
+            viewer.apply(event)
+            return []
 
         case .markSeen(let session):
             guard let digest = facts.replies[session], seenReplies[session] != digest else { return [] }
@@ -227,11 +237,15 @@ public struct AppCore: Sendable, Equatable {
         // A ticket that has gone from its board never leaves the pane naming it, and a project
         // that is gone has no page to stay on.
         window.settle(facts.projects)
+        viewer.settle(facts.projects, sessions: facts.catalogue)
         if case .project(let id) = place, !facts.projects.contains(where: { $0.id == id }) {
             place = .inbox
             isBrought = true
             effects.append(.leftProject(id))
         }
+
+        // What was read over a page that is gone goes with it.
+        if isBrought { viewer.apply(.left) }
 
         // Where the person is moves the line first, so the list is drawn against the visit it
         // belongs to.
