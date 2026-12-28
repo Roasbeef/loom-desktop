@@ -155,10 +155,11 @@ The rest are this app's:
   person leaves it, looks at the context or closes the pane (E1), what a daemon reports never opens, closes or
   turns the pane (E2), what is over the page belongs to
   the open thread and ends with it (E3), and a search stays with its project (E4).
-- V1 to V4 (`ProjectViewerModelTests`): what is read over the window is what the person opened last, until they
+- V1 to V5 (`ProjectViewerModelTests`): what is read over the window is what the person opened last, until they
   close it, go elsewhere or its project or session is gone (V1), the chat beside it is the one it was opened
   from or the one they turned to since (V2), a chat they closed stays closed as they turn from one file to the
-  next (V3), and a zoom is one picture's own (V4).
+  next (V3), a zoom is one picture's own (V4), and Escape closes the comment box open on what is read before it
+  closes the view (V5).
 - S1 to S3 (`InsightsFeedModelTests`): a card's records are read once for each time it is opened, never while the
   page is closed and never for a card nobody opened (S1); a read of records shares the daemon's one place in
   flight and its spacing with the page's reads, which G1 holds (S2); a refusal of the records is words in the

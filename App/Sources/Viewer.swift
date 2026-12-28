@@ -32,14 +32,7 @@ struct ViewerOverlay: View {
     /// disabled and gives it up, so this takes it, or nothing would hear the key.
     @FocusState private var hasKeyboard: Bool
 
-    /// The project whose comment box is open over what is read, if one is.
-    private var commenting: String? {
-        let project: String? = switch shown.item {
-        case .file(let project, _), .document(let project, _, _): project
-        case .picture: nil
-        }
-        return project.flatMap { model.projectRemarks.remarks($0).open == nil ? nil : $0 }
-    }
+    private var escape: ProjectViewer.Escape { model.viewer.escape { model.projectRemarks.remarks($0).open } }
 
     var body: some View {
         GeometryReader { room in
@@ -72,10 +65,12 @@ struct ViewerOverlay: View {
         .onAppear { hasKeyboard = true }
         // A reply box or a comment box that goes away takes the keyboard with it.
         .onChange(of: shown.isChatOpen) { _, isOpen in if !isOpen { hasKeyboard = true } }
-        .onChange(of: commenting) { _, open in if open == nil { hasKeyboard = true } }
-        // A comment box is closed before what it is written about, wherever the keyboard is.
+        .onChange(of: escape) { _, next in if next == .view { hasKeyboard = true } }
         .onExitCommand {
-            if let commenting { model.tellRemarks(commenting, .close) } else { model.look(.close) }
+            switch escape {
+            case .comment(let project): model.tellRemarks(project, .close)
+            case .view: model.look(.close)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("viewer")

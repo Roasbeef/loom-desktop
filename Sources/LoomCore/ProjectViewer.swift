@@ -22,6 +22,8 @@ import MissionKit
 ///   since. A thread that is gone gives way to its project's conversation.
 /// - V3 a closed chat stays closed while the person turns from one file to the next.
 /// - V4 the zoom is a picture's own: another one starts fitted, and it never leaves its range.
+/// - V5 Escape closes the comment box that is open on what is viewed, and otherwise the view.
+///   A box on another document is not on the screen, so it never takes the key.
 public struct ProjectViewer: Sendable, Equatable {
     public enum Item: Sendable, Equatable {
         /// One of a project's shared files, by its name.
@@ -44,6 +46,13 @@ public struct ProjectViewer: Sendable, Equatable {
             case .session: nil
             }
         }
+    }
+
+    /// What Escape closes.
+    public enum Escape: Sendable, Equatable {
+        /// The comment box of the project.
+        case comment(project: String)
+        case view
     }
 
     public enum Zoom: Sendable, Equatable { case closer, wider, fitted }
@@ -81,6 +90,19 @@ public struct ProjectViewer: Sendable, Equatable {
     /// The shared file that is read, which its project's shelf follows.
     public var file: (project: String, name: String)? {
         if case .file(let project, let name)? = shown?.item { (project, name) } else { nil }
+    }
+
+    /// What Escape closes now. `box` is the document whose comment box is open in a project,
+    /// as `ProjectRemarks.open` names it.
+    public func escape(box: (String) -> String?) -> Escape {
+        let project: String
+        let read: RemarkSubject
+        switch shown?.item {
+        case .file(let id, let name)?: (project, read) = (id, RemarkSubject(name: name, ticket: nil, version: 0))
+        case .document(let id, let ticket, let path)?: (project, read) = (id, RemarkSubject(name: path, ticket: ticket, version: nil))
+        case .picture?, nil: return .view
+        }
+        return box(project) == read.place ? .comment(project: project) : .view
     }
 
     public mutating func apply(_ event: Event) {

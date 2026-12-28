@@ -12,7 +12,7 @@ import MissionKit
 /// the person last asked to see. Faults, one bit each: 0 a ticket leaves its board, 1 a project
 /// is gone, 2 a session is gone, 3 a board does not read, 4 no daemon has said what it holds.
 ///
-/// Rules: V1 to V4, as `ProjectViewer` lists them.
+/// Rules: V1 to V5, as `ProjectViewer` lists them.
 struct ProjectViewerModel: SimSpec {
     static let modes = 1
     static let maxSteps = 48
@@ -84,9 +84,11 @@ struct ProjectViewerModel: SimSpec {
                 }
                 view(&world, .zoom(zoom))
             }
-        case 8:
+        case 8 where arg % 3 == 0:
             world.wish = nil
             view(&world, .close)
+        case 8:
+            try escape(&world, project: project, arg)
         case 9, 10:
             press(&world, arg, ticket: ticket)
         case 11:
@@ -175,6 +177,28 @@ struct ProjectViewerModel: SimSpec {
         case .document(let project, let ticket, _): .document(project: project, ticket: ticket, path: ["plan.md", "notes.md"][arg % 2])
         case .picture: .picture(id: "x\(arg % 3)")
         }
+    }
+
+    /// Escape is pressed while a comment box is open on what is read, on another document of a
+    /// project, or on none.
+    private func escape(_ world: inout World, project: String, _ arg: Int) throws(Sim.Violation) {
+        let boxes = ["shared/a.md", "shared/b.png", "a/plan.md", "b/plan.md", "a/notes.md", "b/notes.md"]
+        var open: [String: String] = [:]
+        if arg % 4 != 0 { open[project] = boxes[(arg / 4) % boxes.count] }
+
+        // The document that is read, as its comment box names it.
+        let read: (project: String, box: String)? = switch world.wish?.item {
+        case .file(let project, let name)?: (project, "shared/\(name)")
+        case .document(let project, let ticket, let path)?: (project, "\(ticket)/\(path)")
+        case .picture?, nil: nil
+        }
+        let wanted: ProjectViewer.Escape = if let read, open[read.project] == read.box { .comment(project: read.project) } else { .view }
+        let found = world.core.viewer.escape { open[$0] }
+        guard found == wanted else { throw Sim.Violation("V5", "Escape closes \(found) with \(open) open over \(String(describing: read))") }
+        if case .comment = found { world.count("escapedBox"); return }
+        if world.wish != nil { world.count(open.isEmpty ? "escapedView" : "escapedPastAnotherBox") }
+        world.wish = nil
+        view(&world, .close)
     }
 
     /// Something in the chat docked beside it, or on the page, is pressed.
@@ -274,7 +298,7 @@ final class ProjectViewerModelTests: XCTestCase {
                 for (key, value) in outcome.tallies { seen[key, default: 0] += value }
             }
         }
-        let wanted = ["fromProject", "fromSession", "document", "turned", "closest", "left", "threadInChat", "ticketGone", "projectGone", "sessionGone", "boardUnread"]
+        let wanted = ["fromProject", "fromSession", "document", "turned", "closest", "left", "threadInChat", "ticketGone", "projectGone", "sessionGone", "boardUnread", "escapedBox", "escapedView", "escapedPastAnotherBox"]
         for key in wanted where (seen[key] ?? 0) == 0 { XCTFail("no run reached \(key); reached \(seen.sorted { $0.key < $1.key })") }
     }
 
