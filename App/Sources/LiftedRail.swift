@@ -395,11 +395,13 @@ struct TimedRow<Content: View>: View {
     }
 }
 
-/// What a message offers while the pointer is over it: when it was said, and a copy of it.
-struct MessageTools: View {
+/// What a message offers while the pointer is over it, and always to a screen reader: when it was said, a copy of it
+/// and any `extra` its row has.
+struct MessageTools<Extra: View>: View {
     let text: String
     let label: String
     let isShown: Bool
+    @ViewBuilder var extra: Extra
     @Environment(\.rowTime) private var at
 
     var body: some View {
@@ -407,6 +409,7 @@ struct MessageTools: View {
             if let at {
                 Text(ClockTime.words(at)).font(Theme.caption).monospacedDigit().foregroundStyle(.secondary)
             }
+            extra
             CopyButton(text: text, label: label)
         }
         .padding(.horizontal, 6)
@@ -415,6 +418,14 @@ struct MessageTools: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusInner).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .fixedSize()
         .opacity(isShown ? 1 : 0)
+        // A clear view leaves the accessibility tree, and nobody hovers with VoiceOver.
+        .accessibilityHidden(false)
+    }
+}
+
+extension MessageTools where Extra == EmptyView {
+    init(text: String, label: String, isShown: Bool) {
+        self.init(text: text, label: label, isShown: isShown) { EmptyView() }
     }
 }
 

@@ -88,6 +88,7 @@ private struct ProjectTalkRow: View {
     let project: ProjectState
     let entry: ProjectTalkEntry
     @State private var isHovering = false
+    @State private var isPicking = false
 
     private var desk: ProjectDesk { model.projectDesks.desk(project.id) }
 
@@ -97,11 +98,11 @@ private struct ProjectTalkRow: View {
             VStack(alignment: .trailing, spacing: 6) {
                 HStack(alignment: .bottom, spacing: 6) {
                     Spacer(minLength: 60)
-                    MessageTools(text: text, label: "Copy message", isShown: isHovering)
+                    tools(text, "Copy message")
                     UserText(text: text)
                 }
                 if isCut { cut }
-                Reactions(project: project, entry: entry, isShown: isHovering)
+                Reactions(project: project, entry: entry)
                 fate(trigger, outcome, ticket)
             }
             .padding(.top, 6)
@@ -110,9 +111,9 @@ private struct ProjectTalkRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 MarkdownView(source: text)
                 if isCut { cut }
-                Reactions(project: project, entry: entry, isShown: isHovering)
+                Reactions(project: project, entry: entry)
             }
-            .overlay(alignment: .bottomTrailing) { MessageTools(text: text, label: "Copy reply", isShown: isHovering).offset(y: 14) }
+            .overlay(alignment: .bottomTrailing) { tools(text, "Copy reply").offset(y: 14) }
             .onHover { isHovering = $0 }
         case .message(let message):
             VStack(alignment: .leading, spacing: 8) {
@@ -121,15 +122,22 @@ private struct ProjectTalkRow: View {
                 }
                 MarkdownView(source: message.text)
                 if message.isCut { cut }
-                Reactions(project: project, entry: entry, isShown: isHovering)
+                Reactions(project: project, entry: entry)
                 asks(message)
             }
-            .overlay(alignment: .bottomTrailing) { MessageTools(text: message.text, label: "Copy message", isShown: isHovering).offset(y: 14) }
+            .overlay(alignment: .bottomTrailing) { tools(message.text, "Copy message").offset(y: 14) }
             .onHover { isHovering = $0 }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(ProjectTalkRule.heading(message.want))
         case .ticket(let id, let title, let hasEnded, let stage):
             change(id, title.isEmpty ? "Untitled ticket" : InboxRule.oneLine(title), hasEnded: hasEnded, stage)
+        }
+    }
+
+    /// What the pointer finds on an entry. They stay while the emoji are open, which would close with their button.
+    private func tools(_ text: String, _ label: String) -> some View {
+        MessageTools(text: text, label: label, isShown: isHovering || isPicking) {
+            ReactionPicker(project: project, entry: entry, isPicking: $isPicking)
         }
     }
 
@@ -218,23 +226,22 @@ private struct ProjectTalkRow: View {
     }
 }
 
-/// The emoji on an entry, each with its count, and the button that adds another. The button
-/// keeps its place when it is hidden, so hovering never moves the text.
+/// The emoji on an entry, each with its count. An entry with none draws nothing, so it takes no line.
 private struct Reactions: View {
     @Environment(AppModel.self) private var model
     let project: ProjectState
     let entry: ProjectTalkEntry
-    let isShown: Bool
-    @State private var isPicking = false
 
     private var desk: ProjectDesk { model.projectDesks.desk(project.id) }
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(entry.reactions, id: \.emoji) { reaction in chip(reaction) }
-            picker
-            if let words = desk.reactionProblems[entry.seq] {
-                Text(verbatim: words).font(Theme.caption).foregroundStyle(Theme.failure)
+        let problem = desk.reactionProblems[entry.seq]
+        if !entry.reactions.isEmpty || problem != nil {
+            HStack(spacing: 4) {
+                ForEach(entry.reactions, id: \.emoji) { reaction in chip(reaction) }
+                if let problem {
+                    Text(verbatim: problem).font(Theme.caption).foregroundStyle(Theme.failure)
+                }
             }
         }
     }
@@ -261,14 +268,30 @@ private struct Reactions: View {
         .accessibilityHint(reaction.isMine ? "Takes your reaction back" : "Adds your reaction")
     }
 
-    private var picker: some View {
+    private func isOut(_ emoji: String) -> Bool {
+        desk.reacting.contains(ProjectDesk.ReactionKey(line: entry.seq, emoji: emoji))
+    }
+
+    private func press(_ emoji: String) {
+        model.tell(project.summary, .press(line: entry.seq, emoji: emoji, shown: entry.reactions))
+    }
+}
+
+/// The button that adds an emoji to an entry, among the entry's tools.
+private struct ReactionPicker: View {
+    @Environment(AppModel.self) private var model
+    let project: ProjectState
+    let entry: ProjectTalkEntry
+    @Binding var isPicking: Bool
+
+    var body: some View {
         Button { isPicking.toggle() } label: {
-            Image(systemName: "face.smiling").font(Theme.caption).foregroundStyle(.secondary)
-                .padding(.horizontal, 5).padding(.vertical, 3)
+            Image(systemName: "face.smiling").font(Theme.caption)
+                .frame(width: 18, height: 18)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .opacity(isShown || isPicking ? 1 : 0)
+        .foregroundStyle(.secondary)
         .help("Add a reaction")
         .accessibilityLabel("Add a reaction")
         .popover(isPresented: $isPicking, arrowEdge: .bottom) {
@@ -276,7 +299,7 @@ private struct Reactions: View {
                 ForEach(ProjectTalkRule.picker, id: \.self) { emoji in
                     Button {
                         isPicking = false
-                        press(emoji)
+                        model.tell(project.summary, .press(line: entry.seq, emoji: emoji, shown: entry.reactions))
                     } label: {
                         Text(verbatim: emoji).font(.title2).padding(4).contentShape(.rect)
                     }
@@ -285,14 +308,6 @@ private struct Reactions: View {
             }
             .padding(8)
         }
-    }
-
-    private func isOut(_ emoji: String) -> Bool {
-        desk.reacting.contains(ProjectDesk.ReactionKey(line: entry.seq, emoji: emoji))
-    }
-
-    private func press(_ emoji: String) {
-        model.tell(project.summary, .press(line: entry.seq, emoji: emoji, shown: entry.reactions))
     }
 }
 
