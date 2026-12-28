@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import LoomKit
 import Markup
 import SwiftUI
