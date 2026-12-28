@@ -7,9 +7,9 @@ import SwiftUI
 // said, over a composer that asks the project for work or starts a session in it. The pane
 // beside it holds the project's threads, grouped by whose move each is, and its context: its
 // instructions, its router and its settings. A thread opens in the pane, over the list, so the
-// conversation it came from stays on screen. It can take the whole page, as can its changes and
-// the documents it wrote, with the thread beside them. `LoomCore.ProjectWindow` holds which of
-// these is drawn and where, and this file draws it.
+// conversation it came from stays on screen. It can take the whole page, as can its changes with
+// the thread beside them. `LoomCore.ProjectWindow` holds which of these is drawn and where, and
+// this file draws it. A document or a file is read over the page (`Viewer.swift`).
 //
 // The conversation is the daemon's own account of it (`ProjectTalkView`). A daemon that keeps
 // none gives the router's transcript in its place, which is read here and not written to. Work
@@ -23,13 +23,10 @@ struct ProjectPage: View {
         project.summary.routerSession.flatMap { id in model.sessions.first { $0.id == id } }
     }
 
-    private var controller: SessionController? {
-        router.flatMap { model.controller(for: $0.id) }.flatMap { $0.isAdopted && !$0.blocks.isEmpty ? $0 : nil }
-    }
+    private var lane: String? { ProjectPlaces.lane(router: router, talk: model.projectTalks.talk(project.id).reading) }
 
-    private var talk: ProjectTalkRule.Reading { model.projectTalks.talk(project.id).reading }
-
-    private var lane: String? { ProjectPlaces.lane(router: router, talk: talk) }
+    /// The shared file of this project that is read over the page.
+    private var file: String? { model.viewer.file.flatMap { $0.project == project.id ? $0.name : nil } }
 
     var body: some View {
         @Bindable var model = model
@@ -40,18 +37,11 @@ struct ProjectPage: View {
         ZStack {
             switch model.projectWindow.middle {
             case .conversation:
-                ProjectConversation(
-                    project: project, controller: controller,
-                    middle: ProjectPlaces.middle(talk: talk, router: router, hasWords: controller != nil)
-                )
+                ProjectChat(project: project)
             case .thread(let ticket):
                 ProjectThread(project: project, ticketID: ticket).id(ticket)
             case .changes(let ticket):
                 ThreadChangesPage(project: project, ticketID: ticket)
-            case .document(let ticket, let path):
-                ThreadDocumentPage(project: project, ticketID: ticket, path: path)
-            case .file(let name):
-                ProjectFilePage(project: project, name: name)
             }
         }
         .modifier(TicketReading(
@@ -64,7 +54,7 @@ struct ProjectPage: View {
             model.tellTalk(project.id, .show)
             model.tellShelf(project.id, .show)
         }
-        .onChange(of: model.projectWindow.file, initial: true) { _, file in model.tellShelf(project.id, .open(file: file)) }
+        .onChange(of: file, initial: true) { _, file in model.tellShelf(project.id, .open(file: file)) }
         .onDisappear {
             model.tellTalk(project.id, .hide)
             model.tellShelf(project.id, .hide)
@@ -92,6 +82,28 @@ struct ProjectPage: View {
 
 // MARK: Conversation
 
+/// A project's conversation with its composer, on its page or docked beside what is read.
+struct ProjectChat: View {
+    @Environment(AppModel.self) private var model
+    let project: ProjectState
+
+    private var router: SessionRecord? {
+        project.summary.routerSession.flatMap { id in model.sessions.first { $0.id == id } }
+    }
+
+    private var controller: SessionController? {
+        router.flatMap { model.controller(for: $0.id) }.flatMap { $0.isAdopted && !$0.blocks.isEmpty ? $0 : nil }
+    }
+
+    var body: some View {
+        ProjectConversation(
+            project: project, controller: controller,
+            middle: ProjectPlaces.middle(talk: model.projectTalks.talk(project.id).reading, router: router, hasWords: controller != nil)
+        )
+        .environment(\.viewerChat, .project(project.id))
+    }
+}
+
 /// What the owner and the router said to each other, or what the project is for while that is
 /// nothing, over the project's composer.
 private struct ProjectConversation: View {
@@ -99,6 +111,7 @@ private struct ProjectConversation: View {
     let project: ProjectState
     let controller: SessionController?
     let middle: ProjectMiddle
+    @Environment(\.conversationPlace) private var place
 
     var body: some View {
         // A stack, for the same reason: the router's first words must not remake the composer.
@@ -126,7 +139,7 @@ private struct ProjectConversation: View {
                 ProjectComposer(project: project.summary)
             }
                 .frame(maxWidth: Theme.contentWidth)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, place == .page ? 20 : 12)
                 .padding(.bottom, 16)
                 .barWidthFloor()
         }
