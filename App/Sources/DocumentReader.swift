@@ -384,7 +384,7 @@ private struct CommentBox: View {
                 if let problem = ProjectRemarkRule.problem(draft.text) {
                     Text(verbatim: problem).foregroundStyle(Theme.failure)
                 } else {
-                    Text(verbatim: "Goes to \(recipient.name)").foregroundStyle(.tertiary).lineLimit(1)
+                    Text(verbatim: "Goes to \(recipient.name)").foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Button { model.tellRemarks(project.id, .close) } label: { Image(systemName: "xmark") }
