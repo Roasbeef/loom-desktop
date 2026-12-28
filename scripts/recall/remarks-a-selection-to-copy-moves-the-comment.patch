@@ -3,9 +3,9 @@
 +++ b/Sources/LoomCore/ProjectRemarks.swift
 @@ -121,7 +121,6 @@
                  // A press beside the passage puts away a box that nothing was written in.
-                 return open == subject.name && Self.isEmpty(draft?.text ?? "") ? apply(.close) : []
+                 return open == subject.place && Self.isEmpty(draft?.text ?? "") ? apply(.close) : []
              }
--            if open == subject.name, let draft, !Self.isEmpty(draft.text) { return [] }
-             var draft = drafts[subject.name] ?? Draft(subject: subject, quote: quote)
+-            if open == subject.place, let draft, !Self.isEmpty(draft.text) { return [] }
+             var draft = drafts[subject.place] ?? Draft(subject: subject, quote: quote)
              draft.subject = subject
              draft.quote = quote
