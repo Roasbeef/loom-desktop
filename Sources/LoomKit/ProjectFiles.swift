@@ -147,7 +147,10 @@ public enum ProjectFileAct: Sendable, Equatable {
 
 extension ControlClient {
     public func projectFiles(_ project: String, after: String = "") async throws -> ProjectFilePage {
-        let reply = try await request("projects.files", body: ["project": .string(project), "after": .string(after)], priority: .background)
+        // The first page names no `after`, since the daemon refuses an empty one.
+        var body: [String: JSONValue] = ["project": .string(project)]
+        if !after.isEmpty { body["after"] = .string(after) }
+        let reply = try await request("projects.files", body: .object(body), priority: .background)
         guard let page = ProjectFilePage(reply) else { throw LoomError.protocolViolation("projects.files returned no list") }
         return page
     }

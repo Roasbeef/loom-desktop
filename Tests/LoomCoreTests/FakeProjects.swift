@@ -100,7 +100,9 @@ struct FakeProjects: Equatable {
         let name = body["name"]?.string ?? ""
         let act: ProjectFileAct
         switch command {
-        case "projects.files": return .success(shelf!.page(after: body["after"]?.string ?? ""))
+        case "projects.files":
+            guard body["after"]?.string != "" else { return .failure(Refusal(code: "bad_request", message: "expected nonempty text field")) }
+            return .success(shelf!.page(after: body["after"]?.string ?? ""))
         case "projects.file_versions": return shelf!.history(name).map { .success($0) } ?? .failure(Refusal(code: "not_found", message: "no such file"))
         case "projects.pin_file": act = .pin(body["pinned"]?.bool ?? false)
         case "projects.remove_file": act = .remove
