@@ -655,7 +655,7 @@ struct InsightsHeadLine: View {
 }
 
 /// Lays its children out in a row and starts a new row only when one will not fit.
-private struct WrapLayout: Layout {
+struct WrapLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

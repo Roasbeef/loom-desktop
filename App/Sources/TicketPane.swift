@@ -444,7 +444,9 @@ struct TicketControls: View {
             if let asking {
                 Text(verbatim: asking.consequence).font(Theme.caption).foregroundStyle(.secondary)
             }
-            HStack {
+            // The pane beside a conversation is too narrow for every control on one row, and a
+            // button that is cut short no longer says what it does.
+            WrapLayout(spacing: 8) {
                 ForEach(controls, id: \.self) { control in
                     Button(control.title) { model.press(control, of: ticket, in: project, reader: reader) }
                         .buttonStyle(.quiet)
