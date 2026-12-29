@@ -167,7 +167,7 @@ private struct FileRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Button { model.arrange(.widen(.file(file.name))) } label: {
+                Button { model.look(.open(.file(project: project.id, name: file.name), from: .project(project.id))) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: ProjectFileRule.icon(file.name)).foregroundStyle(.secondary).frame(width: 16)
                         VStack(alignment: .leading, spacing: 2) {
@@ -297,15 +297,15 @@ private struct FileCards: View {
     @Environment(AppModel.self) private var model
     let project: ProjectState
     let files: [ProjectFile]
+    @Environment(\.viewerChat) private var chat
 
     var body: some View {
         let since = model.visits.since(project: project.id)
         ScrollView(.horizontal) {
             LazyHStack(spacing: 8) {
                 ForEach(files) { file in
-                    FileCard(file: file, isNew: ProjectFileRule.isNew(file, since: since), isShown: model.projectWindow.file == file.name) {
-                        // From the conversation too, where another project's page is not open.
-                        model.arrange(.widen(.file(file.name)))
+                    FileCard(file: file, isNew: ProjectFileRule.isNew(file, since: since), isShown: model.viewer.file?.name == file.name) {
+                        model.look(.open(.file(project: project.id, name: file.name), from: chat ?? .project(project.id)))
                     }
                 }
             }
@@ -357,7 +357,7 @@ private struct FileCard: View {
 
 // MARK: The page
 
-/// One shared file in the conversation's place, drawn as a page to read and comment on.
+/// One shared file, drawn as a page to read and comment on or as the picture it is.
 struct ProjectFilePage: View {
     @Environment(AppModel.self) private var model
     let project: ProjectState
@@ -385,7 +385,7 @@ struct ProjectFilePage: View {
                         .help("Save to this Mac")
                         .accessibilityLabel("Save to This Mac")
                 }
-                CloseWide()
+                ViewerButtons()
             }
             Hairline()
             notice(document)
@@ -430,8 +430,10 @@ struct ProjectFilePage: View {
                     text: text, isMarkdown: ProjectFileRule.isMarkdown(name)
                 )
                 .id(name)
+            case .picture(let picture):
+                ZoomedPicture(picture: picture)
             case .binary:
-                blank("This file is not text", "Save it to this Mac to open it.")
+                blank("This file is not shown", "Save it to this Mac to open it.")
             }
         } else if let problem = document?.problem {
             blank("This file is not shown", problem)
@@ -447,7 +449,7 @@ struct ProjectFilePage: View {
     }
 
     private func turn(_ icon: String, _ label: String, to index: Int, of files: [ProjectFile]) -> some View {
-        Button { model.arrange(.widen(.file(files[index].name))) } label: { Image(systemName: icon) }
+        Button { model.look(.turn(.file(project: project.id, name: files[index].name))) } label: { Image(systemName: icon) }
             .buttonStyle(.icon)
             .disabled(!files.indices.contains(index))
             .help(label)

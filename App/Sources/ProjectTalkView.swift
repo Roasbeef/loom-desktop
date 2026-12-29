@@ -19,6 +19,7 @@ struct ProjectTalkView: View {
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var isAtBottom = true
     @State private var viewport: CGFloat = 0
+    @Environment(\.conversationPlace) private var place
 
     private var talk: ProjectTalk { model.projectTalks.talk(project.id) }
 
@@ -45,7 +46,7 @@ struct ProjectTalkView: View {
                 }
             }
             .frame(maxWidth: Theme.contentWidth, alignment: .leading)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, place.inset)
             .padding(.top, 28)
             .padding(.bottom, 14)
             .frame(maxWidth: .infinity)

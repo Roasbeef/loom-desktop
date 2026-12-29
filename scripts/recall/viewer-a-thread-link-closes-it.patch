@@ -1,0 +1,13 @@
+# test: ProjectViewerModelTests
+--- a/Sources/LoomCore/ProjectViewer.swift
++++ b/Sources/LoomCore/ProjectViewer.swift
+@@ -132,8 +132,7 @@
+         guard let project = shown?.chat.project else { return }
+         switch event {
+         case .select(.ticket(project, let ticket)?):
+-            shown?.chat = .thread(project: project, ticket: ticket)
+-            shown?.isChatOpen = true
++            shown = nil
+         case .back:
+             shown?.chat = .project(project)
+         case .select, .widen, .narrow:

@@ -1,0 +1,11 @@
+# test: ProjectViewerModelTests
+--- a/Sources/LoomCore/AppCore.swift
++++ b/Sources/LoomCore/AppCore.swift
+@@ -245,7 +245,6 @@
+         }
+ 
+         // What was read over a page that is gone goes with it.
+-        if isBrought { viewer.apply(.left) }
+ 
+         // Where the person is moves the line first, so the list is drawn against the visit it
+         // belongs to.

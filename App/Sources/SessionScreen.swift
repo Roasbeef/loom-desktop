@@ -137,6 +137,7 @@ private struct LiveSession: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 ComposerStack(controller: controller, rail: rail) { EmptyView() } foot: { Composer(controller: controller, askCards: $0) }
             }
+            .environment(\.viewerChat, .session(record.id))
             .modifier(RailReading(session: record.id, controller: controller, rail: rail))
             .navigationTitle(record.title)
             .navigationSubtitle(subtitle)
@@ -155,7 +156,7 @@ private struct LiveSession: View {
                 get: { controller.peek != nil },
                 set: { if !$0 { controller.endPeek() } }
             )) {
-                ChildPeekSheet(controller: controller)
+                ChildPeekSheet(controller: controller).environment(\.viewerChat, nil)
             }
             .toolbar {
                 if controller.strands.count > 1 {

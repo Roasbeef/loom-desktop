@@ -41,5 +41,6 @@ final class SimBenchTests: XCTestCase {
         if all || which == "remarks" { bench("remarks", ProjectRemarksModel(), runs: runs) }
         if all || which == "shelf" { bench("shelf", ProjectShelfModel(), runs: runs) }
         if all || which == "window" { bench("window", ProjectWindowModel(), runs: runs) }
+        if all || which == "viewer" { bench("viewer", ProjectViewerModel(), runs: runs) }
     }
 }

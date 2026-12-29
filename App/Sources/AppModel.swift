@@ -710,6 +710,16 @@ final class AppModel {
     /// Hands the core what a person did on a project's page.
     func arrange(_ event: ProjectWindow.Event) { run(core.apply(.window(event))) }
 
+    /// The file, document or picture that is read over the window, as the core holds it.
+    private(set) var viewer = ProjectViewer()
+
+    /// The pictures a person can turn through, which are those of one message. The core knows
+    /// them by their places, and the bytes are kept here while they are viewed.
+    @ObservationIgnored var viewedPictures: [ImageBlock] = []
+
+    /// Hands the core what a person did with what is read over the window.
+    func look(_ event: ProjectViewer.Event) { run(core.apply(.viewer(event))) }
+
     /// Whether the pane beside a project's conversation is open, which is apart from a
     /// session's inspector.
     var showsProjectPane: Bool {
@@ -853,6 +863,8 @@ final class AppModel {
         if visits != core.visits { visits = core.visits }
         if lastKnown != core.lastKnown { lastKnown = core.lastKnown }
         if projectWindow != core.window { projectWindow = core.window }
+        if viewer != core.viewer { viewer = core.viewer }
+        if viewer.shown == nil { viewedPictures = [] }
         for effect in effects {
             switch effect {
             case .persist(Visits.key, let value):
@@ -1125,13 +1137,19 @@ final class AppModel {
 
     /// What was read of the open thread. The page and the pane beside it draw parts of one
     /// thread, so they share it, and another thread starts from nothing.
-    @ObservationIgnored private var threadReader: (key: ProjectSelection, reader: TicketReader)?
+    ///
+    /// A document that is read over the page keeps its own thread's, since the chat beside it may
+    /// have gone on to another thread.
+    @ObservationIgnored private var threadReaders: [ProjectSelection: TicketReader] = [:]
 
     func reader(of ticket: String, in project: String) -> TicketReader {
         let key = ProjectSelection.ticket(project: project, ticket: ticket)
-        if let threadReader, threadReader.key == key { return threadReader.reader }
+        if let reader = threadReaders[key] { return reader }
+        var read: ProjectSelection?
+        if case .document(let project, let ticket, _)? = viewer.shown?.item { read = .ticket(project: project, ticket: ticket) }
         let reader = TicketReader()
-        threadReader = (key, reader)
+        threadReaders = threadReaders.filter { $0.key == read }
+        threadReaders[key] = reader
         return reader
     }
 

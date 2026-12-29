@@ -298,8 +298,13 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | K7 | An act that did not succeed is said, one that did is not, and a session that was moved is where the person put it. | `ProjectCabinetModelTests` |
 | E1 | A project's open thread is drawn once, in the pane or in the middle, until the person leaves it or covers it. | `ProjectWindowModelTests` |
 | E2 | What a daemon reports never opens, closes or turns a project's pane. | `ProjectWindowModelTests` |
-| E3 | What is over a project's page belongs to the open thread, and ends with it. A shared file belongs to the project and needs no thread. | `ProjectWindowModelTests` |
+| E3 | What is over a project's page belongs to the open thread, and ends with it. | `ProjectWindowModelTests` |
 | E4 | A search of a project's threads stays with that project. | `ProjectWindowModelTests` |
+| V1 | What is read over the window is what the person opened last, until they close it, go elsewhere or its project or session is gone. | `ProjectViewerModelTests` |
+| V2 | The chat beside it is the one it was opened from, or the one the person turned to since. A thread that is gone gives way to its project's conversation. | `ProjectViewerModelTests` |
+| V3 | A chat the person closed stays closed as they turn from one file to the next. | `ProjectViewerModelTests` |
+| V4 | A zoom is one picture's own and stays in its range. | `ProjectViewerModelTests` |
+| V5 | Escape closes the comment box that is open on what is read, and otherwise the view. A box on another document never takes it. | `ProjectViewerModelTests` |
 | Q1 | A conversation's entries are in the ledger's order and none is shown twice. | `ProjectTalkModelTests` |
 | Q2 | One read of a conversation is out at a time, and none begins while its page is hidden. | `ProjectTalkModelTests` |
 | Q3 | A read that fails takes nothing away, and is said until a read succeeds. | `ProjectTalkModelTests` |
@@ -489,7 +494,7 @@ Times for `make test` are the figures PR #23 measured (debug build). The simulat
 | `make sim-replay MODEL=<class> SEED=<hex>` | One seed, step by step. | not timed |
 | `SIM_BENCH=1 swift test --filter SimBenchTests` | Schedules per second per model. | about 15 s of runs, by the throughput figures |
 | `make coverage` | Line coverage of the core under the simulations alone (PR #23: 93.1% of lines over `Sources/LoomCore` and `ControlLane.swift`). | a few minutes, not timed |
-| `make recall WT=<scratch worktree>` | Blind recall over the 109 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
+| `make recall WT=<scratch worktree>` | Blind recall over the 118 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
 | `make record LOOMD_BIN=<loomd>` | Record traces from a real `loomd` it starts itself (port 17741, never 7440 or `~/.loom`). | not timed |
 | `make conformance LOOM_CHECKOUT=<loom>` | Regenerate `Traces/conformance.json` from Loom's `session_view`. | needs a Gleam build, not timed |
 | `make contract LOOMD_BIN=<loomd>` | The shell's real sockets against a real `loomd` (port 17743, scratch state directory). Skipped without `LOOMD_BIN`. | not timed |

@@ -398,6 +398,8 @@ private struct CommentBox: View {
         .padding(12)
         .surface(fill: Theme.raised, radius: Theme.radiusFloating)
         .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+        // Escape closes the box and not what it is written about.
+        .onExitCommand { model.tellRemarks(project.id, .close) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("comment-box")
     }

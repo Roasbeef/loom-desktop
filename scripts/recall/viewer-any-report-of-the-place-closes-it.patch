@@ -1,0 +1,12 @@
+# test: ProjectViewerModelTests
+--- a/Sources/LoomCore/AppCore.swift
++++ b/Sources/LoomCore/AppCore.swift
+@@ -153,7 +153,7 @@
+             return settle(now: now)
+ 
+         case .place(let place, let now):
+-            if place != self.place { viewer.apply(.left) }
++            viewer.apply(.left)
+             self.place = place
+             return settle(now: now)
+ 

@@ -80,13 +80,14 @@ private struct ThreadHeader: View {
     let ticket: ProjectTicket?
     let reader: TicketReader
     @State private var showsRecord = false
+    @Environment(\.conversationPlace) private var place
 
-    private var isWide: Bool { model.projectWindow.wide == .thread }
+    private var isWide: Bool { place != .dock && model.projectWindow.wide == .thread }
 
     var body: some View {
         PaneHeader(
             title: ticket.map(ProjectRule.titleWords) ?? "Thread",
-            back: isWide ? nil : ("Back to Threads", { model.arrange(.back) })
+            back: isWide ? nil : (place == .dock ? "Back to Conversation" : "Back to Threads", { model.arrange(.back) })
         ) {
             if let ticket {
                 Button { showsRecord.toggle() } label: { Image(systemName: "ellipsis") }
@@ -150,6 +151,7 @@ private struct ThreadBody: View {
     let project: ProjectState
     let ticket: ProjectTicket
     let reader: TicketReader
+    @Environment(\.conversationPlace) private var place
 
     private var state: SessionState? { model.workerState(ticket) }
     private var reply: ProjectThreadReply { ProjectThreadRule.reply(ticket, state: state) }
@@ -184,7 +186,8 @@ private struct ThreadBody: View {
                     }
             }
         }
-        .environment(\.conversationPlace, model.projectWindow.wide == .thread ? .page : .pane)
+        .environment(\.conversationPlace, place == .dock ? .dock : model.projectWindow.wide == .thread ? .page : .pane)
+        .environment(\.viewerChat, .thread(project: project.id, ticket: ticket.id))
         // A worker that runs is read from its own session. A saved one is not opened to be read,
         // because that takes one of the daemon's slots.
         .task(id: "\(ticket.session ?? "")/\(state?.isResident == true)") {
@@ -203,7 +206,7 @@ private struct ThreadBody: View {
             ) { model.press(.answer(seq: question.seq), of: ticket, in: project.id, reader: reader, answer: $0) }
         }
         ThreadFiles(project: project, ticket: ticket.id)
-        ThreadChips(ticket: ticket, reader: reader)
+        ThreadChips(project: project.id, ticket: ticket, reader: reader)
 
         // The card and the reply box say it themselves. A control in the popover may have closed
         // with it, and an act that moved the ticket on took the card away.
@@ -405,6 +408,7 @@ private struct NeedCard: View {
 /// What the thread made: its changes, the documents among them and its pull request.
 private struct ThreadChips: View {
     @Environment(AppModel.self) private var model
+    let project: String
     let ticket: ProjectTicket
     let reader: TicketReader
 
@@ -426,7 +430,9 @@ private struct ThreadChips: View {
                         .help("Read the thread's changes")
                     }
                     ForEach(documents) { document in
-                        Button { model.arrange(.widen(.document(document.path))) } label: {
+                        Button {
+                            model.look(.open(.document(project: project, ticket: ticket.id, path: document.path), from: .thread(project: project, ticket: ticket.id)))
+                        } label: {
                             Chip(icon: "doc.text") { Text(verbatim: document.name) }
                         }
                         .accessibilityLabel("Document \(document.name)")
@@ -550,7 +556,7 @@ struct ThreadDocumentPage: View {
                     turn("chevron.down", "Next Document", to: index + 1, of: documents)
                 }
                 if let index { CopyButton(text: documents[index].text, label: "Copy document") }
-                CloseWide()
+                ViewerButtons()
             }
             Hairline()
             if let index {
@@ -583,7 +589,7 @@ struct ThreadDocumentPage: View {
     }
 
     private func turn(_ icon: String, _ label: String, to index: Int, of documents: [ProjectThreadRule.Document]) -> some View {
-        Button { model.arrange(.widen(.document(documents[index].path))) } label: { Image(systemName: icon) }
+        Button { model.look(.turn(.document(project: project.id, ticket: ticketID, path: documents[index].path))) } label: { Image(systemName: icon) }
             .buttonStyle(.icon)
             .disabled(!documents.indices.contains(index))
             .help(label)

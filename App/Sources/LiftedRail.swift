@@ -429,9 +429,10 @@ extension MessageTools where Extra == EmptyView {
     }
 }
 
-/// Where a conversation is drawn: on a page of its own, or in the pane beside one.
+/// Where a conversation is drawn: on a page of its own, in the pane beside one, or docked
+/// beside what is read over the window.
 enum ConversationPlace {
-    case page, pane
+    case page, pane, dock
 
     var inset: CGFloat { self == .page ? 28 : 16 }
 }

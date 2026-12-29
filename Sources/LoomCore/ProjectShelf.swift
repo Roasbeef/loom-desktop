@@ -1,3 +1,4 @@
+import Foundation
 import LoomKit
 import MissionKit
 
@@ -68,7 +69,8 @@ public struct ProjectShelf: Sendable, Equatable {
 
     public enum Contents: Sendable, Equatable {
         case text(String)
-        /// The bytes are no text, so there is nothing to draw.
+        case picture(ImageBlock)
+        /// The bytes are neither, so there is nothing to draw.
         case binary
     }
 
@@ -151,8 +153,13 @@ public struct ProjectShelf: Sendable, Equatable {
         var readFor: Int?
     }
 
-    /// The largest text that is drawn. A larger file is saved and opened elsewhere.
-    public static let readableBytes = 1_048_576
+    /// The largest file that is read to be drawn. A larger one is saved and opened elsewhere.
+    public static func readableBytes(_ name: String) -> Int {
+        ProjectFileRule.isPicture(name) ? ImageAttachment.byteLimit : textBytes
+    }
+
+    /// The largest text that is drawn.
+    public static let textBytes = 1_048_576
 
     public private(set) var phase = Phase.unread
     /// By name, as the daemon orders them.
@@ -371,7 +378,7 @@ public struct ProjectShelf: Sendable, Equatable {
         }
         open.isGone = false
         guard open.asked == nil, current != open.version else { return [] }
-        guard current.size <= Self.readableBytes else {
+        guard current.size <= Self.readableBytes(open.name) else {
             open.version = current
             open.contents = nil
             open.problem = ProjectFileRule.unreadableWords(size: current.size)
@@ -421,5 +428,20 @@ public struct ProjectShelf: Sendable, Equatable {
             return []
         }
         return followHistory()
+    }
+}
+
+extension ProjectShelf.Contents {
+    /// What a file's bytes are drawn as. The bytes say it and not the file's name, which a
+    /// thread chose.
+    public init(_ data: Data, version: Int) {
+        if let type = ImageAttachment.mimeType(of: data) {
+            let picture = ImageBlock(id: "file/\(version)", mimeType: type, data: data)
+            self = ProjectFileRule.isDrawable(picture.pixelSize) ? .picture(picture) : .binary
+        } else if data.count <= ProjectShelf.textBytes, let text = String(data: data, encoding: .utf8) {
+            self = .text(ProjectText.safe(text, limit: ProjectShelf.textBytes))
+        } else {
+            self = .binary
+        }
     }
 }
