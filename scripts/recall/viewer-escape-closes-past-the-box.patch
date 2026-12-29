@@ -1,0 +1,12 @@
+# test: ProjectViewerModelTests
+--- a/Sources/LoomCore/ProjectViewer.swift
++++ b/Sources/LoomCore/ProjectViewer.swift
+@@ -102,7 +102,7 @@
+         case .document(let id, let ticket, let path)?: (project, read) = (id, RemarkSubject(name: path, ticket: ticket, version: nil))
+         case .picture?, nil: return .view
+         }
+-        return box(project) == read.place ? .comment(project: project) : .view
++        return .view
+     }
+ 
+     public mutating func apply(_ event: Event) {

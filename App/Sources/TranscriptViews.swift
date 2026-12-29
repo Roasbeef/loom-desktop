@@ -1,4 +1,5 @@
 import AppKit
+import LoomCore
 import LoomKit
 import Markup
 import SwiftUI
@@ -533,8 +534,11 @@ private struct ProgramFigures: View {
 
 /// The images a message or a tool result carried, each with a line giving its type,
 /// its size in pixels and its weight. A picture whose bytes are not the type the
-/// record declared is not drawn, and the line says so.
+/// record declared is not drawn, and the line says so. A press opens one over the window,
+/// beside its chat, or on a sheet where there is no chat to stand beside.
 struct PictureStrip: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.viewerChat) private var chat
     let pictures: [ImageBlock]
     @State private var expanded: ImageBlock?
 
@@ -543,7 +547,9 @@ struct PictureStrip: View {
             ForEach(pictures) { picture in
                 VStack(alignment: .leading, spacing: 4) {
                     if picture.isDrawable, let image = NSImage(data: picture.data) {
-                        Button { expanded = picture } label: {
+                        Button {
+                            if let chat { model.look(at: picture, of: pictures, from: chat) } else { expanded = picture }
+                        } label: {
                             Image(nsImage: image)
                                 .resizable()
                                 .scaledToFit()

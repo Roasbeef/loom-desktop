@@ -24,7 +24,7 @@ final class ProjectShelfHostTests: XCTestCase {
             guard let found = socket.state.projects.shelf?.versions.first(where: { $0.id == version }) else {
                 throw LoomError.server(code: "not_found", message: "no such version", details: nil)
             }
-            return found.name.hasSuffix(".png") ? Data([0xff, 0xfe, 0x00]) : Data(found.text.utf8)
+            return found.name.hasSuffix(".png") ? ProjectShelfHostTests.picture(width: 3, height: 2) : Data(found.text.utf8)
         }
 
         func download(project: String, version: Int, to destination: URL) async throws {
@@ -135,7 +135,42 @@ final class ProjectShelfHostTests: XCTestCase {
 
         s.send(.open(file: "b.png"))
         await s.until { s.shelf.document?.contents != nil }
-        XCTAssertEqual(s.shelf.document?.contents, .binary)
+        guard case .picture(let picture)? = s.shelf.document?.contents else { return XCTFail("\(String(describing: s.shelf.document?.contents))") }
+        XCTAssertEqual(picture.pixelSize?.width, 3)
+    }
+
+    /// The start of a PNG, which says its size.
+    fileprivate nonisolated static func picture(width: UInt32, height: UInt32) -> Data {
+        var data = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+        for side in [width, height] { for shift in [24, 16, 8, 0] { data.append(UInt8(truncatingIfNeeded: side >> UInt32(shift))) } }
+        return data
+    }
+
+    func testTheBytesSayWhatAFileIs() {
+        XCTAssertEqual(ProjectShelf.Contents(Data("one".utf8), version: 1), .text("one"))
+        XCTAssertEqual(ProjectShelf.Contents(Data([0xff, 0xfe, 0x00]), version: 1), .binary)
+        XCTAssertEqual(ProjectShelf.Contents(Data(repeating: 65, count: ProjectShelf.textBytes + 1), version: 1), .binary, "a text called a picture is not read whole")
+        guard case .picture = ProjectShelf.Contents(Self.picture(width: 4_000, height: 3_000), version: 1) else { return XCTFail("a photograph is a picture") }
+
+        // A few bytes that claim to unpack into gigabytes, and ones that claim nothing.
+        XCTAssertEqual(ProjectShelf.Contents(Self.picture(width: 200_000, height: 200_000), version: 1), .binary)
+        XCTAssertEqual(ProjectShelf.Contents(Self.picture(width: .max, height: .max), version: 1), .binary)
+        XCTAssertEqual(ProjectShelf.Contents(Self.picture(width: 0, height: 5), version: 1), .binary)
+    }
+
+    func testAPictureMayBeLargerThanAText() {
+        let size = ProjectShelf.textBytes + 1
+        for (name, isRead) in [("a.md", false), ("a.png", true)] {
+            var shelf = ProjectShelf()
+            _ = shelf.apply(.open(file: name))
+            _ = shelf.apply(.show)
+            let page = ProjectFilePage([
+                "revision": 1, "usage": ["stored": 1, "limit": 9, "file_limit": 9],
+                "files": [["name": .string(name), "version": 7, "size": .int(Int64(size)), "saved_by": ["part": "owner"]]],
+            ])!
+            XCTAssertEqual(shelf.apply(.read(after: "", .page(page))), isRead ? [.contents(version: 7)] : [], name)
+            XCTAssertEqual(shelf.document?.problem != nil, !isRead, name)
+        }
     }
 
     func testAnActIsDoneAndItsRefusalIsSaidAgainstItsFile() async {

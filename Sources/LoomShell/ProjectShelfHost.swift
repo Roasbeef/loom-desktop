@@ -69,7 +69,7 @@ public final class ProjectShelfHost {
             guard let reach else { return .contents(version: version, .failed(words: ProjectWording.unreadWords)) }
             do {
                 let data = try await reach.transfer.contents(project: project, version: version)
-                return .contents(version: version, .contents(String(data: data, encoding: .utf8).map { .text(ProjectText.safe($0, limit: ProjectShelf.readableBytes)) } ?? .binary))
+                return .contents(version: version, .contents(ProjectShelf.Contents(data, version: version)))
             } catch {
                 return .contents(version: version, .failed(words: unread(error)))
             }

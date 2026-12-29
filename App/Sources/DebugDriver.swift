@@ -391,7 +391,9 @@ enum DebugDriver {
             case "back": model.arrange(.back)
             case "wide": model.arrange(.widen(.thread))
             case "changes": model.arrange(.widen(.changes))
-            case "document": model.arrange(.widen(.document(words)))
+            case "document":
+                guard case .ticket(let project, let ticket)? = model.projectSelection else { reply = "not-found"; break }
+                model.look(.open(.document(project: project, ticket: ticket, path: words), from: .thread(project: project, ticket: ticket)))
             case "narrow": model.arrange(.narrow)
             case "search": model.arrange(.search(words))
             default:
@@ -405,7 +407,7 @@ enum DebugDriver {
             let words = line.split(separator: " ", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
             switch parts[1] {
             case "add": model.addFiles([URL(fileURLWithPath: words)], to: project)
-            case "open": model.arrange(.widen(.file(words)))
+            case "open": model.look(.open(.file(project: project, name: words), from: .project(project)))
             case "pin": model.tellShelf(project, .press(.pin(true), file: words))
             case "versions": model.tellShelf(project, .history(file: words))
             case "remove": model.tellShelf(project, .press(.remove, file: words))
@@ -1264,6 +1266,13 @@ enum ProjectsSnapshot {
         ]
     }
 
+    private static func viewer(_ viewer: ProjectViewer) -> [String: Any] {
+        [
+            "item": viewer.shown.map { "\($0.item)" } ?? "", "chat": viewer.shown.map { "\($0.chat)" } ?? "",
+            "chatOpen": viewer.shown?.isChatOpen == true, "zoom": viewer.shown?.zoom ?? 0,
+        ]
+    }
+
     private static func comments(_ remarks: ProjectRemarks) -> [String: Any] {
         [
             "open": remarks.open ?? "", "quote": remarks.draft?.quote ?? "", "text": remarks.draft?.text ?? "",
@@ -1298,7 +1307,7 @@ enum ProjectsSnapshot {
         }
         return [
             "selection": selection, "creating": model.isCreatingProject, "offered": model.offersProjects,
-            "pane": model.showsProjectPane, "beside": "\(model.projectWindow.pane)", "middle": "\(model.projectWindow.middle)", "sheet": model.projectSheet?.id ?? "",
+            "pane": model.showsProjectPane, "beside": "\(model.projectWindow.pane)", "middle": "\(model.projectWindow.middle)", "viewer": viewer(model.viewer), "sheet": model.projectSheet?.id ?? "",
             "problem": model.cabinetProblem?.problem.words ?? "",
             "archived": model.daemons.flatMap { model.projectCabinets.cabinet($0.id).archive.rows ?? [] }.map(\.id),
             "cards": model.projectCards.map { card -> [String: Any] in

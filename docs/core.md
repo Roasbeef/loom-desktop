@@ -30,7 +30,8 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `ProjectTalk` | `LoomCore/ProjectTalk.swift` | the conversation with a project's router: which pages are read, when everything held is read again, what a failed read keeps, and what an older daemon means | `LoomShell/ProjectTalkHost`, one for each project |
 | `ProjectShelf` | `LoomCore/ProjectShelf.swift` | a project's shared files: when the list is read and what a failed read keeps, the turn of each file that is added, what was asked of a file and what went wrong, which text the open document shows, and which versions its history does | `LoomShell/ProjectShelfHost`, one for each project; the contents go through `LoomKit/ProjectFileRoutes` |
 | `ProjectRemarks` | `LoomCore/ProjectRemarks.swift` | the comments on a project's documents: which passage a comment quotes, what stays typed, where it goes, and what became of it | `LoomShell/ProjectRemarksHost`, one for each project, through the composer's `CourierHost.Door`; `DocumentReader` draws it |
-| `ProjectWindow` | `LoomCore/ProjectWindow.swift` | what a project's page shows and where: the open thread, whether it is beside the conversation or in its place, its changes, a document or a shared file over the page, the pane's tab and the search | `AppCore` holds it, `AppModel.arrange` sends it events, `ProjectPage` draws it |
+| `ProjectWindow` | `LoomCore/ProjectWindow.swift` | what a project's page shows and where: the open thread, whether it is beside the conversation or in its place, its changes, the pane's tab and the search | `AppCore` holds it, `AppModel.arrange` sends it events, `ProjectPage` draws it |
+| `ProjectViewer` | `LoomCore/ProjectViewer.swift` | the file, document or picture that is read over the window: which it is, the chat docked beside it, how close a picture is, and what closes it | `AppCore` holds it, `AppModel.look` sends it events, `ViewerOverlay` draws it |
 
 A core value has no `async`, no clock, no timer and no OS call. `scripts/core-purity.sh` fails
 `make test` if anything under `Sources/LoomCore` (and `LoomKit/ControlLane.swift`) names one, as
@@ -47,7 +48,7 @@ daemon has pushed a frame to the lane and 5 s after (section 8, "Timeouts").
 
 | Component | In a simulation |
 | --- | --- |
-| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk`, `ProjectShelf`, `ProjectRemarks`, `ProjectWindow`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
+| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk`, `ProjectShelf`, `ProjectRemarks`, `ProjectWindow`, `ProjectViewer`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
 | a socket | a FIFO of frames with faults at both ends |
 | the daemon | `FakeDaemon` (session half), `FakeControl` (control half), strict where the real one is |
 | the clock | virtual: moves only on a generated tick or a jump to `nextDue` |
@@ -90,6 +91,7 @@ and clearing fault bits while the same rule keeps failing.
 | `ProjectShelfModel` | a failed read, an answer lost after the daemon did what was asked, a request that never arrives, a daemon replaced by one that keeps no files; `FakeShelf` replies in the wire's JSON, and threads save over the files that are listed and open |
 | `ProjectRemarksModel` | refused, the reply lost after the comment arrived, the comment lost, no daemon connected |
 | `ProjectWindowModel` | a ticket leaves its board, a project is gone, a board does not read, the app is quit and started again from what it stored |
+| `ProjectViewerModel` | a ticket leaves its board, a project is gone, a session is gone, a board does not read, no daemon has said what it holds |
 
 ## Rules
 
@@ -152,8 +154,12 @@ The rest are this app's:
 - E1 to E4 (`ProjectWindowModelTests`): an open thread is drawn once, in the pane or in the middle, until the
   person leaves it, looks at the context or closes the pane (E1), what a daemon reports never opens, closes or
   turns the pane (E2), what is over the page belongs to
-  the open thread and ends with it, but for a shared file, which belongs to the project (E3), and a search
-  stays with its project (E4).
+  the open thread and ends with it (E3), and a search stays with its project (E4).
+- V1 to V5 (`ProjectViewerModelTests`): what is read over the window is what the person opened last, until they
+  close it, go elsewhere or its project or session is gone (V1), the chat beside it is the one it was opened
+  from or the one they turned to since (V2), a chat they closed stays closed as they turn from one file to the
+  next (V3), a zoom is one picture's own (V4), and Escape closes the comment box open on what is read before it
+  closes the view (V5).
 - S1 to S3 (`InsightsFeedModelTests`): a card's records are read once for each time it is opened, never while the
   page is closed and never for a card nobody opened (S1); a read of records shares the daemon's one place in
   flight and its spacing with the page's reads, which G1 holds (S2); a refusal of the records is words in the

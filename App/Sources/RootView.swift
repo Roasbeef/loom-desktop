@@ -11,11 +11,17 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         NavigationSplitView(columnVisibility: $model.sidebarVisibility) {
-            SidebarView()
+            SidebarView().disabled(isCovered).accessibilityHidden(isCovered)
                 .navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 380)
         } detail: {
-            detail.inked()
+            detail.inked().disabled(isCovered).accessibilityHidden(isCovered)
         }
+        .overlay {
+            if let shown = model.viewer.shown {
+                ViewerOverlay(shown: shown).transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.14), value: isCovered)
         .overlay {
             if model.isPaletteOpen {
                 CommandPalette()
@@ -41,6 +47,9 @@ struct RootView: View {
             NewProjectSheet()
         }
     }
+
+    /// Whether something is read over the page, which then takes no press and no key.
+    private var isCovered: Bool { model.viewer.shown != nil }
 
     @ViewBuilder
     private var detail: some View {

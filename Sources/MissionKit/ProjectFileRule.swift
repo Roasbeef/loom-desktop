@@ -12,6 +12,20 @@ public enum ProjectFileRule {
 
     public static func isMarkdown(_ name: String) -> Bool { markdown.contains(ending(name)) }
 
+    /// The endings of the pictures that are drawn, which are the types a message may carry.
+    private static let pictures: Set<String> = ["png", "jpg", "jpeg", "gif", "webp"]
+
+    public static func isPicture(_ name: String) -> Bool { pictures.contains(ending(name)) }
+
+    /// Whether a picture of this many pixels is drawn. A small file can claim a size that takes
+    /// all of this Mac's memory to unpack, and one that says no size is not trusted to be small.
+    public static func isDrawable(_ pixels: (width: Int, height: Int)?) -> Bool {
+        guard let pixels, pixels.width > 0, pixels.height > 0 else { return false }
+        return pixels.width <= mostPixels / pixels.height
+    }
+
+    private static let mostPixels = 100_000_000
+
     private static func ending(_ name: String) -> String { (name as NSString).pathExtension.lowercased() }
 
     /// The last part of a name, which is what a card has room for.

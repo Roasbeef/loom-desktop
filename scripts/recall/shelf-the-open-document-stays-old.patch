@@ -1,12 +1,12 @@
 # test: ProjectShelfModelTests
 --- a/Sources/LoomCore/ProjectShelf.swift
 +++ b/Sources/LoomCore/ProjectShelf.swift
-@@ -370,7 +370,7 @@ public struct ProjectShelf: Sendable, Equatable {
+@@ -377,7 +377,7 @@
              return []
          }
          open.isGone = false
 -        guard open.asked == nil, current != open.version else { return [] }
 +        guard open.asked == nil, open.version == nil else { return [] }
-         guard current.size <= Self.readableBytes else {
+         guard current.size <= Self.readableBytes(open.name) else {
              open.version = current
              open.contents = nil

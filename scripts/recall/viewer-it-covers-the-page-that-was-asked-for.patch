@@ -1,0 +1,12 @@
+# test: ProjectViewerModelTests
+--- a/Sources/LoomCore/ProjectViewer.swift
++++ b/Sources/LoomCore/ProjectViewer.swift
+@@ -137,7 +137,7 @@
+         case .back:
+             shown?.chat = .project(project)
+         case .select, .widen, .narrow:
+-            shown = nil
++            break
+         case .tab, .pane, .search:
+             break
+         }
