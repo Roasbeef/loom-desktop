@@ -11,6 +11,7 @@ struct FakeTalk: Equatable {
         var outcome: String
         /// The router's question rather than a post, and whether it waits for an answer.
         var isOpen: Bool?
+        var reactions: [ProjectReaction] = []
     }
 
     static let pageSize = 3
@@ -41,6 +42,25 @@ struct FakeTalk: Equatable {
         entries[index % entries.count].outcome = "answered@\(revision)"
     }
 
+    /// Somebody adds or takes back an emoji on the entries of a line. Only a change moves the
+    /// ledger, and false says the line holds nothing to mark.
+    mutating func react(line: Int, emoji: String, by actor: String, adding: Bool) -> Bool {
+        let marked = entries.indices.filter { entries[$0].seq == line }
+        guard !marked.isEmpty else { return false }
+        for index in marked {
+            var reactions = entries[index].reactions
+            let at = reactions.firstIndex { $0.emoji == emoji }
+            var by = at.map { reactions[$0].by } ?? []
+            guard by.contains(actor) != adding else { continue }
+            if adding { by.append(actor) } else { by.removeAll { $0 == actor } }
+            let next = ProjectReaction(emoji: emoji, by: by)
+            if let at { reactions[at] = next } else { reactions.append(next) }
+            entries[index].reactions = reactions.filter { !$0.by.isEmpty }
+            revision += 1
+        }
+        return true
+    }
+
     /// Retention takes an entry from anywhere, since a post goes a while after it settles.
     mutating func forget(_ index: Int) {
         guard !entries.isEmpty else { return }
@@ -66,6 +86,14 @@ struct FakeTalk: Equatable {
     }
 
     static func json(_ entry: Entry) -> JSONValue {
+        var body = plain(entry).members ?? [:]
+        if !entry.reactions.isEmpty {
+            body["reactions"] = .array(entry.reactions.map { ["emoji": .string($0.emoji), "by": .array($0.by.map { .string($0) })] })
+        }
+        return .object(body)
+    }
+
+    private static func plain(_ entry: Entry) -> JSONValue {
         if let isOpen = entry.isOpen {
             return [
                 "kind": "message", "seq": .int(Int64(entry.seq)), "at_ms": 1, "id": .string(entry.trigger), "text": "x",

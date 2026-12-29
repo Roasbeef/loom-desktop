@@ -24,7 +24,7 @@ struct FakeProjects: Equatable {
 
     static let commands: Set<String> = [
         "projects.list", "projects.get", "projects.update", "projects.archive", "projects.restore",
-        "projects.add_session", "projects.remove_session", "projects.conversation",
+        "projects.add_session", "projects.remove_session", "projects.conversation", "projects.react",
         "projects.files", "projects.file_versions", "projects.pin_file", "projects.remove_file", "projects.restore_file",
         "projects.clear_file_history",
     ]
@@ -58,6 +58,8 @@ struct FakeProjects: Equatable {
                 return .failure(Refusal(code: "unavailable"))
             }
             return .success(talk.page(before: body["before"]?.natural))
+        case "projects.react":
+            return react(body, to: id, isArchived: projects[index].isArchived)
         case "projects.files", "projects.file_versions", "projects.pin_file", "projects.remove_file", "projects.restore_file",
              "projects.clear_file_history":
             return files(command, body: body, isArchived: projects[index].isArchived)
@@ -92,6 +94,21 @@ struct FakeProjects: Equatable {
             break
         }
         return .success(record(projects[index]))
+    }
+
+    /// The owner's emoji on a line. A target, an emoji or an action the daemon cannot read is
+    /// refused, as is a line the conversation does not hold.
+    private mutating func react(_ body: JSONValue, to project: String, isArchived: Bool) -> Result<JSONValue, Refusal> {
+        guard talk != nil else { return .failure(Refusal(code: "unsupported")) }
+        guard !isArchived else { return .failure(Refusal(code: "not_found")) }
+        guard let target = body["target"]?.string, target.hasPrefix("line:"), let line = Int(target.dropFirst(5)),
+              let emoji = body["emoji"]?.string, emoji.count == 1,
+              let action = body["action"]?.string.flatMap(ProjectReaction.Change.init(rawValue:))
+        else { return .failure(Refusal(code: "bad_request", message: "a reaction needs a target, one emoji and an action")) }
+        guard talk!.react(line: line, emoji: emoji, by: ProjectReaction.owner, adding: action == .add) else {
+            return .failure(Refusal(code: "bad_request", message: "there is nothing at that line"))
+        }
+        return .success(["target": .string(target)])
     }
 
     /// The files are read of an archived project and not changed.

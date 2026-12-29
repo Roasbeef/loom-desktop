@@ -847,3 +847,41 @@ def a_threads_document_is_read_and_commented_on(c):
     c.app.cmd(f"projectpick {pid} {made['id']}")
     control(c, "Stop")
     c.app.press("Confirm Stop")
+
+
+@scenario("PJ-25")
+def a_message_takes_a_reaction_and_gives_it_back(c):
+    """The button by a message adds an emoji under it, and a press on the emoji takes it back."""
+    import subprocess
+
+    from loomui import Unproven
+
+    # A project of its own, since a press by name takes the first button and a long conversation has it out of view.
+    repo = BASE / "react-ws"
+    if not repo.exists():
+        repo.mkdir(parents=True)
+        git = ["git", "-C", str(repo), "-c", "user.name=loom", "-c", "user.email=loom@example.com"]
+        subprocess.run(git + ["init", "-q", "-b", "main"], check=True)
+        subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "seed"], check=True)
+    pid = raw(c, "projects.create", {"workspace": str(repo), "name": "react-ws"})["project"]
+    wait_for(lambda: any(each["id"] == pid for each in c.app.snap()["projects"]["cards"]), 30, "the project's card")
+    c.app.cmd(f"projectpick {pid}")
+    sent = raw(c, "projects.post", {"project": pid, "request_id": "post-react", "text": "answer me: what is left?"})["trigger"]
+
+    entries = raw(c, "projects.conversation", {"project": pid})["entries"]
+    line = next(e["seq"] for e in entries if e["kind"] == "post" and e["trigger"] == sent)
+    body = {"project": pid, "target": f"line:{line}", "emoji": "🎉", "action": "add"}
+    if "unsupported control command" in c.app.cmd(f"projectraw projects.react {json.dumps(body)}", timeout=30):
+        raise Unproven("the daemon takes no reactions, which loom's protocol-change/152 added")
+
+    # A mark made elsewhere arrives, says who left it, and goes with a press.
+    c.app.see("^🎉 1, You$", 30)
+    c.app.press("🎉 1, You")
+    wait_for(lambda: not any(t.startswith("🎉 1") for t in c.app.texts()), 30, "the reaction to go")
+
+    # Nobody hovers here, as nobody does with VoiceOver, so the button has to be there without it.
+    c.app.press("Add a reaction")
+    c.app.press("👍")
+    c.app.see("^👍 1, You$", 30)
+    shoot(c, "project-reaction")
+    raw(c, "projects.archive", {"project": pid})

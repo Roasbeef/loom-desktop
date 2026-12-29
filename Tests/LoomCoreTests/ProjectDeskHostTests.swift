@@ -55,6 +55,37 @@ final class ProjectDeskHostTests: XCTestCase {
         return found
     }
 
+    private func react(_ s: Setup, connected: Bool = true) async {
+        s.host.send(.press(line: 1, emoji: "👍", shown: []), to: "p", through: s.door(connected: connected))
+        await s.until { s.host.desk("p").reacting.isEmpty }
+    }
+
+    func testAPressIsSentAndTheBoardIsReadAgain() async {
+        let s = await Setup()
+        s.socket.mutate {
+            $0.projects.projects = [.init(id: "p", words: ProjectWords(name: "P"))]
+            $0.projects.talk!.post(1)
+        }
+        await react(s)
+        XCTAssertNil(s.host.desk("p").reactionProblems[1])
+        await s.until { s.seen.reads == 1 }
+        XCTAssertEqual(s.seen.reads, 1)
+        var held: [ProjectReaction] = []
+        s.socket.mutate { held = $0.projects.talk!.entries[0].reactions }
+        XCTAssertEqual(held, [ProjectReaction(emoji: "👍", by: ["owner"])])
+    }
+
+    func testAPressTheDaemonCannotTakeSaysWhy() async {
+        let s = await Setup()
+        s.socket.mutate { $0.projects.projects = [.init(id: "p", words: ProjectWords(name: "P"))] }
+        await react(s)
+        XCTAssertEqual(s.host.desk("p").reactionProblems[1], "there is nothing at that line")
+
+        await react(s, connected: false)
+        XCTAssertEqual(s.host.desk("p").reactionProblems[1], "Not connected to the daemon. The reaction was not sent.")
+        XCTAssertEqual(s.seen.reads, 0)
+    }
+
     func testARequestIsPostedAndTheBoardIsReadAgain() async {
         let s = await Setup()
         s.host.send(.typed(" fix it "), to: "p", through: s.door())

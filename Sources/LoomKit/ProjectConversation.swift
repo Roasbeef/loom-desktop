@@ -76,6 +76,41 @@ public struct ProjectTalkMessage: Sendable, Equatable {
     }
 }
 
+/// One emoji on an entry, with everyone who left it (loom's protocol-change/152).
+public struct ProjectReaction: Sendable, Equatable {
+    /// Whether a press adds the person's mark or takes it back.
+    public enum Change: String, Sendable, Equatable {
+        case add, remove
+    }
+
+    /// The wire's name for the owner among those who left a mark.
+    public static let owner = "owner"
+    /// The wire's name for the router.
+    public static let router = "router"
+
+    public let emoji: String
+    /// Who left it, first first: `owner`, `router`, or a ticket's id for its worker.
+    public let by: [String]
+
+    public init(emoji: String, by: [String]) {
+        self.emoji = emoji
+        self.by = by
+    }
+
+    /// Whether the person's own mark is among them.
+    public var isMine: Bool { by.contains(Self.owner) }
+
+    /// An entry's marks. The daemon holds at most twelve on a message and leaves the field
+    /// out when there are none, as a daemon from before them does.
+    static func decode(_ value: JSONValue?) -> [ProjectReaction] {
+        (value?.array ?? []).prefix(12).compactMap { row in
+            guard let emoji = row["emoji"]?.string, !emoji.isEmpty else { return nil }
+            let by = (row["by"]?.array ?? []).compactMap(\.string)
+            return by.isEmpty ? nil : ProjectReaction(emoji: ProjectText.safe(emoji, limit: 40), by: by)
+        }
+    }
+}
+
 /// One entry, at the line of the project's ledger that made it. A line can make several.
 public struct ProjectTalkEntry: Sendable, Equatable, Identifiable {
     public enum Kind: Sendable, Equatable {
@@ -95,6 +130,8 @@ public struct ProjectTalkEntry: Sendable, Equatable, Identifiable {
     public let seq: Int
     public let atMs: Int?
     public let kind: Kind
+    /// The emoji on it, in the order each first appeared. A ticket's change has none.
+    public let reactions: [ProjectReaction]
 
     /// A line can hold entries of several tickets, so the line alone names none of them.
     public var id: String {
@@ -110,6 +147,7 @@ public struct ProjectTalkEntry: Sendable, Equatable, Identifiable {
         guard let seq = value["seq"]?.natural else { return nil }
         self.seq = seq
         atMs = value["at_ms"]?.natural
+        reactions = ProjectReaction.decode(value["reactions"])
         let text = ProjectText.safe(value["text"]?.string ?? "", limit: Self.textLimit)
         let isCut = value["truncated"]?.bool ?? false
         switch value["kind"]?.string {
@@ -162,6 +200,15 @@ public struct ProjectTalkPage: Sendable, Equatable {
 }
 
 extension ControlClient {
+    /// Adds or takes back the person's emoji on the entry at `line` of the project's ledger.
+    /// Asking for what is already so changes nothing.
+    public func reactInProject(_ project: String, line: Int, emoji: String, change: ProjectReaction.Change) async throws {
+        _ = try await request("projects.react", body: [
+            "project": .string(project), "target": .string("line:\(line)"),
+            "emoji": .string(emoji), "action": .string(change.rawValue),
+        ])
+    }
+
     /// The newest page of a project's conversation, or the one above the line `before`.
     public func projectConversation(_ project: String, before: Int? = nil) async throws -> ProjectTalkPage {
         var body: [String: JSONValue] = ["project": .string(project)]

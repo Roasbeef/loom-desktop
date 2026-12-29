@@ -1,0 +1,12 @@
+# test: ProjectReactionModelTests
+--- a/Sources/LoomCore/ProjectDesk.swift
++++ b/Sources/LoomCore/ProjectDesk.swift
+@@ -202,7 +202,7 @@
+         case .offered(let trigger, let offer):
+             return offered(trigger, offer)
+         case .press(let line, let emoji, let shown):
+-            guard reacting.insert(ReactionKey(line: line, emoji: emoji)).inserted else { return [] }
++            reacting.insert(ReactionKey(line: line, emoji: emoji))
+             reactionProblems[line] = nil
+             let isMine = shown.contains { $0.emoji == emoji && $0.isMine }
+             return [.react(line: line, emoji: emoji, isMine ? .remove : .add)]
