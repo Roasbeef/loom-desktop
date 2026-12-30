@@ -31,6 +31,7 @@ seed, and checks rules after every step. Loom's own pure state machines are the 
 | `ProjectShelf` | `LoomCore/ProjectShelf.swift` | a project's shared files: when the list is read and what a failed read keeps, the turn of each file that is added, what was asked of a file and what went wrong, which text the open document shows, and which versions its history does | `LoomShell/ProjectShelfHost`, one for each project; the contents go through `LoomKit/ProjectFileRoutes` |
 | `ProjectRemarks` | `LoomCore/ProjectRemarks.swift` | the comments on a project's documents: which passage a comment quotes, what stays typed, where it goes, and what became of it | `LoomShell/ProjectRemarksHost`, one for each project, through the composer's `CourierHost.Door`; `DocumentReader` draws it |
 | `ProjectRulings` | `LoomCore/ProjectRulings.swift` | what the owner decides about what a project's router holds for them: a held reply or thread start, a proposed setting, a reminder; which ruling is out, when its row is hidden, and what it says when the ruling did not take | `LoomShell/ProjectRulingsHost`, one for each project |
+| `ReminderWalk` | `LoomCore/ReminderWalk.swift` | how a project's reminders are read a page at a time: which page is asked for next, when the reading is over, and whether it replaces what was shown | `LoomShell/ReminderRead`, on each read of the projects |
 | `ProjectWindow` | `LoomCore/ProjectWindow.swift` | what a project's page shows and where: the open thread, whether it is beside the conversation or in its place, its changes, the pane's tab and the search | `AppCore` holds it, `AppModel.arrange` sends it events, `ProjectPage` draws it |
 | `ProjectViewer` | `LoomCore/ProjectViewer.swift` | the file, document or picture that is read over the window: which it is, the chat docked beside it, how close a picture is, and what closes it | `AppCore` holds it, `AppModel.look` sends it events, `ViewerOverlay` draws it |
 
@@ -49,7 +50,7 @@ daemon has pushed a frame to the lane and 5 s after (section 8, "Timeouts").
 
 | Component | In a simulation |
 | --- | --- |
-| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk`, `ProjectShelf`, `ProjectRemarks`, `ProjectRulings`, `ProjectWindow`, `ProjectViewer`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
+| `Lane`, `Session`, `Conversation`, `TransferAssembler`, `DraftLedger`, `ControlLane`, `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `InsightsFeed`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk`, `ProjectShelf`, `ProjectRemarks`, `ProjectRulings`, `ReminderWalk`, `ProjectWindow`, `ProjectViewer`, `ProjectPlaces`, `InboxRule`, `WorkRule`, `AddressRule`, `Notices` | production, unchanged |
 | a socket | a FIFO of frames with faults at both ends |
 | the daemon | `FakeDaemon` (session half), `FakeControl` (control half), strict where the real one is |
 | the clock | virtual: moves only on a generated tick or a jump to `nextDue` |
@@ -93,6 +94,7 @@ and clearing fault bits while the same rule keeps failing.
 | `ProjectShelfModel` | a failed read, an answer lost after the daemon did what was asked, a request that never arrives, a daemon replaced by one that keeps no files; `FakeShelf` replies in the wire's JSON, and threads save over the files that are listed and open |
 | `ProjectRemarksModel` | refused, the reply lost after the comment arrived, the comment lost, no daemon connected |
 | `ProjectRulingsModel` | refused, the reply lost after the ruling was taken, the ruling lost before it arrives, no daemon connected; boards arrive late and out of step with the rulings |
+| `ReminderWalkModel` | a failed read, a daemon that does not know the command; reminders are set and cancelled between pages, the one named as the cursor among them |
 | `ProjectWindowModel` | a ticket leaves its board, a project is gone, a board does not read, the app is quit and started again from what it stored |
 | `ProjectViewerModel` | a ticket leaves its board, a project is gone, a session is gone, a board does not read, no daemon has said what it holds |
 
@@ -158,6 +160,9 @@ The rest are this app's:
 - W1 to W5 (`ProjectRulingsModelTests`): one ruling about a row is out at a time (W1), sent once for each press
   (W2), a row is hidden once the person hears the daemon took it and only then (W3), a row says why its last
   ruling did not take (W4), and nothing is kept about a row that is gone (W5).
+- M1 to M5 (`ReminderWalkModelTests`): a reminder is held once (M1), each page is asked for after the last row of
+  the one before (M2), a reading ends (M3), a failed read leaves what was shown (M4), and a reading finds every
+  reminder that stayed on the list (M5).
 - N1 to N5 (`ProjectRemarksModelTests`): a comment goes once for each press, to the reader the press named, with
   its passage (N1), what was typed is kept until the daemon has it (N2), an id names one text and one reader (N3),
   what is said of a comment is true (N4), and one document's draft never becomes another's (N5).

@@ -14,7 +14,7 @@ flowchart LR
         direction LR
         V["SwiftUI views<br/>(App/Sources)"]
         S["Shell: DaemonHost, ReadHost,<br/>InsightsHost, SessionController, AppModel"]
-        C["Core: Lane, Session, Daemon,<br/>Dispatch, AppCore, Readers,<br/>InsightsFeed, DispatchForm,<br/>ProjectDesk, ProjectCabinet,<br/>ProjectTalk, ProjectShelf,<br/>ProjectRemarks, ProjectRulings,<br/>WorkBoard, Visits, Courier,<br/>ControlLane"]
+        C["Core: Lane, Session, Daemon,<br/>Dispatch, AppCore, Readers,<br/>InsightsFeed, DispatchForm,<br/>ProjectDesk, ProjectCabinet,<br/>ProjectTalk, ProjectShelf,<br/>ProjectRemarks, ProjectRulings,<br/>ReminderWalk, WorkBoard, Visits, Courier,<br/>ControlLane"]
         W["WebSocket, ContinuousClock,<br/>UserDefaults"]
         V -->|"intents"| S
         S -->|"event(frame), now"| C
@@ -114,7 +114,7 @@ flowchart LR
 | `LoomKit/Conversation.swift` `Conversation` | `session_view/transcript.gleam`, `event_fold.gleam` | Folds cuts and pushes into rows. It is checked against `transcript.project` through the conformance vectors. |
 | `Tests/LoomCoreTests/Sim.swift` | `packages/statem` | "A Swift port of the parts of Loom's `statem` that matter here": seeded generation, check after every step, shrink by deletion, replay. |
 | `LaneModelTests.swift` | `tui/test/session_channel_property_test.gleam` | A port, with the same oracle (it rebuilds what a daemon would know from the frames the lane wrote, and never reads the lane's state) and the same tags. |
-| `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk`, `ProjectShelf`, `ProjectRemarks`, `ProjectRulings` | none directly | Written in the style of `project/engine.gleam` (`apply` an event, get the next state and effects, no clock, no process), which is the model [core.md](core.md) names. Their rules are the app's own. |
+| `Daemon`, `Dispatch`, `AppCore`, `WorkBoard`, `Visits`, `Courier`, `Readers`, `DispatchForm`, `ProjectDesk`, `ProjectCabinet`, `ProjectTalk`, `ProjectShelf`, `ProjectRemarks`, `ProjectRulings`, `ReminderWalk` | none directly | Written in the style of `project/engine.gleam` (`apply` an event, get the next state and effects, no clock, no process), which is the model [core.md](core.md) names. Their rules are the app's own. |
 | `MissionKit/InboxRule.swift` and the other `*Rule.swift` files | `web_view/inbox_rule.gleam`, `attention_rule.gleam`, `thread_words.gleam` and others | Rules mirrored so the same ticket lands in the same group on both clients. Their tests port the Gleam suites' named cases. |
 
 ### The portable-subset rule
@@ -327,6 +327,11 @@ Taken from the `Sim.Violation(...)` calls and the models' header comments. "File
 | W3 | A row is hidden once the person hears the daemon took its ruling, and only then. | `ProjectRulingsModelTests` |
 | W4 | A row says why its last ruling did not take, until it is ruled on again or is gone. | `ProjectRulingsModelTests` |
 | W5 | Nothing is kept about a row no board lists and no ruling is out for. | `ProjectRulingsModelTests` |
+| M1 | A reminder read is held once. | `ReminderWalkModelTests` |
+| M2 | Each page of reminders is asked for after the last row of the page before it. | `ReminderWalkModelTests` |
+| M3 | A reading of the reminders ends. | `ReminderWalkModelTests` |
+| M4 | A read that failed, or a daemon without the command, leaves what was shown. | `ReminderWalkModelTests` |
+| M5 | A reading finds every reminder that stayed on the list, and exactly the list if nobody changed it. | `ReminderWalkModelTests` |
 | B1 | The Dock label the shell was last told equals the board's. | `AppCoreModelTests` |
 | B2 | The board equals `InboxRule.board` recomputed from the facts. | `AppCoreModelTests` |
 | B3 | The open thread is a row on the board, or marked resolved, or none, and a refresh never moves it. Settling twice from the same facts changes nothing. | `AppCoreModelTests` |
@@ -491,6 +496,8 @@ One bit per class, in the order of each model's `Fault` enum. An op whose class 
 | | 1 | lostAfter | The reply is lost after the ruling was taken. |
 | | 2 | lostBefore | The ruling is lost on its way. |
 | | 3 | notSent | No daemon is connected. |
+| `ReminderWalkModel` | 0 | failed | A page is not read. |
+| | 1 | unknownCommand | The daemon does not serve the command. |
 
 ## Commands
 
@@ -503,7 +510,7 @@ Times for `make test` are the figures PR #23 measured (debug build). The simulat
 | `make sim-replay MODEL=<class> SEED=<hex>` | One seed, step by step. | not timed |
 | `SIM_BENCH=1 swift test --filter SimBenchTests` | Schedules per second per model. | about 15 s of runs, by the throughput figures |
 | `make coverage` | Line coverage of the core under the simulations alone (PR #23: 93.1% of lines over `Sources/LoomCore` and `ControlLane.swift`). | a few minutes, not timed |
-| `make recall WT=<scratch worktree>` | Blind recall over the 127 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
+| `make recall WT=<scratch worktree>` | Blind recall over the 130 patches. | not timed; each patch is a rebuild plus up to 20,000 runs per generator |
 | `make record LOOMD_BIN=<loomd>` | Record traces from a real `loomd` it starts itself (port 17741, never 7440 or `~/.loom`). | not timed |
 | `make conformance LOOM_CHECKOUT=<loom>` | Regenerate `Traces/conformance.json` from Loom's `session_view`. | needs a Gleam build, not timed |
 | `make contract LOOMD_BIN=<loomd>` | The shell's real sockets against a real `loomd` (port 17743, scratch state directory). Skipped without `LOOMD_BIN`. | not timed |

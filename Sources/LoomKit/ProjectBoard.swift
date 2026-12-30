@@ -348,9 +348,9 @@ public struct ProjectPage: Sendable, Equatable {
     public let held: [ProjectHeld]
     /// The settings the router proposed, on page zero.
     public let proposals: [ProjectSettingProposal]
-    /// What the router is woken for, on page zero. `ControlClient.projectBoard` fills it
-    /// from `projects.reminders`, since the daemon's board reply leaves it out.
-    public internal(set) var reminders: [ProjectReminder]
+    /// What the router is woken for. The daemon's board reply leaves them out, so the app
+    /// puts here what `projects.reminders` listed.
+    public var reminders: [ProjectReminder]
 
     /// How many tickets the page leaves out: the total less the rows it carries and the
     /// rows it could not read, which are among those it carries. Nil when the daemon

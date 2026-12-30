@@ -70,16 +70,16 @@ final class ProjectRulingsHostTests: XCTestCase {
         XCTAssertEqual(s.host.rulings("p").problem(.held("gone")), "nothing waits under that key")
     }
 
-    func testRemindersAreReadToTheLastPage() async throws {
+    func testRemindersAreReadToTheLastPage() async {
         let ids = (0..<45).map { "r\($0)" }
         let s = await Setup(reminders: ids)
-        let found = try await s.control.projectReminders("p")
+        let found = await ReminderRead.read("p", control: s.control)
         XCTAssertEqual(found?.map(\.id), ids)
     }
 
-    func testADaemonWithoutTheCommandListsNoRemindersOfItsOwn() async throws {
+    func testADaemonWithoutTheCommandLeavesWhatIsShown() async {
         let s = await Setup(reminders: nil)
-        let found = try await s.control.projectReminders("p")
+        let found = await ReminderRead.read("p", control: s.control)
         XCTAssertNil(found)
     }
 

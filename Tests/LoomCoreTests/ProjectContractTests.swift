@@ -187,13 +187,13 @@ final class ProjectContractTests: XCTestCase {
         } catch let error as LoomError where error.isUnknownCommand {
             throw XCTSkip("this loomd does not serve projects.set_reminder")
         }
-        let listed = try await control.projectBoard(made.project).reminders
+        let listed = try await control.reminderPage(made.project, after: nil).rows
         XCTAssertEqual(listed.map(\.text), ["read CI"])
         XCTAssertEqual(listed.first?.isOwners, true)
 
         let id = try XCTUnwrap(listed.first?.id)
         try await control.dropReminder(made.project, reminder: id)
-        let left = try await control.projectBoard(made.project).reminders
+        let left = try await control.reminderPage(made.project, after: nil).rows
         XCTAssertEqual(left, [])
         await refused("bad_request") { try await control.dropReminder(made.project, reminder: id) }
         await refused("bad_request") { try await control.settleReply(made.project, key: "none", send: true) }

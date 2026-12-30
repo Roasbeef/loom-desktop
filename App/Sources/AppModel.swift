@@ -385,7 +385,13 @@ final class DaemonConnection: Identifiable {
         projectsAnswered = true
         var next: [ProjectState] = []
         for summary in listed {
-            let page = (try? await control.projectBoard(summary.id)) ?? projects.first { $0.id == summary.id }?.page
+            let previous = projects.first { $0.id == summary.id }?.page
+            var page = try? await control.projectBoard(summary.id)
+            if page != nil {
+                let reminders = await ReminderRead.read(summary.id, control: control)
+                page?.reminders = reminders ?? previous?.reminders ?? []
+            }
+            page = page ?? previous
             next.append(ProjectState(summary: summary, page: page))
         }
         if projects != next { projects = next }
