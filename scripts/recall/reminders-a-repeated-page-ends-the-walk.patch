@@ -1,0 +1,15 @@
+# test: ReminderWalkModelTests
+--- a/Sources/LoomCore/ReminderWalk.swift
++++ b/Sources/LoomCore/ReminderWalk.swift
+@@ -50,8 +50,9 @@
+             return .done(nil)
+         case .page(let rows, let more):
+             pages += 1
+-            found += rows.filter { ids.insert($0.id).inserted }
+-            guard more, pages < Self.mostPages, let last = rows.last else { return .done(found) }
++            let fresh = rows.filter { ids.insert($0.id).inserted }
++            found += fresh
++            guard more, pages < Self.mostPages, let last = fresh.last else { return .done(found) }
+             return .read(after: last.id)
+         }
+     }

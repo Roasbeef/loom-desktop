@@ -258,6 +258,77 @@ public struct ProjectUnrouted: Sendable, Equatable, Identifiable {
     }
 }
 
+/// What the router wrote to somebody outside the project and may not send by itself: a reply,
+/// or a thread or hand-off it wants to start (loom protocol-change/142 and 160).
+public struct ProjectHeld: Sendable, Equatable, Identifiable {
+    /// What `projects.settle_reply` takes to name it.
+    public let key: String
+    /// Where it would go, such as `#12` or `room/t1`. A start ends in whom it is for.
+    public let to: String
+    /// `acknowledge`, `clarify`, `decline`, `answer`, `new thread`, `hand-off`, or a newer word.
+    public let purpose: String
+    /// A model's words, which a stranger's message may have shaped. A start opens with its title.
+    public let text: String
+    public var id: String { key }
+
+    init?(_ value: JSONValue) {
+        guard let key = value["key"]?.string, !key.isEmpty, key.count <= 256 else { return nil }
+        self.key = key
+        to = ProjectText.safe(value["to"]?.string ?? "", limit: 256)
+        purpose = ProjectText.safe(value["purpose"]?.string ?? "", limit: 32)
+        // Never cut: the owner is about to let it go out as it is.
+        text = ProjectText.safe(value["text"]?.string ?? "", limit: 16384)
+    }
+}
+
+/// A setting the router proposed (loom protocol-change/147).
+public struct ProjectSettingProposal: Sendable, Equatable, Identifiable {
+    /// What `projects.settle_proposal` takes to name it.
+    public let id: String
+    public let setting: String
+    /// The proposed value, whole. It can be a command.
+    public let value: String
+    /// The value now, or empty when there is none.
+    public let now: String
+    public let reason: String
+
+    /// One with no value or setting is left out: approving it would approve something unseen.
+    init?(_ row: JSONValue) {
+        guard let id = row["id"]?.string, !id.isEmpty, id.count <= 128,
+              let setting = row["setting"]?.string, let value = row["value"]?.string
+        else { return nil }
+        self.id = id
+        self.setting = ProjectText.safe(setting, limit: 64)
+        self.value = ProjectText.safe(value, limit: 16384)
+        now = ProjectText.safe(row["now"]?.string ?? "", limit: 16384)
+        reason = ProjectText.safe(row["reason"]?.string ?? "", limit: 4000)
+    }
+}
+
+/// Something the router is woken for (loom protocol-change/159).
+public struct ProjectReminder: Sendable, Equatable, Identifiable {
+    /// What `projects.drop_reminder` takes to name it.
+    public let id: String
+    public let text: String
+    /// How far off it is by the daemon's clock.
+    public let inMinutes: Int
+    /// The gap between repeats, or nil for one that comes once.
+    public let everyMs: Int?
+    /// Whether the owner set it. A daemon from before the owner could names no setter.
+    public let isOwners: Bool
+
+    init?(_ value: JSONValue) {
+        guard let id = value["id"]?.string, !id.isEmpty, id.count <= 128,
+              let text = value["text"]?.string, let minutes = value["in_minutes"]?.natural
+        else { return nil }
+        self.id = id
+        self.text = ProjectText.safe(text, limit: 600)
+        inMinutes = minutes
+        everyMs = value["every_ms"]?.natural
+        isOwners = value["by"]?.string == "owner"
+    }
+}
+
 /// One page of a project's board.
 public struct ProjectPage: Sendable, Equatable {
     public let project: String
@@ -273,6 +344,13 @@ public struct ProjectPage: Sendable, Equatable {
     /// How many replies the router has queued, on page zero.
     public let replies: Int
     public let unrouted: [ProjectUnrouted]
+    /// What waits for the owner to send or drop, oldest first, on page zero.
+    public let held: [ProjectHeld]
+    /// The settings the router proposed, on page zero.
+    public let proposals: [ProjectSettingProposal]
+    /// What the router is woken for. The daemon's board reply leaves them out, so the app
+    /// puts here what `projects.reminders` listed.
+    public var reminders: [ProjectReminder]
 
     /// How many tickets the page leaves out: the total less the rows it carries and the
     /// rows it could not read, which are among those it carries. Nil when the daemon
@@ -292,6 +370,9 @@ public struct ProjectPage: Sendable, Equatable {
         total = value["total"]?.natural
         replies = value["replies"]?.array?.count ?? 0
         unrouted = (value["unrouted"]?.array ?? []).compactMap(ProjectUnrouted.init)
+        held = (value["held"]?.array ?? []).compactMap(ProjectHeld.init)
+        proposals = (value["proposals"]?.array ?? []).compactMap(ProjectSettingProposal.init)
+        reminders = (value["reminders"]?.array ?? []).compactMap(ProjectReminder.init)
     }
 }
 

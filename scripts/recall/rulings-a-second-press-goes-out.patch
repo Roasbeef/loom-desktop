@@ -1,0 +1,12 @@
+# test: ProjectRulingsModelTests
+--- a/Sources/LoomCore/ProjectRulings.swift
++++ b/Sources/LoomCore/ProjectRulings.swift
+@@ -97,7 +97,7 @@
+             taken.formIntersection(items)
+             problems = problems.filter { items.contains($0.key) }
+         case .rule(let item, let ruling):
+-            guard listed.contains(item), !taken.contains(item), out[item] == nil else { return [] }
++            guard listed.contains(item), !taken.contains(item) else { return [] }
+             // A reminder is only ever taken back.
+             if case .reminder = item, ruling == .accept { return [] }
+             problems[item] = nil

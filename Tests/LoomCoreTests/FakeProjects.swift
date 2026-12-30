@@ -26,10 +26,17 @@ struct FakeProjects: Equatable {
         "projects.list", "projects.get", "projects.update", "projects.archive", "projects.restore",
         "projects.add_session", "projects.remove_session", "projects.conversation", "projects.react",
         "projects.files", "projects.file_versions", "projects.pin_file", "projects.remove_file", "projects.restore_file",
-        "projects.clear_file_history",
+        "projects.clear_file_history", "projects.settle_reply", "projects.settle_proposal", "projects.drop_reminder",
+        "projects.reminders",
     ]
 
     var projects: [Project] = []
+    /// The held replies, proposals and reminders that wait, by key or id.
+    var waiting: Set<String> = []
+    /// The ruling each one that no longer waits was given.
+    var ruled: [String: String] = [:]
+    /// The ids `projects.reminders` lists, oldest first, or nil for a daemon that does not know it.
+    var reminders: [String]? = []
     /// The project each member session is in.
     var members: [String: String] = [:]
     /// The project `p`'s conversation, or nil for a daemon that does not know the command.
@@ -58,11 +65,15 @@ struct FakeProjects: Equatable {
                 return .failure(Refusal(code: "unavailable"))
             }
             return .success(talk.page(before: body["before"]?.natural))
+        case "projects.reminders":
+            return remindersPage(after: body["after"]?.string)
         case "projects.react":
             return react(body, to: id, isArchived: projects[index].isArchived)
         case "projects.files", "projects.file_versions", "projects.pin_file", "projects.remove_file", "projects.restore_file",
              "projects.clear_file_history":
             return files(command, body: body, isArchived: projects[index].isArchived)
+        case "projects.settle_reply", "projects.settle_proposal", "projects.drop_reminder":
+            return rule(command, body: body, isArchived: projects[index].isArchived)
         case "projects.update":
             guard body["revision"]?.natural == projects[index].revision else {
                 return .failure(Refusal(code: "conflict", message: "the project changed since you read it; read it again"))
@@ -94,6 +105,36 @@ struct FakeProjects: Equatable {
             break
         }
         return .success(record(projects[index]))
+    }
+
+    /// The owner's word on something that waits. There is no key for a repeat, so one already
+    /// ruled on is refused.
+    private mutating func rule(_ command: String, body: JSONValue, isArchived: Bool) -> Result<JSONValue, Refusal> {
+        let (field, words): (String, Set<String>) = switch command {
+        case "projects.settle_reply": ("key", ["send", "discard"])
+        case "projects.settle_proposal": ("proposal", ["approve", "decline"])
+        default: ("reminder", [])
+        }
+        let word = body["ruling"]?.string ?? "drop"
+        guard let key = body[field]?.string, words.isEmpty || words.contains(word) else {
+            return .failure(Refusal(code: "bad_request", message: "expected \(field) and ruling"))
+        }
+        guard !isArchived, waiting.remove(key) != nil else {
+            return .failure(Refusal(code: "bad_request", message: "nothing waits under that key"))
+        }
+        ruled[key] = word
+        return .success([field: .string(key)])
+    }
+
+    /// Twenty at a time, and from the start again for a cursor that has gone.
+    private func remindersPage(after: String?) -> Result<JSONValue, Refusal> {
+        guard let reminders else { return .failure(Refusal(code: "bad_request", message: "unsupported control command")) }
+        let start = after.flatMap { reminders.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        let page = reminders[start...].prefix(20)
+        return .success([
+            "reminders": .array(page.map { ["id": .string($0), "text": "read CI", "in_minutes": 90] }),
+            "more": .bool(start + page.count < reminders.count),
+        ])
     }
 
     /// The owner's emoji on a line. A target, an emoji or an action the daemon cannot read is

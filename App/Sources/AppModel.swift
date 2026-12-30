@@ -385,7 +385,13 @@ final class DaemonConnection: Identifiable {
         projectsAnswered = true
         var next: [ProjectState] = []
         for summary in listed {
-            let page = (try? await control.projectBoard(summary.id)) ?? projects.first { $0.id == summary.id }?.page
+            let previous = projects.first { $0.id == summary.id }?.page
+            var page = try? await control.projectBoard(summary.id)
+            if page != nil {
+                let reminders = await ReminderRead.read(summary.id, control: control)
+                page?.reminders = reminders ?? previous?.reminders ?? []
+            }
+            page = page ?? previous
             next.append(ProjectState(summary: summary, page: page))
         }
         if projects != next { projects = next }
@@ -637,7 +643,10 @@ final class AppModel {
                     // again with the next one. When two daemons hold a project, only the board
                     // of the one that is read counts.
                     for project in daemon.projects where self.daemon(holdingProject: project.id) === daemon {
-                        if let page = project.page { tellTalk(project.id, .board(revision: page.revision)) }
+                        if let page = project.page {
+                            tellTalk(project.id, .board(revision: page.revision))
+                            tellRulings(project.id, .board(ProjectRulings.items(page)))
+                        }
                         tellShelf(project.id, .board)
                     }
                 }
@@ -1178,6 +1187,9 @@ final class AppModel {
 
     /// The comments on each project's documents. They outlive the page they were written on.
     let projectRemarks = ProjectRemarksHost()
+
+    /// What the owner has ruled on of what each project's router holds for them.
+    let projectRulings = ProjectRulingsHost()
 
     /// Each daemon's projects as places: their words, their archive and their sessions.
     let projectCabinets = ProjectCabinetHost()

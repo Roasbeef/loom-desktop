@@ -169,6 +169,38 @@ final class ProjectContractTests: XCTestCase {
         await control.close()
     }
 
+    /// protocol-change/142, 147 and 159. What `FakeProjects` assumes of the owner's rulings: a
+    /// thing that does not wait is refused `bad_request`, and a reminder is listed until it is
+    /// taken back. No model answers here, so nothing is held or proposed to rule on.
+    func testARulingOnNothingIsRefusedAndAReminderIsTakenBack() async throws {
+        let running = try ContractDaemon.launch(port: 17765)
+        defer { running.stop() }
+        let (host, control) = try await running.connect()
+        defer { Task { await host.stop() } }
+        try running.makeRepository()
+
+        let made = try await control.createProject(workspace: running.workspace.path, name: "loom")
+        do {
+            _ = try await control.request("projects.set_reminder", body: [
+                "project": .string(made.project), "text": "read CI", "in_minutes": 90,
+            ])
+        } catch let error as LoomError where error.isUnknownCommand {
+            throw XCTSkip("this loomd does not serve projects.set_reminder")
+        }
+        let listed = try await control.reminderPage(made.project, after: nil).rows
+        XCTAssertEqual(listed.map(\.text), ["read CI"])
+        XCTAssertEqual(listed.first?.isOwners, true)
+
+        let id = try XCTUnwrap(listed.first?.id)
+        try await control.dropReminder(made.project, reminder: id)
+        let left = try await control.reminderPage(made.project, after: nil).rows
+        XCTAssertEqual(left, [])
+        await refused("bad_request") { try await control.dropReminder(made.project, reminder: id) }
+        await refused("bad_request") { try await control.settleReply(made.project, key: "none", send: true) }
+        await refused("bad_request") { try await control.settleProposal(made.project, proposal: "none", approve: false) }
+        await control.close()
+    }
+
     /// protocol-change/151. What `FakeShelf` assumes of the commands, and what the two HTTP
     /// routes make of names and contents that are awkward in a URL or are not text.
     func testAProjectsFilesAreSavedReadAndKept() async throws {

@@ -1,0 +1,12 @@
+# test: ReminderWalkModelTests
+--- a/Sources/LoomCore/ReminderWalk.swift
++++ b/Sources/LoomCore/ReminderWalk.swift
+@@ -47,7 +47,7 @@
+     public mutating func apply(_ answer: Answer) -> Step {
+         switch answer {
+         case .failed, .unknownCommand:
+-            return .done(nil)
++            return .done([])
+         case .page(let rows, let more):
+             pages += 1
+             found += rows.filter { ids.insert($0.id).inserted }
