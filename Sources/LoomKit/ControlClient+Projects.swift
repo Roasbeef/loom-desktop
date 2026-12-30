@@ -50,6 +50,25 @@ extension ControlClient {
         _ = try await request("projects.requeue", body: ["project": .string(project), "trigger": .string(trigger)])
     }
 
+    /// Sends or drops what waits under `key`. A key that no longer waits is `bad_request`.
+    public func settleReply(_ project: String, key: String, send: Bool) async throws {
+        _ = try await request("projects.settle_reply", body: [
+            "project": .string(project), "key": .string(key), "ruling": .string(send ? "send" : "discard"),
+        ])
+    }
+
+    /// Puts a proposed setting in force, or leaves the setting alone.
+    public func settleProposal(_ project: String, proposal: String, approve: Bool) async throws {
+        _ = try await request("projects.settle_proposal", body: [
+            "project": .string(project), "proposal": .string(proposal), "ruling": .string(approve ? "approve" : "decline"),
+        ])
+    }
+
+    /// Takes back a reminder, whoever set it.
+    public func dropReminder(_ project: String, reminder: String) async throws {
+        _ = try await request("projects.drop_reminder", body: ["project": .string(project), "reminder": .string(reminder)])
+    }
+
     /// One of the commands that names a ticket and replies an echo.
     public func actOnTicket(_ act: TicketAct, project: String, ticket: String) async throws {
         _ = try await request(act.command, body: ["project": .string(project), "ticket": .string(ticket)])

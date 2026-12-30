@@ -48,6 +48,7 @@ final class CrossProcessTests: XCTestCase {
             digest("cabinet", ProjectCabinetModel(), runs: runs, generator: generator),
             digest("talk", ProjectTalkModel(), runs: runs, generator: generator),
             digest("remarks", ProjectRemarksModel(), runs: runs, generator: generator),
+            digest("rulings", ProjectRulingsModel(), runs: runs, generator: generator),
             digest("shelf", ProjectShelfModel(), runs: runs, generator: generator),
             digest("window", ProjectWindowModel(), runs: runs, generator: generator),
             digest("viewer", ProjectViewerModel(), runs: runs, generator: generator),

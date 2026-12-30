@@ -1,0 +1,11 @@
+# test: ProjectRulingsModelTests
+--- a/Sources/LoomCore/ProjectRulings.swift
++++ b/Sources/LoomCore/ProjectRulings.swift
+@@ -112,7 +112,6 @@
+                 return [.readBoard]
+             case .refused(let words):
+                 if isListed { problems[item] = words }
+-                return [.readBoard]
+             case .lost:
+                 if isListed { problems[item] = Self.lostWords }
+                 return [.readBoard]

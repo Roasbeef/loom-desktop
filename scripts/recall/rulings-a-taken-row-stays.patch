@@ -1,0 +1,12 @@
+# test: ProjectRulingsModelTests
+--- a/Sources/LoomCore/ProjectRulings.swift
++++ b/Sources/LoomCore/ProjectRulings.swift
+@@ -108,7 +108,7 @@
+             let isListed = listed.contains(item)
+             switch answer {
+             case .done:
+-                if isListed { taken.insert(item) }
++                _ = isListed
+                 return [.readBoard]
+             case .refused(let words):
+                 if isListed { problems[item] = words }
