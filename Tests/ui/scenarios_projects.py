@@ -896,9 +896,10 @@ def a_projects_reminder_is_listed_in_its_context_and_cancelled(c):
         return next((each["reminders"] for each in c.app.snap()["projects"]["projects"] if each["id"] == pid), [])
 
     raw(c, "projects.set_reminder", {"project": pid, "text": "read CI", "in_minutes": 90})
-    c.app.cmd(f"projectpick {pid}")
+    # The page is opened once the app lists the project: one it does not list is left for Now.
     wait_for(lambda: "read CI" in reminders(), 20, "the reminder on the board")
-    c.app.press("Context")
+    c.app.cmd(f"projectpick {pid}")
+    c.app.cmd("projectpane Context")
     wait_for(lambda: c.app.enabled("Cancel: read CI"), 10, "the reminder's button")
     shoot(c, "project-reminder")
     c.app.press("Cancel: read CI")
