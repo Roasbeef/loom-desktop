@@ -20,10 +20,11 @@ final class ProjectRulingsHostTests: XCTestCase {
         let seen = Seen()
         let control: ControlClient
 
-        init() async {
+        init(reminders: [String]? = []) async {
             var daemon = FakeControl()
             daemon.projects.projects = [.init(id: "p", words: ProjectWords(name: "loom"))]
             daemon.projects.waiting = ["h1", "s1", "r1"]
+            daemon.projects.reminders = reminders
             let socket = FakeControlSocket(daemon: daemon)
             self.socket = socket
             let link = DaemonHost(clock: time.clock) {
@@ -67,6 +68,19 @@ final class ProjectRulingsHostTests: XCTestCase {
         await s.settled(.held("gone"))
         XCTAssertTrue(s.host.rulings("p").isShown(.held("gone")))
         XCTAssertEqual(s.host.rulings("p").problem(.held("gone")), "nothing waits under that key")
+    }
+
+    func testRemindersAreReadToTheLastPage() async throws {
+        let ids = (0..<45).map { "r\($0)" }
+        let s = await Setup(reminders: ids)
+        let found = try await s.control.projectReminders("p")
+        XCTAssertEqual(found?.map(\.id), ids)
+    }
+
+    func testADaemonWithoutTheCommandListsNoRemindersOfItsOwn() async throws {
+        let s = await Setup(reminders: nil)
+        let found = try await s.control.projectReminders("p")
+        XCTAssertNil(found)
     }
 
     func testWithNoDaemonNothingIsSent() async {

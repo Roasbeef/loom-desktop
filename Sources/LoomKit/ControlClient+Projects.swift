@@ -15,15 +15,41 @@ extension ControlClient {
     }
 
     /// One page of a project's board, needs-a-person first. Page zero also carries
-    /// the router's queued replies and the messages it declined to route.
+    /// the router's queued replies and the messages it declined to route, and here
+    /// the reminders, which the daemon serves by a command of their own.
     public func projectBoard(_ project: String, page: Int = 0) async throws -> ProjectPage {
         let body = try await request("projects.board", body: [
             "project": .string(project), "page": .int(Int64(page)),
         ], priority: .background)
-        guard let page = ProjectPage(body) else {
+        guard var found = ProjectPage(body) else {
             throw LoomError.protocolViolation("projects.board returned no board")
         }
-        return page
+        if page == 0, let reminders = try await projectReminders(project) { found.reminders = reminders }
+        return found
+    }
+
+    /// Every reminder that waits, oldest first (loom protocol-change/159), or nil on a
+    /// daemon that does not serve the command. The daemon answers twenty at a time and
+    /// holds at most 200, so the bound on pages is one a sound daemon never reaches.
+    public func projectReminders(_ project: String) async throws -> [ProjectReminder]? {
+        var found: [ProjectReminder] = []
+        var ids: Set<String> = []
+        var body: [String: JSONValue] = ["project": .string(project)]
+        for _ in 0..<12 {
+            let reply: JSONValue
+            do {
+                reply = try await request("projects.reminders", body: .object(body), priority: .background)
+            } catch let error as LoomError where error.isUnknownCommand {
+                return nil
+            }
+            // A cursor that has gone since it was named starts the list again, so a row
+            // already held is dropped.
+            let fresh = (reply["reminders"]?.array ?? []).compactMap(ProjectReminder.init).filter { ids.insert($0.id).inserted }
+            found += fresh
+            guard reply["more"]?.bool == true, let last = fresh.last else { break }
+            body["after"] = .string(last.id)
+        }
+        return found
     }
 
     /// One ticket with its assignments and the messages on its opening thread.

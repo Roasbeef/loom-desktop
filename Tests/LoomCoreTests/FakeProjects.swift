@@ -27,6 +27,7 @@ struct FakeProjects: Equatable {
         "projects.add_session", "projects.remove_session", "projects.conversation", "projects.react",
         "projects.files", "projects.file_versions", "projects.pin_file", "projects.remove_file", "projects.restore_file",
         "projects.clear_file_history", "projects.settle_reply", "projects.settle_proposal", "projects.drop_reminder",
+        "projects.reminders",
     ]
 
     var projects: [Project] = []
@@ -34,6 +35,8 @@ struct FakeProjects: Equatable {
     var waiting: Set<String> = []
     /// The ruling each one that no longer waits was given.
     var ruled: [String: String] = [:]
+    /// The ids `projects.reminders` lists, oldest first, or nil for a daemon that does not know it.
+    var reminders: [String]? = []
     /// The project each member session is in.
     var members: [String: String] = [:]
     /// The project `p`'s conversation, or nil for a daemon that does not know the command.
@@ -62,6 +65,8 @@ struct FakeProjects: Equatable {
                 return .failure(Refusal(code: "unavailable"))
             }
             return .success(talk.page(before: body["before"]?.natural))
+        case "projects.reminders":
+            return remindersPage(after: body["after"]?.string)
         case "projects.react":
             return react(body, to: id, isArchived: projects[index].isArchived)
         case "projects.files", "projects.file_versions", "projects.pin_file", "projects.remove_file", "projects.restore_file",
@@ -119,6 +124,17 @@ struct FakeProjects: Equatable {
         }
         ruled[key] = word
         return .success([field: .string(key)])
+    }
+
+    /// Twenty at a time, and from the start again for a cursor that has gone.
+    private func remindersPage(after: String?) -> Result<JSONValue, Refusal> {
+        guard let reminders else { return .failure(Refusal(code: "bad_request", message: "unsupported control command")) }
+        let start = after.flatMap { reminders.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        let page = reminders[start...].prefix(20)
+        return .success([
+            "reminders": .array(page.map { ["id": .string($0), "text": "read CI", "in_minutes": 90] }),
+            "more": .bool(start + page.count < reminders.count),
+        ])
     }
 
     /// The owner's emoji on a line. A target, an emoji or an action the daemon cannot read is
