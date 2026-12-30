@@ -1326,6 +1326,8 @@ enum ProjectsSnapshot {
                     "talk": talk(model.projectTalks.talk(project.id)),
                     "files": files(model.projectShelves.shelf(project.id)),
                     "comments": comments(model.projectRemarks.remarks(project.id)),
+                    "held": (project.page?.held ?? []).filter { model.projectRulings.rulings(project.id).isShown(.held($0.key)) }.map(\.key),
+                    "reminders": (project.page?.reminders ?? []).filter { model.projectRulings.rulings(project.id).isShown(.reminder($0.id)) }.map(\.text),
                     "work": model.projectWork(project).map { section -> [String: Any] in
                         ["title": section.group.title, "count": section.items.count, "rows": section.items.map { ["id": $0.id, "title": $0.title, "detail": $0.detail] }]
                     },

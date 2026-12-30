@@ -208,6 +208,13 @@ extension AppModel {
         ))
     }
 
+    func tellRulings(_ project: String, _ event: ProjectRulings.Event) {
+        let daemon = daemon(holdingProject: project)
+        projectRulings.send(event, to: project, through: .init(
+            control: daemon?.control, readBoard: { await daemon?.readProjectsNow() }
+        ))
+    }
+
     /// Applies edits to a project's new-session form, after the facts of the project it is
     /// for: its daemon, its folder as the disk judges it now, the configuration a local
     /// daemon loads, and the membership on a daemon that keeps members.

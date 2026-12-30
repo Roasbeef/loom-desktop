@@ -637,7 +637,10 @@ final class AppModel {
                     // again with the next one. When two daemons hold a project, only the board
                     // of the one that is read counts.
                     for project in daemon.projects where self.daemon(holdingProject: project.id) === daemon {
-                        if let page = project.page { tellTalk(project.id, .board(revision: page.revision)) }
+                        if let page = project.page {
+                            tellTalk(project.id, .board(revision: page.revision))
+                            tellRulings(project.id, .board(ProjectRulings.items(page)))
+                        }
                         tellShelf(project.id, .board)
                     }
                 }
@@ -1178,6 +1181,9 @@ final class AppModel {
 
     /// The comments on each project's documents. They outlive the page they were written on.
     let projectRemarks = ProjectRemarksHost()
+
+    /// What the owner has ruled on of what each project's router holds for them.
+    let projectRulings = ProjectRulingsHost()
 
     /// Each daemon's projects as places: their words, their archive and their sessions.
     let projectCabinets = ProjectCabinetHost()

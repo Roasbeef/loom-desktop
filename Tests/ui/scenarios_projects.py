@@ -885,3 +885,21 @@ def a_message_takes_a_reaction_and_gives_it_back(c):
     c.app.see("^👍 1, You$", 30)
     shoot(c, "project-reaction")
     raw(c, "projects.archive", {"project": pid})
+
+
+@scenario("PJ-27")
+def a_projects_reminder_is_listed_in_its_context_and_cancelled(c):
+    """What the router is to be woken for is listed with the project, and a press takes it back."""
+    pid = project(c)
+
+    def reminders():
+        return next((each["reminders"] for each in c.app.snap()["projects"]["projects"] if each["id"] == pid), [])
+
+    raw(c, "projects.set_reminder", {"project": pid, "text": "read CI", "in_minutes": 90})
+    c.app.cmd(f"projectpick {pid}")
+    wait_for(lambda: "read CI" in reminders(), 20, "the reminder on the board")
+    c.app.press("Context")
+    wait_for(lambda: c.app.enabled("Cancel: read CI"), 10, "the reminder's button")
+    shoot(c, "project-reminder")
+    c.app.press("Cancel: read CI")
+    wait_for(lambda: "read CI" not in reminders(), 20, "the reminder to be gone")

@@ -280,11 +280,12 @@ private struct ProjectSidePane: View {
 
     private func tab(_ tab: ProjectWindow.Tab, _ title: String, icon: String, isShown: Bool) -> some View {
         let needing = tab == .threads ? ProjectPlaces.card(project, work: model.projectWork(project)).needing : 0
+        let held = tab == .threads ? project.page.map { model.projectRulings.rulings(project.id).waiting(on: $0) } ?? 0 : 0
         return Button { model.arrange(.tab(tab)) } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon).imageScale(.small)
                 Text(title)
-                if needing > 0 { NeedsBadge(count: needing) }
+                if needing + held > 0 { NeedsBadge(count: needing + held) }
             }
             .font(Theme.body.weight(.medium))
             .foregroundStyle(isShown ? Theme.ink : Theme.inkSoft)
@@ -321,7 +322,8 @@ private struct ProjectThreadList: View {
     var body: some View {
         let work = model.projectWork(project)
         let found = ProjectThreadRule.found(work, query: query.wrappedValue)
-        if work.isEmpty, project.page != nil {
+        let waits = project.page.map { model.projectRulings.rulings(project.id).waiting(on: $0) } ?? 0
+        if work.isEmpty, waits == 0, project.page != nil {
             ContentUnavailableView {
                 Label("No threads yet", systemImage: "bubble.left.and.text.bubble.right")
             } description: {
@@ -330,7 +332,7 @@ private struct ProjectThreadList: View {
             .frame(maxHeight: .infinity)
         } else {
             search
-            if found.isEmpty, !work.isEmpty {
+            if found.isEmpty, !work.isEmpty, waits == 0 {
                 Text("No thread matches.").font(Theme.body).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -362,7 +364,10 @@ private struct ProjectThreadList: View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if query.wrappedValue.isEmpty { ArtifactStrip(project: project) }
+                    if query.wrappedValue.isEmpty {
+                        ProjectWaiting(project: project)
+                        ArtifactStrip(project: project)
+                    }
                     ForEach(found) { section in
                         heading(section)
                         if !isFolded(section.group) {
@@ -484,6 +489,7 @@ private struct ProjectContext: View {
                 let unrouted = project.page?.unrouted ?? []
                 if !unrouted.isEmpty { declined(unrouted) }
                 router
+                ProjectReminders(project: project)
                 settings
                 if project.summary.keepsMembers {
                     Button("Archive Project\u{2026}") { model.archivingProject = project.summary }.buttonStyle(.quiet)
