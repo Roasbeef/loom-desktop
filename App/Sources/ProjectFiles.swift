@@ -18,7 +18,7 @@ extension AppModel {
     func tellShelf(_ project: String, _ event: ProjectShelf.Event) {
         let daemon = daemon(holdingProject: project)
         let reach = daemon?.control.flatMap { control in
-            daemon?.endpoint.map { ProjectShelfHost.Reach(control: control, transfer: ProjectFileRoutes(endpoint: $0)) }
+            daemon?.endpoint.map { ProjectShelfHost.Reach(control: control, transfer: ProjectFileRoutes(endpoint: $0, scope: daemon?.projectScope ?? .local)) }
         }
         projectShelves.send(event, to: project, reach: reach)
     }

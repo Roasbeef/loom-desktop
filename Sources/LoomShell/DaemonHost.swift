@@ -43,7 +43,8 @@ public actor DaemonHost: ControlExchange {
     private let open: @Sendable () throws -> (endpoint: DaemonEndpoint, transport: any ControlTransport)
     private let clock: HostClock
 
-    private var core = Daemon()
+    private let scope: ProjectScope
+    private var core: Daemon
     private var transport: (any ControlTransport)?
     private var writes: AsyncStream<String>.Continuation?
     private var readerTask: Task<Void, Never>?
@@ -59,10 +60,13 @@ public actor DaemonHost: ControlExchange {
     private var stopped = false
 
     /// `open` resolves the daemon's address and opens a socket to it, and runs again at every
-    /// reconnect, so a daemon that moved is found again from discovery.
-    public init(clock: HostClock = .real(), open: @escaping @Sendable () throws -> (endpoint: DaemonEndpoint, transport: any ControlTransport)) {
+    /// reconnect, so a daemon that moved is found again from discovery. `scope` names the daemon in
+    /// the ids of its projects, in every reply and every listed session.
+    public init(clock: HostClock = .real(), scope: ProjectScope = .local, open: @escaping @Sendable () throws -> (endpoint: DaemonEndpoint, transport: any ControlTransport)) {
         self.clock = clock
         self.open = open
+        self.scope = scope
+        core = Daemon(scope: scope)
         (notes, noteSink) = AsyncStream.makeStream(of: Note.self, bufferingPolicy: .unbounded)
         (outputs, outputSink) = AsyncStream.makeStream(of: Output.self, bufferingPolicy: .unbounded)
     }
@@ -167,7 +171,9 @@ public actor DaemonHost: ControlExchange {
     public func epoch() async -> String? { core.epoch }
 
     public func request(_ cmd: String, body: JSONValue, priority: ControlLane.Priority) async throws -> JSONValue {
-        try await withCheckedThrowingContinuation { resume in
+        // A project of another daemon is refused here, before its command joins the lane.
+        let body = try scope.sent(body)
+        let reply = try await withCheckedThrowingContinuation { (resume: CheckedContinuation<JSONValue, Error>) in
             guard !stopped else {
                 resume.resume(throwing: LoomError.closed("the daemon connection was closed"))
                 return
@@ -177,6 +183,7 @@ public actor DaemonHost: ControlExchange {
             waiters[tag] = resume
             perform(core.submit(ControlLane.Command(cmd, body: body, priority: priority), tag: tag, now: now()))
         }
+        return scope.received(reply, to: cmd)
     }
 
     // MARK: Carrying out effects

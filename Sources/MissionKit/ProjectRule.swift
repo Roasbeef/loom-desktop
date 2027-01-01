@@ -37,13 +37,33 @@ import LoomKit
 /// when one has answered. A project whose board did not read has no tickets here,
 /// which is not the same as having none.
 public struct ProjectState: Sendable, Equatable, Identifiable {
-    public let summary: ProjectSummary
+    public var summary: ProjectSummary
     public let page: ProjectPage?
     public var id: String { summary.id }
 
     public init(summary: ProjectSummary, page: ProjectPage?) {
         self.summary = summary
         self.page = page
+    }
+}
+
+extension ProjectState {
+    /// The projects of every machine in one list. A name that is used on two machines says which
+    /// one it is on, in each place a name is drawn and in the words a message can name it by. A
+    /// name used twice on one machine is left alone, since the machine would tell nothing.
+    public static func merged(_ machines: [(name: String, projects: [ProjectState])]) -> [ProjectState] {
+        var holders: [String: Set<Int>] = [:]
+        for (index, machine) in machines.enumerated() {
+            for project in machine.projects { holders[project.summary.ownName.lowercased(), default: []].insert(index) }
+        }
+        return machines.flatMap { machine in
+            machine.projects.map { project in
+                guard holders[project.summary.ownName.lowercased(), default: []].count > 1 else { return project }
+                var project = project
+                project.summary.machine = ProjectText.safe(machine.name, limit: 64)
+                return project
+            }
+        }
     }
 }
 

@@ -194,12 +194,19 @@ public protocol ProjectFileTransfer: Sendable {
 public struct ProjectFileRoutes: ProjectFileTransfer {
     private let endpoint: DaemonEndpoint
 
-    public init(endpoint: DaemonEndpoint) { self.endpoint = endpoint }
+    private let scope: ProjectScope
+
+    /// `scope` is the daemon's, as `DaemonHost` has it, so a file goes only to the daemon that
+    /// holds its project.
+    public init(endpoint: DaemonEndpoint, scope: ProjectScope = .local) {
+        self.endpoint = endpoint
+        self.scope = scope
+    }
 
     public func upload(_ file: URL, project: String, name: String) async throws {
         // A folder or a file that moved fails inside the connection, where it reads as a lost one.
         guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw CocoaError(.fileReadUnknown) }
-        var request = try self.request("/v2/projects/\(project)/files", query: [URLQueryItem(name: "name", value: name)])
+        var request = try self.request("/v2/projects/\(scope.wire(project))/files", query: [URLQueryItem(name: "name", value: name)])
         request.httpMethod = "PUT"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         let ready = request
@@ -208,14 +215,14 @@ public struct ProjectFileRoutes: ProjectFileTransfer {
     }
 
     public func contents(project: String, version: Int) async throws -> Data {
-        let request = try request("/v2/projects/\(project)/files/\(version)")
+        let request = try request("/v2/projects/\(scope.wire(project))/files/\(version)")
         let (body, response) = try await carried { try await $0.data(for: request) }
         try Self.check(response, body: body)
         return body
     }
 
     public func download(project: String, version: Int, to destination: URL) async throws {
-        let request = try request("/v2/projects/\(project)/files/\(version)")
+        let request = try request("/v2/projects/\(scope.wire(project))/files/\(version)")
         let (file, response) = try await carried { try await $0.download(for: request) }
         defer { try? FileManager.default.removeItem(at: file) }
         try Self.check(response, body: (response as? HTTPURLResponse)?.statusCode == 200 ? Data() : (try? Data(contentsOf: file)) ?? Data())

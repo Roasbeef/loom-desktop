@@ -128,7 +128,10 @@ public struct Daemon: Sendable, Equatable {
     private var resident: [String] = []
     private var firstStatus: JSONValue?
 
-    public init() {}
+    /// How this daemon's project ids are told from another's in the records it lists.
+    private let scope: ProjectScope
+
+    public init(scope: ProjectScope = .local) { self.scope = scope }
 
     /// The instant the host must wake for, if any.
     public var nextDue: Int? {
@@ -319,7 +322,7 @@ public struct Daemon: Sendable, Equatable {
             return advance(.list(0, collected: []), command: .init("sessions.list", body: ["after": ""], priority: .background), now: now)
         case .list(_, let collected):
             let rows = body["sessions"]?.array ?? []
-            let records = collected + rows.compactMap(SessionRecord.init).filter { !$0.hasMoved }
+            let records = collected + rows.compactMap { SessionRecord(scope.session($0)) }.filter { !$0.hasMoved }
             if !rows.isEmpty, let next = body["after"]?.string {
                 return advance(.list(0, collected: records), command: .init("sessions.list", body: ["after": .string(next)], priority: .background), now: now)
             }
