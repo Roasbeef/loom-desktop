@@ -125,10 +125,12 @@ struct FakeControl: Equatable {
     }
 
     private func record(_ session: Session) -> JSONValue {
-        [
+        var fields: [String: JSONValue] = [
             "session_id": .string(session.id), "workspace": "/w", "name": .string(session.id),
             "created_at": .int(Int64(session.createdAt)),
             "status": session.resident ? ["state": "resident", "incarnation": "i1"] : ["state": "saved"],
         ]
+        if let project = projects.members[session.id] { fields["project"] = .string(project) }
+        return .object(fields)
     }
 }

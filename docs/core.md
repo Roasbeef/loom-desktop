@@ -46,6 +46,16 @@ Timing follows Loom's lane, not the earlier Swift one: a command has 10 s and a 
 (`session_channel` and client protocol section 4.3), and the idle refresh is 250 ms until the
 daemon has pushed a frame to the lane and 5 s after (section 8, "Timeouts").
 
+### A project's id
+
+A daemon makes a project's id from the path of its folder, so two daemons can hold one id for two
+projects. `ProjectScope` (LoomKit) names a remote daemon's project `<connection>/<id>`. `DaemonHost`
+applies it to each reply and takes it off each command, `Daemon` applies it to the sessions it
+lists, and `ProjectFileRoutes` takes it off the path of a file. An id of another connection is
+refused before a frame is written. Every value in the core reads a project's id as an opaque word,
+and no value may put one together or take one apart. The daemon on this machine has no prefix, so
+what was stored under its ids still counts.
+
 ## What runs for real and what is simulated
 
 | Component | In a simulation |

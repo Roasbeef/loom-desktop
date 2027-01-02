@@ -404,7 +404,8 @@ public struct ProjectSummary: Sendable, Equatable, Identifiable {
     public let isArchived: Bool?
 
     public init?(_ value: JSONValue) {
-        guard let id = value["id"]?.string, !id.isEmpty, id.count <= 64 else { return nil }
+        // The bound leaves room for the connection that `ProjectScope` puts in front.
+        guard let id = value["id"]?.string, !id.isEmpty, id.count <= 128 else { return nil }
         self.id = id
         workspace = ProjectText.safe(value["workspace"]?.string ?? "", limit: 1024)
         routerSession = value["router_session"]?.string
@@ -439,11 +440,20 @@ public struct ProjectSummary: Sendable, Equatable, Identifiable {
     /// Whether the daemon records which sessions are in the project.
     public var keepsMembers: Bool { sessionCount != nil }
 
-    /// The project's name: the one it was given, or the last component of its folder.
+    /// The machine the project is on, when another machine has a project of the same name.
+    public var machine: String?
+
+    /// The project's name: the one it was given, or the last component of its folder, with the
+    /// machine it is on when the name alone would not say which project is meant.
     public var name: String {
+        machine.map { "\(ownName) on \($0)" } ?? ownName
+    }
+
+    /// The name its own daemon has for it.
+    public var ownName: String {
         if let givenName { return givenName }
         let last = (workspace as NSString).lastPathComponent
-        return last.isEmpty ? id : last
+        return last.isEmpty ? (id as NSString).lastPathComponent : last
     }
 
     /// The counts as `(stage, count)` pairs in board order, zero counts left out.

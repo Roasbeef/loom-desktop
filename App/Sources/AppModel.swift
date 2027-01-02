@@ -210,6 +210,9 @@ final class DaemonConnection: Identifiable {
         return false
     }
 
+    /// How the app tells this daemon's projects from another's.
+    var projectScope: ProjectScope { ProjectScope(connection: isRemote ? id : nil) }
+
     /// The state root, for the configuration a local dispatch uses.
     var localRoot: URL? {
         if case .local(let root) = source { return root }
@@ -225,7 +228,7 @@ final class DaemonConnection: Identifiable {
     func start() {
         guard host == nil else { return }
         let source = self.source
-        let host = DaemonHost(open: {
+        let host = DaemonHost(scope: projectScope, open: {
             let endpoint: DaemonEndpoint
             switch source {
             case .local(let root): endpoint = try DaemonDiscovery.discover(root: root)
@@ -346,10 +349,12 @@ final class DaemonConnection: Identifiable {
     }
 
     /// This daemon's resident sessions as the inbox reads them.
-    func inboxThreads(activity: [String: SessionActivity]) -> [InboxThread] {
+    /// A router is named by its project, so a caller that lists several daemons gives `named`,
+    /// where two projects of one name are told apart.
+    func inboxThreads(activity: [String: SessionActivity], named: [ProjectState]? = nil) -> [InboxThread] {
         sessions.filter { $0.state.isResident }.compactMap { record in
             guard ProjectRule.listsThread(standing: record.standing, activity: activity[record.id], feed: attentionRows[record.id]) else { return nil }
-            let name = record.standing.map { ProjectRule.threadName(standing: $0, projects: projects) } ?? record.title
+            let name = record.standing.map { ProjectRule.threadName(standing: $0, projects: named ?? projects) } ?? record.title
             return InboxThread(id: record.id, name: name, activity: activity[record.id])
         }
     }
@@ -640,9 +645,8 @@ final class AppModel {
                     tellCabinet(daemon, .listed(rows))
 
                     // Each board is told on, moved or not, because a read that failed is tried
-                    // again with the next one. When two daemons hold a project, only the board
-                    // of the one that is read counts.
-                    for project in daemon.projects where self.daemon(holdingProject: project.id) === daemon {
+                    // again with the next one.
+                    for project in daemon.projects {
                         if let page = project.page {
                             tellTalk(project.id, .board(revision: page.revision))
                             tellRulings(project.id, .board(ProjectRulings.items(page)))
@@ -1076,7 +1080,8 @@ final class AppModel {
     /// The resident sessions as the inbox reads them: the display name beside the
     /// daemon's activity report, which is nil when it gave none.
     var inboxThreads: [InboxThread] {
-        InboxRule.deduped(daemons.flatMap { $0.inboxThreads(activity: $0.activity) })
+        let named = projectStates
+        return InboxRule.deduped(daemons.flatMap { $0.inboxThreads(activity: $0.activity, named: named) })
     }
 
     /// The rows whose retry is out, by row id. The pane's Retry and the menu's both
@@ -1125,13 +1130,14 @@ final class AppModel {
         ProjectRule.offersEntry(projectCount: projectStates.count, daemonsAnswering: daemons.filter(\.projectsAnswered).count)
     }
 
-    /// Every project on every daemon, each with its board's page zero.
+    /// Every project on every daemon, each with its board's page zero. Two of one name say
+    /// which machine each is on.
     var projectStates: [ProjectState] {
-        daemons.flatMap(\.projects)
+        ProjectState.merged(daemons.map { (name: $0.label, projects: $0.projects) })
     }
 
-    /// The daemon that holds a project. A project id is a function of its workspace,
-    /// so two daemons that hold the same folder hold the same id and the first wins.
+    /// The daemon that holds a project. An id names its daemon (`ProjectScope`), so two
+    /// daemons that keep a project in the same folder are still told apart.
     func daemon(holdingProject project: String) -> DaemonConnection? {
         daemons.first { daemon in daemon.projects.contains { $0.id == project } }
     }
